@@ -1,7 +1,7 @@
 [project]
-name = "trading-agentic-chat"
-version = "0.1.0"
-description = "DEX Trading ChatAI — Chainlit-based agentic trading interface for RateXAI terminal"
+name = "ratexai-trading-chat"
+version = "0.2.0"
+description = "RateXAI Trading Chat Library — embeddable Chainlit-based agentic trading interface"
 requires-python = ">=3.11"
 dependencies = [
     "chainlit>=2.0.0",

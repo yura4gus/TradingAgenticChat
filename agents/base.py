@@ -1,0 +1,163 @@
+"""Base agent interface for all trading personas.
+
+Each persona (Scalper, DayTrader, Swing, Researcher, Institutional)
+extends BaseAgent with persona-specific configuration and reasoning.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from abc import ABC, abstractmethod
+from typing import Any
+
+try:
+    from anthropic import AsyncAnthropic
+except ImportError:
+    AsyncAnthropic = None  # type: ignore[assignment,misc]
+
+from context.snapshot import ContextSnapshot
+from models.trade_plan import EntryOrder, OrderSide, TakeProfitLevel, TradePlan
+from models.user_profile import UserProfile
+
+
+class BaseAgent(ABC):
+    """Abstract base for all trading agent personas."""
+
+    # Subclasses override these
+    persona_name: str = "base"
+    horizon: str = ""  # e.g. "2h-24h", "1-7d", "1-4w", "3-12mo"
+    default_timeframes: list[str] = ["1h", "4h", "1d"]
+    system_prompt_extra: str = ""
+
+    _BASE_SYSTEM_PROMPT = """\
+You are {persona_name}, a professional crypto trading agent inside the RateXAI terminal.
+Horizon: {horizon}.
+You receive a unified context snapshot and a user profile.
+Your job is to produce a precise, actionable trade plan as structured JSON.
+
+Rules:
+- Base your analysis ONLY on the snapshot data provided
+- Respect the user's risk config (risk per trade, max position size)
+- Calculate allocation from the portfolio data
+- Provide clear thesis and invalidation
+- Be specific about prices (use snapshot price levels)
+- Output ONLY valid JSON matching the required schema, no extra text
+{extra}
+
+Required JSON schema:
+{{
+  "asset": "string",
+  "side": "buy" | "sell",
+  "timeframe": "string",
+  "allocation_pct": number,
+  "allocation_risk_units": number,
+  "entries": [{{"price": number, "size_pct": number}}],
+  "stop_loss": number,
+  "take_profits": [{{"price": number, "close_pct": number, "label": "string"}}],
+  "expected_rr": number,
+  "thesis": "string",
+  "invalidation": "string",
+  "cancel_conditions": ["string"]
+}}
+"""
+
+    def __init__(self, api_key: str = ""):
+        self.client = (
+            AsyncAnthropic(api_key=api_key)
+            if api_key and AsyncAnthropic is not None
+            else None
+        )
+
+    @property
+    def system_prompt(self) -> str:
+        return self._BASE_SYSTEM_PROMPT.format(
+            persona_name=self.persona_name,
+            horizon=self.horizon,
+            extra=self.system_prompt_extra,
+        )
+
+    async def generate_plan(
+        self,
+        snapshot: ContextSnapshot,
+        profile: UserProfile,
+    ) -> TradePlan:
+        if self.client:
+            return await self._llm_plan(snapshot, profile)
+        return self._demo_plan(snapshot, profile)
+
+    async def _llm_plan(
+        self, snapshot: ContextSnapshot, profile: UserProfile
+    ) -> TradePlan:
+        user_msg = (
+            f"Context snapshot:\n{json.dumps(snapshot.model_dump(), indent=2, default=str)}\n\n"
+            f"User profile:\n{json.dumps(profile.model_dump(), indent=2)}\n\n"
+            f"Generate a {self.persona_name} trade plan for this asset."
+        )
+
+        response = await self.client.messages.create(
+            model="claude-sonnet-4-20250514",
+            max_tokens=2000,
+            system=self.system_prompt,
+            messages=[{"role": "user", "content": user_msg}],
+        )
+
+        text = response.content[0].text
+        if "```json" in text:
+            text = text.split("```json")[1].split("```")[0]
+        elif "```" in text:
+            text = text.split("```")[1].split("```")[0]
+
+        data = json.loads(text.strip())
+        return TradePlan(
+            plan_id=str(uuid.uuid4()),
+            snapshot_id=snapshot.snapshot_id,
+            asset=data["asset"],
+            side=OrderSide(data["side"]),
+            timeframe=data["timeframe"],
+            allocation_pct=data["allocation_pct"],
+            allocation_risk_units=data["allocation_risk_units"],
+            entries=[EntryOrder(**e, order_type="limit") for e in data["entries"]],
+            stop_loss=data["stop_loss"],
+            take_profits=[TakeProfitLevel(**tp) for tp in data["take_profits"]],
+            expected_rr=data["expected_rr"],
+            thesis=data["thesis"],
+            invalidation=data["invalidation"],
+            cancel_conditions=data["cancel_conditions"],
+        )
+
+    @abstractmethod
+    def _demo_plan(
+        self, snapshot: ContextSnapshot, profile: UserProfile
+    ) -> TradePlan:
+        """Rule-based fallback plan — persona-specific."""
+        ...
+
+    def _base_plan_params(
+        self, snapshot: ContextSnapshot, profile: UserProfile
+    ) -> dict[str, Any]:
+        """Common plan calculation shared by all personas."""
+        ta = snapshot.technical
+        price = ta.get("price", 100.0)
+        atr = ta.get("indicators", {}).get("ATR_14", price * 0.03)
+        trend = ta.get("trend", "neutral")
+
+        side = OrderSide.BUY if trend in ("uptrend", "neutral") else OrderSide.SELL
+        risk_pct = profile.risk_config.risk_per_trade_pct
+        portfolio_value = snapshot.portfolio.get("total_value_usd", 10000)
+        risk_amount = portfolio_value * (risk_pct / 100)
+
+        supports = ta.get("support_levels", [price * 0.95])
+        resistances = ta.get("resistance_levels", [price * 1.05])
+
+        return {
+            "price": price,
+            "atr": atr,
+            "trend": trend,
+            "side": side,
+            "risk_pct": risk_pct,
+            "portfolio_value": portfolio_value,
+            "risk_amount": risk_amount,
+            "supports": supports,
+            "resistances": resistances,
+        }

@@ -12,7 +12,12 @@ from models.widgets import (
     CardMeta,
     CreatorInfo,
     BuySellPressure,
+    FlowPressureCard,
+    FlowPressureEntry,
+    IndicatorsCard,
+    IndicatorValue,
     KeyLevel,
+    LevelsCard,
     MarketMoodCard,
     MoodComponents,
     MoodData,
@@ -23,6 +28,8 @@ from models.widgets import (
     OnchainEventCard,
     PortfolioAnalysisCard,
     PortfolioHolding,
+    PriceLevel,
+    QuickStatsCard,
     RebalanceSuggestion,
     Scenario,
     SectorMover,
@@ -228,6 +235,156 @@ class MCPOrchestrator:
             ],
             meta=CardMeta(confidence=65, updated_ago="15m ago"),
         )
+
+    async def get_quick_stats(self, asset: str) -> QuickStatsCard:
+        """Build a QUICK_STATS card for the given asset."""
+        stats = {
+            "BTC": {"price": 68_000, "change": 2.4, "vol": 32_500_000_000, "mc": 1_340_000_000_000,
+                     "ath": 73_750, "ath_chg": -7.8, "rank": 1, "supply": 19_600_000, "fdv": 1_428_000_000_000},
+            "ETH": {"price": 3_250, "change": 1.8, "vol": 15_200_000_000, "mc": 390_000_000_000,
+                     "ath": 4_878, "ath_chg": -33.4, "rank": 2, "supply": 120_200_000, "fdv": 390_000_000_000},
+            "SOL": {"price": 142, "change": 5.2, "vol": 3_800_000_000, "mc": 62_000_000_000,
+                     "ath": 260, "ath_chg": -45.4, "rank": 5, "supply": 436_000_000, "fdv": 82_000_000_000},
+        }
+        s = stats.get(asset.upper(), {
+            "price": 100, "change": 0, "vol": 1_000_000, "mc": 100_000_000,
+            "ath": 200, "ath_chg": -50, "rank": 100, "supply": 1_000_000, "fdv": 200_000_000,
+        })
+
+        return QuickStatsCard(
+            asset=asset,
+            price=s["price"],
+            change_24h_pct=s["change"],
+            volume_24h=s["vol"],
+            market_cap=s["mc"],
+            ath=s["ath"],
+            ath_change_pct=s["ath_chg"],
+            rank=s["rank"],
+            circulating_supply=s["supply"],
+            fdv=s["fdv"],
+            meta=CardMeta(confidence=95, updated_ago="live"),
+        )
+
+    async def get_flow_pressure(self, asset: str) -> FlowPressureCard:
+        """Build a FLOW_PRESSURE card."""
+        return FlowPressureCard(
+            asset=asset,
+            overall_bias="bullish",
+            bias_strength=65,
+            flows=[
+                FlowPressureEntry(timeframe="5m", buy_volume=2_400_000, sell_volume=1_800_000,
+                                  net_flow=600_000, buy_pct=57, sell_pct=43),
+                FlowPressureEntry(timeframe="1h", buy_volume=18_000_000, sell_volume=14_500_000,
+                                  net_flow=3_500_000, buy_pct=55, sell_pct=45),
+                FlowPressureEntry(timeframe="4h", buy_volume=65_000_000, sell_volume=52_000_000,
+                                  net_flow=13_000_000, buy_pct=56, sell_pct=44),
+                FlowPressureEntry(timeframe="24h", buy_volume=320_000_000, sell_volume=280_000_000,
+                                  net_flow=40_000_000, buy_pct=53, sell_pct=47),
+            ],
+            large_orders_buy=47,
+            large_orders_sell=31,
+            meta=CardMeta(confidence=78, updated_ago="live"),
+        )
+
+    async def get_levels(self, asset: str) -> LevelsCard:
+        """Build a LEVELS card with key support/resistance."""
+        prices = {"BTC": 68_000, "ETH": 3_250, "SOL": 142}
+        price = prices.get(asset.upper(), 100)
+
+        if asset.upper() == "BTC":
+            levels = [
+                PriceLevel(price=80_107, label="R3", level_type="resistance", strength="strong",
+                           touches=3, source="fibo"),
+                PriceLevel(price=75_917, label="R2", level_type="resistance", strength="strong",
+                           touches=2, source="fibo"),
+                PriceLevel(price=70_000, label="R1", level_type="resistance", strength="medium",
+                           touches=5, source="structure"),
+                PriceLevel(price=66_072, label="S1", level_type="support", strength="medium",
+                           touches=4, source="pivot"),
+                PriceLevel(price=61_500, label="S2", level_type="support", strength="strong",
+                           touches=3, source="structure"),
+                PriceLevel(price=52_500, label="S3", level_type="support", strength="strong",
+                           touches=2, source="structure"),
+            ]
+            nearest_s, nearest_r = 66_072, 70_000
+        elif asset.upper() == "ETH":
+            levels = [
+                PriceLevel(price=3_600, label="R2", level_type="resistance", strength="strong",
+                           touches=3, source="structure"),
+                PriceLevel(price=3_400, label="R1", level_type="resistance", strength="medium",
+                           touches=4, source="structure"),
+                PriceLevel(price=3_100, label="S1", level_type="support", strength="strong",
+                           touches=5, source="structure"),
+                PriceLevel(price=2_950, label="S2", level_type="support", strength="medium",
+                           touches=2, source="fibo"),
+            ]
+            nearest_s, nearest_r = 3_100, 3_400
+        else:
+            levels = [
+                PriceLevel(price=price * 1.05, label="R1", level_type="resistance", strength="medium"),
+                PriceLevel(price=price * 0.95, label="S1", level_type="support", strength="medium"),
+            ]
+            nearest_s, nearest_r = price * 0.95, price * 1.05
+
+        range_pct = ((nearest_r - nearest_s) / price) * 100 if price > 0 else 0
+
+        return LevelsCard(
+            asset=asset,
+            current_price=price,
+            levels=levels,
+            nearest_support=nearest_s,
+            nearest_resistance=nearest_r,
+            range_pct=round(range_pct, 1),
+            meta=CardMeta(confidence=82, updated_ago="2m ago"),
+        )
+
+    async def get_indicators(self, asset: str, timeframe: str = "1h") -> IndicatorsCard:
+        """Build an INDICATORS card with technical summary."""
+        return IndicatorsCard(
+            asset=asset,
+            timeframe=timeframe,
+            overall_signal="buy",
+            buy_count=7,
+            sell_count=3,
+            neutral_count=2,
+            indicators=[
+                IndicatorValue(name="RSI(14)", value="58.3", signal="neutral", timeframe=timeframe),
+                IndicatorValue(name="MACD", value="Bullish cross", signal="bullish", timeframe=timeframe),
+                IndicatorValue(name="EMA(20)", value="Above", signal="bullish", timeframe=timeframe),
+                IndicatorValue(name="EMA(50)", value="Above", signal="bullish", timeframe=timeframe),
+                IndicatorValue(name="EMA(200)", value="Above", signal="bullish", timeframe=timeframe),
+                IndicatorValue(name="Stoch RSI", value="72", signal="neutral", timeframe=timeframe),
+                IndicatorValue(name="BB Width", value="Expanding", signal="bullish", timeframe=timeframe),
+                IndicatorValue(name="ADX", value="28", signal="bullish", timeframe=timeframe),
+                IndicatorValue(name="OBV", value="Rising", signal="bullish", timeframe=timeframe),
+                IndicatorValue(name="VWAP", value="Below price", signal="bearish", timeframe=timeframe),
+                IndicatorValue(name="ATR(14)", value="$85", signal="neutral", timeframe=timeframe),
+                IndicatorValue(name="CCI", value="+45", signal="bearish", timeframe=timeframe),
+            ],
+            meta=CardMeta(confidence=75, updated_ago="live"),
+        )
+
+    async def get_auto_widgets(self, asset: str) -> dict:
+        """V7.0 core flow: fetch all dashboard widgets for a token in parallel.
+
+        Returns dict of widget_type -> card for the auto-widget dashboard.
+        In production these are parallel async MCP calls.
+        """
+        quick_stats = await self.get_quick_stats(asset)
+        flow = await self.get_flow_pressure(asset)
+        mood = await self.get_market_mood(asset)
+        levels = await self.get_levels(asset)
+        indicators = await self.get_indicators(asset)
+        whales = await self.get_whale_tracker(asset)
+
+        return {
+            "QUICK_STATS": quick_stats,
+            "FLOW_PRESSURE": flow,
+            "MARKET_MOOD": mood,
+            "LEVELS": levels,
+            "INDICATORS": indicators,
+            "WHALE_ACTIVITY": whales,
+        }
 
     async def get_global_feed(self) -> list[dict]:
         """Build the global feed items for the chat panel."""

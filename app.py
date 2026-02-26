@@ -1,23 +1,22 @@
-"""RateXAI Trading Chat — Main Chainlit Application.
+"""RateXAI Trading Chat — Main Chainlit Application (V7.0).
 
 Architecture:
   Chat = control plane (analysis, plans, confirms, monitoring)
   Financial layer = execution + accounting
   MCP = single context bus feeding the agent
 
+V7.0 Core Flow:
+  Select Token → Auto-Widgets Dashboard → Setup Card → Confirm → Execute
+
+Agent Personas (Phase 4):
+  Scalper (2h-24h) | Day Trader (1-7d) | Swing (1-4w)
+  Researcher (analysis-only) | Institutional (3-12mo)
+
 Chat panel states:
   - Welcome (new user) -> quick action cards
+  - Dashboard -> auto-widget cards for selected token
   - Global feed -> live events, setups, alerts
   - Conversation -> user query -> widget responses
-
-Flow:
-  1. Onboarding (5 screens) -> auto-config
-  2. Asset discovery -> open asset tab
-  3. Template matching -> use case flow
-  4. One-shot snapshot -> context pull
-  5. Widget output (not text)
-  6. Confirm -> execute (one step)
-  7. Position management (risk-first)
 """
 
 from __future__ import annotations
@@ -26,7 +25,8 @@ import os
 
 import chainlit as cl
 
-from agents.trade_plan_agent import TradePlanAgent
+from agents.base import BaseAgent
+from agents.factory import create_agent
 from agents.position_agent import PositionAgent
 from context.snapshot import build_snapshot
 from credits.manager import CreditManager
@@ -38,8 +38,13 @@ from onboarding.flow import run_onboarding
 from templates.registry import TemplateRegistry
 from widgets.onboarding_widget import render_onboarding_summary
 from widgets.trade_plan_widget import render_trade_plan
+from widgets.setup_widget import render_setup_card
 from widgets.position_widget import render_position_status
 from widgets.snapshot_widget import render_snapshot
+from widgets.quick_stats_widget import render_quick_stats
+from widgets.flow_pressure_widget import render_flow_pressure
+from widgets.levels_widget import render_levels
+from widgets.indicators_widget import render_indicators
 from widgets.market_mood_widget import render_market_mood
 from widgets.whale_tracker_widget import render_whale_tracker
 from widgets.token_onchain_widget import render_token_onchain
@@ -100,7 +105,6 @@ async def on_chat_start():
 
     # Initialize services
     api_key = os.environ.get("ANTHROPIC_API_KEY", "")
-    cl.user_session.set("trade_agent", TradePlanAgent(api_key=api_key))
     cl.user_session.set("position_agent", PositionAgent())
     cl.user_session.set(
         "financial_layer",
@@ -109,6 +113,7 @@ async def on_chat_start():
             api_key=os.environ.get("FINANCIAL_LAYER_API_KEY", ""),
         ),
     )
+    cl.user_session.set("api_key", api_key)
 
     # Check if user has been onboarded
     profile = cl.user_session.get("profile")
@@ -116,6 +121,10 @@ async def on_chat_start():
     if not profile:
         profile = await run_onboarding()
         cl.user_session.set("profile", profile)
+
+    # Create persona-based agent from profile
+    agent = create_agent(profile, api_key=api_key)
+    cl.user_session.set("trade_agent", agent)
 
     # Show welcome state with quick actions
     await _show_welcome(asset, profile)
@@ -125,14 +134,19 @@ async def _show_welcome(asset: Asset, profile: UserProfile):
     """Show the welcome chat panel state with quick action cards."""
 
     credits_status = credit_manager.render_credits_status(profile)
+    agent: BaseAgent = cl.user_session.get("trade_agent")
+    persona = agent.persona_name if agent else "Agent"
 
     await cl.Message(
         content=(
             f"## {asset.name} ({asset.pair})\n\n"
+            f"Agent: **{persona}** ({agent.horizon if agent else ''})\n"
             f"Credits: {credits_status}\n\n"
             "**Quick Actions:**"
         ),
         actions=[
+            cl.Action(name="show_dashboard", label="Dashboard", value=asset.symbol,
+                      description="Auto-widget dashboard for this token"),
             cl.Action(name="quick_action", label="Market Mood (1cr)", value="sentiment",
                       description="Current market sentiment"),
             cl.Action(name="quick_action", label="Whale Moves (2cr)", value="whale_tracker",
@@ -148,6 +162,15 @@ async def _show_welcome(asset: Asset, profile: UserProfile):
 # ---------------------------------------------------------------------------
 # Quick action callback
 # ---------------------------------------------------------------------------
+
+
+@cl.action_callback("show_dashboard")
+async def on_show_dashboard(action: cl.Action):
+    """V7.0: Show auto-widget dashboard for a token."""
+    profile: UserProfile = cl.user_session.get("profile")
+    asset: Asset = cl.user_session.get("asset")
+    if profile and asset:
+        await _handle_dashboard(asset, profile)
 
 
 @cl.action_callback("quick_action")
@@ -182,6 +205,11 @@ async def on_message(message: cl.Message):
     cl.user_session.set("chat_mode", "conversation")
 
     # --- Command routing ---
+    # --- V7.0 Dashboard ---
+    if text_lower in ("dashboard", "dash", "widgets", "overview"):
+        await _handle_dashboard(asset, profile)
+        return
+
     if text_lower in ("analyze", "analysis", "snapshot", "context"):
         if not await _check_credits(profile, "analyze"):
             return
@@ -411,6 +439,46 @@ _TEMPLATE_HANDLERS = {
 # ---------------------------------------------------------------------------
 
 
+async def _handle_dashboard(asset: Asset, profile: UserProfile):
+    """V7.0 core flow: Show auto-widget dashboard for a token.
+
+    Select Token → Auto-Widgets → (optionally) Setup Card → Confirm → Execute
+    """
+    async with cl.Step(name="Dashboard", type="tool") as step:
+        step.output = f"Loading dashboard for {asset.symbol}..."
+        dashboard = await mcp.get_auto_widgets(asset.symbol)
+
+    # Render each widget card
+    if "QUICK_STATS" in dashboard:
+        await cl.Message(content=render_quick_stats(dashboard["QUICK_STATS"])).send()
+
+    if "FLOW_PRESSURE" in dashboard:
+        await cl.Message(content=render_flow_pressure(dashboard["FLOW_PRESSURE"])).send()
+
+    if "MARKET_MOOD" in dashboard:
+        await cl.Message(content=render_market_mood(dashboard["MARKET_MOOD"])).send()
+
+    if "LEVELS" in dashboard:
+        await cl.Message(content=render_levels(dashboard["LEVELS"])).send()
+
+    if "INDICATORS" in dashboard:
+        await cl.Message(content=render_indicators(dashboard["INDICATORS"])).send()
+
+    if "WHALE_ACTIVITY" in dashboard:
+        await cl.Message(content=render_whale_tracker(dashboard["WHALE_ACTIVITY"])).send()
+
+    # Offer to generate setup
+    agent: BaseAgent = cl.user_session.get("trade_agent")
+    persona = agent.persona_name if agent else "Agent"
+    await cl.Message(
+        content=f"Dashboard loaded. **{persona}** is ready to generate a setup.",
+        actions=[
+            cl.Action(name="generate_setup", label="Generate Setup (5cr)", value=asset.symbol,
+                      description="Generate a trade setup based on dashboard data"),
+        ],
+    ).send()
+
+
 async def _handle_analyze(asset: Asset, profile: UserProfile):
     """Pull one-shot context snapshot and display as widget."""
     async with cl.Step(name="Context Snapshot", type="tool") as step:
@@ -427,7 +495,7 @@ async def _handle_analyze(asset: Asset, profile: UserProfile):
 
 
 async def _handle_trade_plan(asset: Asset, profile: UserProfile):
-    """Generate and display a trade plan."""
+    """Generate and display a trade plan using persona-based agent."""
     snapshot = cl.user_session.get("last_snapshot")
     if not snapshot or snapshot.asset != asset.symbol:
         async with cl.Step(name="Context Snapshot", type="tool") as step:
@@ -439,16 +507,17 @@ async def _handle_trade_plan(asset: Asset, profile: UserProfile):
             )
             cl.user_session.set("last_snapshot", snapshot)
 
-    trade_agent: TradePlanAgent = cl.user_session.get("trade_agent")
+    trade_agent: BaseAgent = cl.user_session.get("trade_agent")
 
-    async with cl.Step(name="Trade Plan Agent", type="llm") as step:
-        step.output = "Analyzing snapshot and generating trade plan..."
+    async with cl.Step(name=trade_agent.persona_name, type="llm") as step:
+        step.output = f"{trade_agent.persona_name} analyzing snapshot..."
         plan = await trade_agent.generate_plan(snapshot, profile)
 
     cl.user_session.set("pending_plan", plan)
 
-    plan_widget = render_trade_plan(plan)
-    await cl.Message(content=plan_widget).send()
+    # Use V7.0 setup card (enhanced trade plan widget)
+    setup_widget = render_setup_card(plan, profile)
+    await cl.Message(content=setup_widget).send()
 
     # Confirm -> Execute
     actions = [
@@ -551,6 +620,7 @@ async def _handle_natural_language(text: str, asset: Asset, profile: UserProfile
         await cl.Message(
             content=(
                 f"I can help you with **{asset.symbol}**. Try:\n\n"
+                "- **\"dashboard\"** — auto-widget overview (free)\n"
                 "- **\"market mood\"** — sentiment analysis (1 cr)\n"
                 "- **\"show whales\"** — whale tracker (2 cr)\n"
                 "- **\"today's alpha\"** — trade setups (2 cr)\n"
@@ -635,6 +705,20 @@ async def on_cancel_plan(action: cl.Action):
 @cl.action_callback("dismiss")
 async def on_dismiss(action: cl.Action):
     pass  # Dismiss the prompt
+
+
+@cl.action_callback("generate_setup")
+async def on_generate_setup(action: cl.Action):
+    """V7.0: Generate setup from dashboard data."""
+    profile: UserProfile = cl.user_session.get("profile")
+    asset: Asset = cl.user_session.get("asset")
+    if not profile or not asset:
+        return
+    if not await _check_credits(profile, "trade_plan"):
+        return
+    profile = credit_manager.spend(profile, "trade_plan")
+    cl.user_session.set("profile", profile)
+    await _handle_trade_plan(asset, profile)
 
 
 @cl.action_callback("apply_setup")

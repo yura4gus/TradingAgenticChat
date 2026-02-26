@@ -259,3 +259,86 @@ class DexAlertCard(BaseModel):
     asset: str = ""
     liquidity_change: float = 0
     meta: CardMeta = Field(default_factory=CardMeta)
+
+
+# ---------------------------------------------------------------------------
+# V7.0 CORE FLOW WIDGETS
+# ---------------------------------------------------------------------------
+
+
+# QUICK_STATS — token overview at a glance
+class QuickStatsCard(BaseModel):
+    card_type: str = "QUICK_STATS"
+    asset: str
+    price: float = 0
+    change_24h_pct: float = 0
+    volume_24h: float = 0
+    market_cap: float = 0
+    ath: float = 0
+    ath_change_pct: float = 0
+    rank: int = 0
+    circulating_supply: float = 0
+    fdv: float = 0
+    meta: CardMeta = Field(default_factory=CardMeta)
+
+
+# FLOW_PRESSURE — real-time buy/sell pressure
+class FlowPressureEntry(BaseModel):
+    timeframe: str  # "5m", "1h", "4h", "24h"
+    buy_volume: float = 0
+    sell_volume: float = 0
+    net_flow: float = 0
+    buy_pct: float = 50
+    sell_pct: float = 50
+
+
+class FlowPressureCard(BaseModel):
+    card_type: str = "FLOW_PRESSURE"
+    asset: str
+    overall_bias: str = "neutral"  # "bullish", "bearish", "neutral"
+    bias_strength: int = 50  # 0-100
+    flows: list[FlowPressureEntry] = Field(default_factory=list)
+    large_orders_buy: int = 0
+    large_orders_sell: int = 0
+    meta: CardMeta = Field(default_factory=CardMeta)
+
+
+# LEVELS — key support/resistance levels
+class PriceLevel(BaseModel):
+    price: float
+    label: str  # "S1", "S2", "R1", "R2", "Pivot", etc.
+    level_type: str  # "support", "resistance", "pivot", "fibo"
+    strength: str = "medium"  # "weak", "medium", "strong"
+    touches: int = 0
+    source: str = ""  # "structure", "fibo", "pivot", "volume_profile"
+
+
+class LevelsCard(BaseModel):
+    card_type: str = "LEVELS"
+    asset: str
+    current_price: float = 0
+    levels: list[PriceLevel] = Field(default_factory=list)
+    nearest_support: float = 0
+    nearest_resistance: float = 0
+    range_pct: float = 0
+    meta: CardMeta = Field(default_factory=CardMeta)
+
+
+# INDICATORS — technical indicator summary
+class IndicatorValue(BaseModel):
+    name: str  # "RSI(14)", "MACD", "EMA_50", etc.
+    value: str
+    signal: str = "neutral"  # "bullish", "bearish", "neutral", "overbought", "oversold"
+    timeframe: str = ""
+
+
+class IndicatorsCard(BaseModel):
+    card_type: str = "INDICATORS"
+    asset: str
+    timeframe: str = "1h"
+    overall_signal: str = "neutral"  # "strong_buy", "buy", "neutral", "sell", "strong_sell"
+    buy_count: int = 0
+    sell_count: int = 0
+    neutral_count: int = 0
+    indicators: list[IndicatorValue] = Field(default_factory=list)
+    meta: CardMeta = Field(default_factory=CardMeta)
