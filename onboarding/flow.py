@@ -1,104 +1,198 @@
-"""Smart Chat Onboarding — Chainlit interactive flow.
+"""Smart Chat Onboarding — 5-screen Chainlit interactive flow.
 
-Collects 3 inputs via action buttons:
-  1. Goal (trading / investing / hedging / research)
-  2. Style (scalp / day / swing / long)
-  3. Risk profile (conservative / moderate / aggressive)
+Screen 1: Hook (value prop)
+Screen 2: Risk profile (conservative / balanced / aggressive)
+Screen 3: Trading style (intraday / swing / position)
+Screen 4: Goals (multi-select)
+Screen 5: Risk management defaults (sliders)
 
-Then auto-generates a full working config and displays it as a widget.
+Then auto-generates a full working config and displays the summary widget.
 """
 
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timezone
 
 import chainlit as cl
 
 from models.user_profile import (
+    ExperienceLevel,
     RiskProfile,
-    TradingGoal,
     TradingStyle,
+    UserGoal,
     UserProfile,
 )
-from onboarding.auto_config import build_auto_config
+from onboarding.auto_config import build_auto_config, build_hotkeys, build_rm_defaults
 from widgets.onboarding_widget import render_onboarding_summary
 
 
 async def run_onboarding() -> UserProfile:
-    """Run the full onboarding flow and return a configured UserProfile."""
+    """Run the full 5-screen onboarding flow and return a configured UserProfile."""
 
-    # --- Step 1: Goal ---
-    goal_response = await cl.AskActionMessage(
-        content="**Welcome to RateXAI Trading Chat**\n\nWhat is your primary goal?",
+    # --- Screen 1: Hook ---
+    await cl.Message(
+        content=(
+            "## RateXAI Terminal\n\n"
+            "**Noise costs money. We cut through it.**\n\n"
+            "Your edge:\n"
+            "- Real-time whale tracking\n"
+            "- AI sentiment (not just bullish/bearish)\n"
+            "- One-click trade execution\n"
+        ),
+    ).send()
+
+    await cl.AskActionMessage(
+        content="Ready to set up your trading profile?",
         actions=[
-            cl.Action(name="goal", label="Trading", value="trading",
-                      description="Active trading for profit"),
-            cl.Action(name="goal", label="Investing", value="investing",
-                      description="Long-term portfolio growth"),
-            cl.Action(name="goal", label="Hedging", value="hedging",
-                      description="Risk reduction for existing positions"),
-            cl.Action(name="goal", label="Research", value="research",
-                      description="Market analysis without execution"),
+            cl.Action(name="start", label="Get Started", value="start"),
         ],
     ).send()
 
-    if not goal_response:
-        goal_response = cl.Action(name="goal", value="trading")
+    # --- Screen 2: Risk Profile (1/4) ---
+    risk_response = await cl.AskActionMessage(
+        content="**Step 1/4 — What's your risk appetite?**",
+        actions=[
+            cl.Action(
+                name="risk", label="Conservative", value="conservative",
+                description="Protect capital first. Typical SL: 3-5%",
+            ),
+            cl.Action(
+                name="risk", label="Balanced", value="balanced",
+                description="Risk-adjusted returns. Typical SL: 5-10%",
+            ),
+            cl.Action(
+                name="risk", label="Aggressive", value="aggressive",
+                description="High risk, high reward. Typical SL: 10-20%",
+            ),
+        ],
+    ).send()
 
-    goal = TradingGoal(goal_response.get("value", "trading"))
-    await cl.Message(content=f"Goal: **{goal.value.title()}**").send()
+    risk_profile = RiskProfile(
+        risk_response.get("value", "balanced") if risk_response else "balanced"
+    )
+    await cl.Message(content=f"Risk: **{risk_profile.value.title()}**").send()
 
-    # --- Step 2: Style ---
+    # --- Screen 3: Trading Style (2/4) ---
     style_response = await cl.AskActionMessage(
-        content="What is your trading style?",
+        content="**Step 2/4 — How do you trade?**",
         actions=[
-            cl.Action(name="style", label="Scalp", value="scalp",
-                      description="Seconds to minutes, high frequency"),
-            cl.Action(name="style", label="Day Trading", value="day",
-                      description="Intraday, positions closed by end of day"),
-            cl.Action(name="style", label="Swing", value="swing",
-                      description="Days to weeks, trend following"),
-            cl.Action(name="style", label="Long-term", value="long",
-                      description="Weeks to months, macro-driven"),
+            cl.Action(
+                name="style", label="Intraday", value="intraday",
+                description="Trades last less than 24 hours",
+            ),
+            cl.Action(
+                name="style", label="Swing", value="swing",
+                description="Days to weeks, trend following",
+            ),
+            cl.Action(
+                name="style", label="Position", value="position",
+                description="Weeks to months, macro-driven",
+            ),
         ],
     ).send()
 
-    if not style_response:
-        style_response = cl.Action(name="style", value="day")
-
-    style = TradingStyle(style_response.get("value", "day"))
+    style = TradingStyle(
+        style_response.get("value", "intraday") if style_response else "intraday"
+    )
     await cl.Message(content=f"Style: **{style.value.title()}**").send()
 
-    # --- Step 3: Risk profile ---
-    risk_response = await cl.AskActionMessage(
-        content="What is your risk tolerance?",
+    # --- Screen 4: Goals — multi-select (3/4) ---
+    # Chainlit AskActionMessage doesn't natively support multi-select,
+    # so we present each goal as a toggle action in sequence.
+    goals_response = await cl.AskActionMessage(
+        content=(
+            "**Step 3/4 — What are you looking for?**\n"
+            "Select your primary goal:"
+        ),
         actions=[
-            cl.Action(name="risk", label="Conservative", value="conservative",
-                      description="Capital preservation first, smaller positions"),
-            cl.Action(name="risk", label="Moderate", value="moderate",
-                      description="Balanced risk/reward, standard sizing"),
-            cl.Action(name="risk", label="Aggressive", value="aggressive",
-                      description="Higher risk for higher returns, larger positions"),
+            cl.Action(
+                name="goals", label="Protect capital", value="protect",
+                description="Risk management and capital preservation",
+            ),
+            cl.Action(
+                name="goals", label="Find opportunities", value="opportunities",
+                description="Discover trade setups and signals",
+            ),
+            cl.Action(
+                name="goals", label="Execute trades fast", value="execute",
+                description="Quick order placement and management",
+            ),
+            cl.Action(
+                name="goals", label="Track narratives", value="narratives",
+                description="Follow market themes and trends",
+            ),
         ],
     ).send()
 
-    if not risk_response:
-        risk_response = cl.Action(name="risk", value="moderate")
+    primary_goal = UserGoal(
+        goals_response.get("value", "opportunities") if goals_response else "opportunities"
+    )
+    # Set the primary goal + a sensible companion
+    goals = [primary_goal]
+    if primary_goal != UserGoal.PROTECT:
+        goals.append(UserGoal.PROTECT)  # always include protect
 
-    risk_profile = RiskProfile(risk_response.get("value", "moderate"))
-    await cl.Message(content=f"Risk profile: **{risk_profile.value.title()}**").send()
+    await cl.Message(
+        content=f"Goals: **{', '.join(g.value.title() for g in goals)}**"
+    ).send()
 
-    # --- Auto-config ---
-    risk_config, analysis_config, widget_config = build_auto_config(goal, style, risk_profile)
+    # --- Screen 5: Risk Management Defaults (4/4) ---
+    # Generate recommended defaults based on style + risk
+    rm_defaults = build_rm_defaults(style, risk_profile)
+
+    await cl.Message(
+        content=(
+            f"**Step 4/4 — Your recommended trading defaults**\n"
+            f"*(auto-configured for {style.value} / {risk_profile.value})*\n\n"
+            f"| Parameter | Default |\n"
+            f"|---|---|\n"
+            f"| Position size | {rm_defaults.position_size_pct}% of deposit |\n"
+            f"| Default stop-loss | {rm_defaults.default_sl_pct}% |\n"
+            f"| Default take-profit | {rm_defaults.default_tp_pct}% |\n"
+            f"| Max slippage | {rm_defaults.max_slippage_pct}% |\n"
+            f"| Auto-close unfilled | {rm_defaults.max_order_wait_minutes}min |\n"
+            f"| Auto-close stale | {rm_defaults.max_position_age_days}d |\n"
+        ),
+    ).send()
+
+    await cl.AskActionMessage(
+        content="Accept these defaults or customize later?",
+        actions=[
+            cl.Action(
+                name="defaults", label="Start Trading", value="accept",
+                description="Use recommended settings",
+            ),
+            cl.Action(
+                name="defaults", label="Customize Later", value="accept",
+                description="You can adjust in settings anytime",
+            ),
+        ],
+    ).send()
+
+    # --- Build profile ---
+    profile_goal = _derive_trading_goal(goals)
+
+    risk_config, analysis_config, widget_config = build_auto_config(
+        profile_goal, style, risk_profile
+    )
+
+    hotkeys = build_hotkeys(style)
+
+    experience = _infer_experience(style, risk_profile)
 
     profile = UserProfile(
         user_id=str(uuid.uuid4()),
-        goal=goal,
-        style=style,
+        created_at=datetime.now(timezone.utc).isoformat(),
         risk_profile=risk_profile,
+        style=style,
+        goals=goals,
+        experience_level=experience,
+        rm_defaults=rm_defaults,
         risk_config=risk_config,
         analysis_config=analysis_config,
         widget_config=widget_config,
+        hotkeys=hotkeys,
     )
 
     # Display the generated config as a widget
@@ -106,3 +200,29 @@ async def run_onboarding() -> UserProfile:
     await cl.Message(content=summary).send()
 
     return profile
+
+
+def _derive_trading_goal(goals: list[UserGoal]):
+    """Map user goals to a TradingGoal for the auto-config engine."""
+    from models.user_profile import TradingGoal
+
+    goal_map = {
+        UserGoal.EXECUTE: TradingGoal.TRADING,
+        UserGoal.OPPORTUNITIES: TradingGoal.TRADING,
+        UserGoal.PROTECT: TradingGoal.HEDGING,
+        UserGoal.NARRATIVES: TradingGoal.RESEARCH,
+        UserGoal.LEARN: TradingGoal.RESEARCH,
+    }
+    for g in goals:
+        if g in goal_map:
+            return goal_map[g]
+    return TradingGoal.TRADING
+
+
+def _infer_experience(style: TradingStyle, risk: RiskProfile) -> ExperienceLevel:
+    """Infer experience level from style and risk choices."""
+    if style in (TradingStyle.SCALP, TradingStyle.INTRADAY) and risk == RiskProfile.AGGRESSIVE:
+        return ExperienceLevel.ADVANCED
+    if style in (TradingStyle.LONG, TradingStyle.POSITION) and risk == RiskProfile.CONSERVATIVE:
+        return ExperienceLevel.BEGINNER
+    return ExperienceLevel.INTERMEDIATE

@@ -1,15 +1,18 @@
 """Smart auto-configuration engine.
 
-Takes 3 inputs (goal, style, risk_profile) and produces a complete
-working configuration: risk limits, analysis params, widget prefs.
-The user never enters complex numbers — the system derives everything.
+Takes onboarding inputs and produces a complete working configuration:
+risk limits, analysis params, widget prefs, and RM defaults.
+
+Supports both old 3-field style and new 5-screen style.
 """
 
 from __future__ import annotations
 
 from models.user_profile import (
     AnalysisConfig,
+    Hotkeys,
     RiskConfig,
+    RiskManagementDefaults,
     RiskProfile,
     TradingGoal,
     TradingStyle,
@@ -17,8 +20,30 @@ from models.user_profile import (
 )
 
 # ---------------------------------------------------------------------------
+# Normalize aliases
+# ---------------------------------------------------------------------------
+
+_STYLE_NORMALIZE: dict[TradingStyle, TradingStyle] = {
+    TradingStyle.INTRADAY: TradingStyle.DAY,
+    TradingStyle.POSITION: TradingStyle.LONG,
+}
+
+_RISK_NORMALIZE: dict[RiskProfile, RiskProfile] = {
+    RiskProfile.MODERATE: RiskProfile.BALANCED,
+}
+
+
+def _norm_style(s: TradingStyle) -> TradingStyle:
+    return _STYLE_NORMALIZE.get(s, s)
+
+
+def _norm_risk(r: RiskProfile) -> RiskProfile:
+    return _RISK_NORMALIZE.get(r, r)
+
+
+# ---------------------------------------------------------------------------
 # Risk config matrices
-# Keys: (style, risk_profile)
+# Keys: (normalized_style, normalized_risk_profile)
 # ---------------------------------------------------------------------------
 
 _RISK_CONFIGS: dict[tuple[TradingStyle, RiskProfile], RiskConfig] = {
@@ -31,7 +56,7 @@ _RISK_CONFIGS: dict[tuple[TradingStyle, RiskProfile], RiskConfig] = {
         trailing_stop=False,
         max_position_size_pct=5.0,
     ),
-    (TradingStyle.SCALP, RiskProfile.MODERATE): RiskConfig(
+    (TradingStyle.SCALP, RiskProfile.BALANCED): RiskConfig(
         risk_per_trade_pct=0.5,
         max_drawdown_pct=5.0,
         max_daily_trades=15,
@@ -47,7 +72,7 @@ _RISK_CONFIGS: dict[tuple[TradingStyle, RiskProfile], RiskConfig] = {
         trailing_stop=True,
         max_position_size_pct=12.0,
     ),
-    # Day
+    # Day / Intraday
     (TradingStyle.DAY, RiskProfile.CONSERVATIVE): RiskConfig(
         risk_per_trade_pct=0.5,
         max_drawdown_pct=3.0,
@@ -56,7 +81,7 @@ _RISK_CONFIGS: dict[tuple[TradingStyle, RiskProfile], RiskConfig] = {
         trailing_stop=False,
         max_position_size_pct=8.0,
     ),
-    (TradingStyle.DAY, RiskProfile.MODERATE): RiskConfig(
+    (TradingStyle.DAY, RiskProfile.BALANCED): RiskConfig(
         risk_per_trade_pct=1.0,
         max_drawdown_pct=5.0,
         max_daily_trades=8,
@@ -81,7 +106,7 @@ _RISK_CONFIGS: dict[tuple[TradingStyle, RiskProfile], RiskConfig] = {
         trailing_stop=False,
         max_position_size_pct=10.0,
     ),
-    (TradingStyle.SWING, RiskProfile.MODERATE): RiskConfig(
+    (TradingStyle.SWING, RiskProfile.BALANCED): RiskConfig(
         risk_per_trade_pct=2.0,
         max_drawdown_pct=10.0,
         max_daily_trades=3,
@@ -97,7 +122,7 @@ _RISK_CONFIGS: dict[tuple[TradingStyle, RiskProfile], RiskConfig] = {
         trailing_stop=True,
         max_position_size_pct=25.0,
     ),
-    # Long-term
+    # Long / Position
     (TradingStyle.LONG, RiskProfile.CONSERVATIVE): RiskConfig(
         risk_per_trade_pct=2.0,
         max_drawdown_pct=10.0,
@@ -106,7 +131,7 @@ _RISK_CONFIGS: dict[tuple[TradingStyle, RiskProfile], RiskConfig] = {
         trailing_stop=False,
         max_position_size_pct=15.0,
     ),
-    (TradingStyle.LONG, RiskProfile.MODERATE): RiskConfig(
+    (TradingStyle.LONG, RiskProfile.BALANCED): RiskConfig(
         risk_per_trade_pct=3.0,
         max_drawdown_pct=15.0,
         max_daily_trades=1,
@@ -156,6 +181,66 @@ _ANALYSIS_CONFIGS: dict[TradingStyle, AnalysisConfig] = {
 }
 
 # ---------------------------------------------------------------------------
+# RM defaults by (style, risk)
+# ---------------------------------------------------------------------------
+
+_RM_DEFAULTS: dict[tuple[TradingStyle, RiskProfile], RiskManagementDefaults] = {
+    # Scalp
+    (TradingStyle.SCALP, RiskProfile.CONSERVATIVE): RiskManagementDefaults(
+        position_size_pct=5, default_sl_pct=3, default_tp_pct=6,
+        max_slippage_pct=1.0, max_order_wait_minutes=5, max_position_age_days=1,
+    ),
+    (TradingStyle.SCALP, RiskProfile.BALANCED): RiskManagementDefaults(
+        position_size_pct=8, default_sl_pct=5, default_tp_pct=10,
+        max_slippage_pct=1.5, max_order_wait_minutes=5, max_position_age_days=1,
+    ),
+    (TradingStyle.SCALP, RiskProfile.AGGRESSIVE): RiskManagementDefaults(
+        position_size_pct=15, default_sl_pct=8, default_tp_pct=16,
+        max_slippage_pct=2.0, max_order_wait_minutes=3, max_position_age_days=1,
+    ),
+    # Day
+    (TradingStyle.DAY, RiskProfile.CONSERVATIVE): RiskManagementDefaults(
+        position_size_pct=8, default_sl_pct=5, default_tp_pct=10,
+        max_slippage_pct=1.0, max_order_wait_minutes=30, max_position_age_days=1,
+    ),
+    (TradingStyle.DAY, RiskProfile.BALANCED): RiskManagementDefaults(
+        position_size_pct=10, default_sl_pct=5, default_tp_pct=15,
+        max_slippage_pct=1.5, max_order_wait_minutes=30, max_position_age_days=1,
+    ),
+    (TradingStyle.DAY, RiskProfile.AGGRESSIVE): RiskManagementDefaults(
+        position_size_pct=20, default_sl_pct=10, default_tp_pct=20,
+        max_slippage_pct=2.0, max_order_wait_minutes=15, max_position_age_days=1,
+    ),
+    # Swing
+    (TradingStyle.SWING, RiskProfile.CONSERVATIVE): RiskManagementDefaults(
+        position_size_pct=10, default_sl_pct=5, default_tp_pct=15,
+        max_slippage_pct=1.0, max_order_wait_minutes=120, max_position_age_days=14,
+    ),
+    (TradingStyle.SWING, RiskProfile.BALANCED): RiskManagementDefaults(
+        position_size_pct=15, default_sl_pct=8, default_tp_pct=20,
+        max_slippage_pct=1.5, max_order_wait_minutes=120, max_position_age_days=14,
+    ),
+    (TradingStyle.SWING, RiskProfile.AGGRESSIVE): RiskManagementDefaults(
+        position_size_pct=25, default_sl_pct=15, default_tp_pct=30,
+        max_slippage_pct=2.0, max_order_wait_minutes=60, max_position_age_days=14,
+    ),
+    # Long/Position
+    (TradingStyle.LONG, RiskProfile.CONSERVATIVE): RiskManagementDefaults(
+        position_size_pct=15, default_sl_pct=10, default_tp_pct=25,
+        max_slippage_pct=1.5, max_order_wait_minutes=720, max_position_age_days=90,
+    ),
+    (TradingStyle.LONG, RiskProfile.BALANCED): RiskManagementDefaults(
+        position_size_pct=20, default_sl_pct=15, default_tp_pct=35,
+        max_slippage_pct=2.0, max_order_wait_minutes=720, max_position_age_days=90,
+    ),
+    (TradingStyle.LONG, RiskProfile.AGGRESSIVE): RiskManagementDefaults(
+        position_size_pct=35, default_sl_pct=20, default_tp_pct=50,
+        max_slippage_pct=3.0, max_order_wait_minutes=1440, max_position_age_days=180,
+    ),
+}
+
+
+# ---------------------------------------------------------------------------
 # Widget config by style + risk
 # ---------------------------------------------------------------------------
 
@@ -185,26 +270,45 @@ def build_auto_config(
     style: TradingStyle,
     risk_profile: RiskProfile,
 ) -> tuple[RiskConfig, AnalysisConfig, WidgetConfig]:
-    """Derive full configuration from 3 user inputs.
+    """Derive full configuration from user inputs.
 
     Returns (risk_config, analysis_config, widget_config).
+    Handles style/risk aliases (intraday->day, position->long, moderate->balanced).
     """
-    risk_config = _RISK_CONFIGS[(style, risk_profile)]
-    analysis_config = _ANALYSIS_CONFIGS[style]
-    widget_config = _build_widget_config(style, risk_profile)
+    ns = _norm_style(style)
+    nr = _norm_risk(risk_profile)
+
+    risk_config = _RISK_CONFIGS[(ns, nr)]
+    analysis_config = _ANALYSIS_CONFIGS[ns]
+    widget_config = _build_widget_config(ns, nr)
 
     # Goal-specific adjustments
     if goal == TradingGoal.RESEARCH:
-        # Research mode: no actual trading limits matter, deeper analysis
         risk_config = risk_config.model_copy(
             update={"max_daily_trades": 0, "risk_per_trade_pct": 0.0}
         )
         analysis_config = analysis_config.model_copy(update={"analysis_depth": "deep"})
 
     if goal == TradingGoal.HEDGING:
-        # Hedging: tighter stops, always show risk overlay
         risk_config = risk_config.model_copy(
             update={"stop_loss_type": "fixed", "trailing_stop": False}
         )
 
     return risk_config, analysis_config, widget_config
+
+
+def build_rm_defaults(
+    style: TradingStyle,
+    risk_profile: RiskProfile,
+) -> RiskManagementDefaults:
+    """Build default RM settings for the slider screen (screen 5)."""
+    ns = _norm_style(style)
+    nr = _norm_risk(risk_profile)
+    return _RM_DEFAULTS[(ns, nr)]
+
+
+def build_hotkeys(style: TradingStyle) -> Hotkeys | None:
+    """Build default hotkeys — only for scalpers."""
+    if _norm_style(style) == TradingStyle.SCALP:
+        return Hotkeys()
+    return None

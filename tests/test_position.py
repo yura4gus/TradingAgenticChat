@@ -7,8 +7,8 @@ from models.user_profile import (
     AnalysisConfig,
     RiskConfig,
     RiskProfile,
-    TradingGoal,
     TradingStyle,
+    UserGoal,
     UserProfile,
     WidgetConfig,
 )
@@ -18,9 +18,9 @@ from widgets.position_widget import render_position_status
 def _make_profile() -> UserProfile:
     return UserProfile(
         user_id="test-user",
-        goal=TradingGoal.TRADING,
         style=TradingStyle.DAY,
-        risk_profile=RiskProfile.MODERATE,
+        risk_profile=RiskProfile.BALANCED,
+        goals=[UserGoal.OPPORTUNITIES, UserGoal.PROTECT],
         risk_config=RiskConfig(
             risk_per_trade_pct=1.0,
             max_drawdown_pct=5.0,

@@ -1,15 +1,13 @@
 """Tests for trade plan generation and widget rendering."""
 
-import pytest
-
 from agents.trade_plan_agent import TradePlanAgent
 from context.snapshot import ContextSnapshot
 from models.user_profile import (
     AnalysisConfig,
     RiskConfig,
     RiskProfile,
-    TradingGoal,
     TradingStyle,
+    UserGoal,
     UserProfile,
     WidgetConfig,
 )
@@ -19,9 +17,9 @@ from widgets.trade_plan_widget import render_trade_plan
 def _make_profile() -> UserProfile:
     return UserProfile(
         user_id="test-user",
-        goal=TradingGoal.TRADING,
         style=TradingStyle.DAY,
-        risk_profile=RiskProfile.MODERATE,
+        risk_profile=RiskProfile.BALANCED,
+        goals=[UserGoal.OPPORTUNITIES, UserGoal.PROTECT],
         risk_config=RiskConfig(
             risk_per_trade_pct=1.0,
             max_drawdown_pct=5.0,
@@ -69,7 +67,7 @@ def test_demo_plan_generation():
     plan = agent._demo_plan(snapshot, profile)
 
     assert plan.asset == "ETH"
-    assert plan.side.value == "buy"  # uptrend → buy
+    assert plan.side.value == "buy"  # uptrend -> buy
     assert len(plan.entries) > 0
     assert plan.stop_loss > 0
     assert len(plan.take_profits) == 3

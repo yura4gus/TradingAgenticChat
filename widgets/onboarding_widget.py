@@ -1,6 +1,6 @@
 """Widget: Onboarding summary card.
 
-Shows the auto-generated configuration after the 3-step onboarding.
+Shows the auto-generated configuration after the 5-screen onboarding.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ def render_onboarding_summary(profile: UserProfile) -> str:
 
     rc = profile.risk_config
     ac = profile.analysis_config
+    rm = profile.rm_defaults
 
     stop_label = {
         "fixed": "Fixed %",
@@ -23,19 +24,20 @@ def render_onboarding_summary(profile: UserProfile) -> str:
 
     trailing = "Yes" if rc.trailing_stop else "No"
 
-    research_note = ""
-    if profile.goal.value == "research":
-        research_note = "\n> **Research mode** — execution is disabled, analysis-only.\n"
+    goals_str = ", ".join(g.value.title() for g in profile.goals) if profile.goals else "General"
 
     return f"""\
 ## Your Trading Profile is Ready
 
 | Setting | Value |
 |---|---|
-| **Goal** | {profile.goal.value.title()} |
-| **Style** | {profile.style.value.title()} |
 | **Risk Profile** | {profile.risk_profile.value.title()} |
-{research_note}
+| **Style** | {profile.style.value.title()} |
+| **Goals** | {goals_str} |
+| **Experience** | {profile.experience_level.value.title()} |
+| **Subscription** | {profile.subscription_tier.value.title()} |
+| **Credits** | {profile.credits_balance}/day |
+
 ### Risk Management (auto-configured)
 
 | Parameter | Value |
@@ -47,6 +49,17 @@ def render_onboarding_summary(profile: UserProfile) -> str:
 | Trailing stop | {trailing} |
 | Max position size | {rc.max_position_size_pct}% |
 
+### Your Trading Defaults
+
+| Parameter | Value |
+|---|---|
+| Position size | {rm.position_size_pct}% of deposit |
+| Default SL | {rm.default_sl_pct}% |
+| Default TP | {rm.default_tp_pct}% |
+| Max slippage | {rm.max_slippage_pct}% |
+| Auto-close unfilled | {rm.max_order_wait_minutes}min |
+| Auto-close stale | {rm.max_position_age_days}d |
+
 ### Analysis Settings
 
 | Parameter | Value |
@@ -54,7 +67,7 @@ def render_onboarding_summary(profile: UserProfile) -> str:
 | Timeframes | {', '.join(ac.default_timeframes)} |
 | Analysis depth | {ac.analysis_depth.title()} |
 | Signal strictness | {ac.signal_strictness.title()} |
-| Data priority | {' → '.join(ac.data_priority)} |
+| Data priority | {' -> '.join(ac.data_priority)} |
 
 ---
-*You can adjust any setting later via chat commands. Open an asset tab to start trading.*"""
+*You can adjust any setting later via chat. Open an asset tab to start trading.*"""

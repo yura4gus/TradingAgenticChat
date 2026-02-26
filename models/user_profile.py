@@ -15,14 +15,61 @@ class TradingGoal(str, Enum):
 class TradingStyle(str, Enum):
     SCALP = "scalp"
     DAY = "day"
+    INTRADAY = "intraday"
     SWING = "swing"
     LONG = "long"
+    POSITION = "position"
 
 
 class RiskProfile(str, Enum):
     CONSERVATIVE = "conservative"
-    MODERATE = "moderate"
+    BALANCED = "balanced"
     AGGRESSIVE = "aggressive"
+    # Backward-compat alias
+    MODERATE = "moderate"
+
+
+class UserGoal(str, Enum):
+    """Multi-select goals from onboarding screen 4."""
+
+    PROTECT = "protect"
+    OPPORTUNITIES = "opportunities"
+    EXECUTE = "execute"
+    NARRATIVES = "narratives"
+    LEARN = "learn"
+
+
+class ExperienceLevel(str, Enum):
+    BEGINNER = "beginner"
+    INTERMEDIATE = "intermediate"
+    ADVANCED = "advanced"
+
+
+class SubscriptionTier(str, Enum):
+    FREE = "free"
+    PRO = "pro"
+    ELITE = "elite"
+
+
+class RiskManagementDefaults(BaseModel):
+    """User-adjustable risk management defaults (onboarding screen 5)."""
+
+    position_size_pct: float = Field(default=10.0, ge=1, le=100)
+    default_sl_pct: float = Field(default=5.0, ge=1, le=50)
+    default_tp_pct: float = Field(default=15.0, ge=1, le=100)
+    max_slippage_pct: float = Field(default=1.5, ge=0.1, le=10)
+    max_order_wait_minutes: int = Field(default=30, ge=1, le=1440)
+    max_position_age_days: int = Field(default=7, ge=1, le=365)
+    auto_close_unfilled: bool = True
+    auto_close_stale: bool = True
+
+
+class Hotkeys(BaseModel):
+    """Optional hotkeys for scalpers."""
+
+    double_position: str = "+"
+    halve_position: str = "-"
+    close_all: str = "Escape"
 
 
 class RiskConfig(BaseModel):
@@ -56,13 +103,59 @@ class WidgetConfig(BaseModel):
 
 
 class UserProfile(BaseModel):
-    """Complete user profile built from onboarding."""
+    """Complete user profile built from the 5-screen onboarding."""
 
     user_id: str
-    goal: TradingGoal
-    style: TradingStyle
+    created_at: str = ""
+
+    # Screen 2: Risk profile
     risk_profile: RiskProfile
+
+    # Screen 3: Trading style
+    style: TradingStyle
+
+    # Screen 4: Goals (multi-select)
+    goals: list[UserGoal] = Field(default_factory=list)
+
+    # Derived experience level
+    experience_level: ExperienceLevel = ExperienceLevel.INTERMEDIATE
+
+    # Screen 5: Risk management defaults (user-adjustable sliders)
+    rm_defaults: RiskManagementDefaults = Field(default_factory=RiskManagementDefaults)
+
+    # Auto-generated configs
     risk_config: RiskConfig
     analysis_config: AnalysisConfig
     widget_config: WidgetConfig
+
+    # Preferences
+    preferred_assets: list[str] = Field(default_factory=lambda: ["BTC", "ETH", "SOL"])
+    preferred_topics: list[str] = Field(default_factory=list)
+    language: str = "en"
+    timezone: str = "UTC"
+
+    # Monetization
+    credits_balance: int = 10
+    subscription_tier: SubscriptionTier = SubscriptionTier.FREE
+    deposit_amount_usd: float = 0.0
+
+    # Optional hotkeys (for scalpers)
+    hotkeys: Hotkeys | None = None
+
     onboarded: bool = True
+
+    # Backward-compat: expose a single "goal" derived from goals list
+    @property
+    def goal(self) -> TradingGoal:
+        """Derive the primary trading goal from the goals list."""
+        goal_map = {
+            UserGoal.EXECUTE: TradingGoal.TRADING,
+            UserGoal.OPPORTUNITIES: TradingGoal.TRADING,
+            UserGoal.PROTECT: TradingGoal.HEDGING,
+            UserGoal.NARRATIVES: TradingGoal.RESEARCH,
+            UserGoal.LEARN: TradingGoal.RESEARCH,
+        }
+        for g in self.goals:
+            if g in goal_map:
+                return goal_map[g]
+        return TradingGoal.TRADING
