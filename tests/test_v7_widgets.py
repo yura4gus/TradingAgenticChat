@@ -2,7 +2,7 @@
 
 import pytest
 
-from mcp.orchestrator import MCPOrchestrator
+from mcp_bus.orchestrator import MCPOrchestrator
 from widgets.quick_stats_widget import render_quick_stats
 from widgets.flow_pressure_widget import render_flow_pressure
 from widgets.levels_widget import render_levels

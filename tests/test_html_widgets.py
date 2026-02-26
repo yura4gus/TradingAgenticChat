@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from mcp.orchestrator import MCPOrchestrator
+from mcp_bus.orchestrator import MCPOrchestrator
 from widgets.html import (
     render_market_mood_html,
     render_whale_tracker_html,

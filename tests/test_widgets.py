@@ -2,7 +2,7 @@
 
 import pytest
 
-from mcp.orchestrator import MCPOrchestrator
+from mcp_bus.orchestrator import MCPOrchestrator
 from widgets.market_mood_widget import render_market_mood
 from widgets.whale_tracker_widget import render_whale_tracker
 from widgets.token_onchain_widget import render_token_onchain

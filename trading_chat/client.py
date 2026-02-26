@@ -23,7 +23,7 @@ from credits.manager import CreditManager
 from execution.financial_layer import FinancialLayer
 from llm.factory import create_llm_provider, get_available_providers
 from llm.provider import LLMProvider
-from mcp.orchestrator import MCPOrchestrator
+from mcp_bus.orchestrator import MCPOrchestrator
 from models.asset import Asset
 from models.position import Position
 from models.trade_plan import TradePlan

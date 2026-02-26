@@ -36,7 +36,7 @@ from credits.manager import CreditManager
 from execution.financial_layer import FinancialLayer
 from llm.factory import create_llm_provider
 from llm.provider import LLMProvider
-from mcp.orchestrator import MCPOrchestrator
+from mcp_bus.orchestrator import MCPOrchestrator
 from mock.scenarios import MockScenarios
 from models.asset import Asset
 from models.user_profile import UserProfile

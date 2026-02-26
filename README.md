@@ -93,7 +93,7 @@ TradingAgenticChat/
 │       ├── portfolio.py        # Balances, exposure, risk budget
 │       └── execution.py        # Active orders, positions
 │
-├── mcp/                        # Model Context Protocol
+├── mcp_bus/                    # MCP Context Bus (renamed to avoid collision with `mcp` pip package)
 │   └── orchestrator.py         # Widget data aggregation
 │
 ├── mock/                       # Mock scenario data
