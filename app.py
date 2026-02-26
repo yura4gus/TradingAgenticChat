@@ -91,6 +91,50 @@ template_registry = TemplateRegistry()
 mcp = MCPOrchestrator()
 
 # ---------------------------------------------------------------------------
+# Persistent storage (survives tab switches; in production use a database)
+# ---------------------------------------------------------------------------
+
+# Global user profile — set once during onboarding, reused across all tabs
+_global_profile: UserProfile | None = None
+
+# Per-coin context — preserves state when switching between asset tabs
+# Structure: { "ETH": {"positions": {}, "last_snapshot": ..., "pending_plan": ...}, ... }
+_coin_contexts: dict[str, dict] = {}
+
+
+def _save_coin_context(symbol: str | None = None) -> None:
+    """Persist current session state for a coin.
+
+    Called automatically after state mutations and before tab switches.
+    If symbol is None, uses the current session asset.
+    """
+    if symbol is None:
+        asset: Asset | None = cl.user_session.get("asset")
+        if not asset:
+            return
+        symbol = asset.symbol
+    _coin_contexts[symbol] = {
+        "positions": cl.user_session.get("positions", {}),
+        "last_snapshot": cl.user_session.get("last_snapshot"),
+        "pending_plan": cl.user_session.get("pending_plan"),
+    }
+
+
+def _restore_coin_context(symbol: str) -> None:
+    """Restore per-coin state from persistent storage into session."""
+    ctx = _coin_contexts.get(symbol, {})
+    cl.user_session.set("positions", ctx.get("positions", {}))
+    cl.user_session.set("last_snapshot", ctx.get("last_snapshot"))
+    cl.user_session.set("pending_plan", ctx.get("pending_plan"))
+
+
+def _update_profile(profile: UserProfile) -> None:
+    """Update profile in both session and persistent storage."""
+    global _global_profile
+    _update_profile(profile)
+    _global_profile = profile
+
+# ---------------------------------------------------------------------------
 # Chat profiles — one per asset (tabs)
 # ---------------------------------------------------------------------------
 
@@ -139,15 +183,25 @@ async def _send_html(html: str):
 
 @cl.on_chat_start
 async def on_chat_start():
-    """Initialize chat session."""
+    """Initialize chat session.
 
-    # Determine active asset from chat profile
+    Onboarding runs once and the profile persists across all asset tabs.
+    Per-coin state (positions, snapshots, pending plans) is preserved
+    when switching between tabs.
+    """
+    global _global_profile
+
+    # Save context of the previously active coin (if any)
+    prev_asset: Asset | None = cl.user_session.get("asset")
+    if prev_asset and prev_asset.symbol in KNOWN_ASSETS:
+        _save_coin_context(prev_asset.symbol)
+
+    # Determine active asset from chat profile (tab)
     chat_profile = cl.user_session.get("chat_profile")
     asset_symbol = chat_profile if chat_profile in KNOWN_ASSETS else "ETH"
     asset = KNOWN_ASSETS[asset_symbol]
 
     cl.user_session.set("asset", asset)
-    cl.user_session.set("positions", {})
     cl.user_session.set("chat_mode", "welcome")
 
     # Initialize LLM provider
@@ -164,14 +218,20 @@ async def on_chat_start():
         ),
     )
 
-    # Check if user has been onboarded
-    profile = cl.user_session.get("profile")
+    # Restore per-coin context (positions, snapshots, pending plans)
+    _restore_coin_context(asset_symbol)
 
-    if not profile:
+    # Onboarding: run once, reuse across all tabs
+    profile = _global_profile
+    first_time = not profile
+
+    if first_time:
         profile = await run_onboarding()
-        cl.user_session.set("profile", profile)
 
-        # Show profile update HTML widget
+    _update_profile(profile)
+
+    if first_time:
+        # Show profile update HTML widget after first onboarding
         profile_html = render_profile_update_html(profile)
         await _send_html(profile_html)
 
@@ -280,7 +340,7 @@ async def on_message(message: cl.Message):
         if not await _check_credits(profile, "analyze"):
             return
         profile = credit_manager.spend(profile, "analyze")
-        cl.user_session.set("profile", profile)
+        _update_profile(profile)
         await _handle_analyze(asset, profile)
         return
 
@@ -288,7 +348,7 @@ async def on_message(message: cl.Message):
         if not await _check_credits(profile, "trade_plan"):
             return
         profile = credit_manager.spend(profile, "trade_plan")
-        cl.user_session.set("profile", profile)
+        _update_profile(profile)
         await _handle_trade_plan(asset, profile)
         return
 
@@ -303,6 +363,15 @@ async def on_message(message: cl.Message):
     if text_lower in ("settings", "profile", "config"):
         html = render_profile_update_html(profile)
         await _send_html(html)
+        return
+
+    if text_lower in ("reset profile", "re-onboard", "new profile", "reset settings"):
+        profile = await run_onboarding()
+        _update_profile(profile)
+        agent = create_agent(profile, llm=cl.user_session.get("llm"))
+        cl.user_session.set("trade_agent", agent)
+        profile_html = render_profile_update_html(profile)
+        await _send_html(profile_html)
         return
 
     if text_lower in ("feed", "global", "global feed"):
@@ -369,7 +438,7 @@ async def _execute_template(
         return
 
     profile = credit_manager.spend(profile, template.credit_cost)
-    cl.user_session.set("profile", profile)
+    _update_profile(profile)
 
     handler = _TEMPLATE_HANDLERS.get(template.name)
     if handler:
@@ -655,6 +724,7 @@ async def _handle_analyze(asset: Asset, profile: UserProfile):
             timeframes=profile.analysis_config.default_timeframes,
         )
         cl.user_session.set("last_snapshot", snapshot)
+        _save_coin_context()
 
     widget = render_snapshot(snapshot)
     await cl.Message(content=widget).send()
@@ -675,6 +745,7 @@ async def _handle_trade_plan(asset: Asset, profile: UserProfile):
                 timeframes=profile.analysis_config.default_timeframes,
             )
             cl.user_session.set("last_snapshot", snapshot)
+            _save_coin_context()
 
     trade_agent: BaseAgent = cl.user_session.get("trade_agent")
 
@@ -683,6 +754,7 @@ async def _handle_trade_plan(asset: Asset, profile: UserProfile):
         plan = await trade_agent.generate_plan(snapshot, profile)
 
     cl.user_session.set("pending_plan", plan)
+    _save_coin_context()
 
     # Step 1: Show Setup Card (HTML)
     setup_html = render_setup_card_html(plan, profile)
@@ -802,14 +874,14 @@ async def _handle_natural_language(text: str, asset: Asset, profile: UserProfile
     if words & plan_keywords:
         if await _check_credits(profile, "trade_plan"):
             profile = credit_manager.spend(profile, "trade_plan")
-            cl.user_session.set("profile", profile)
+            _update_profile(profile)
             await _handle_trade_plan(asset, profile)
     elif words & manage_keywords:
         await _handle_status()
     elif words & analyze_keywords:
         if await _check_credits(profile, "analyze"):
             profile = credit_manager.spend(profile, "analyze")
-            cl.user_session.set("profile", profile)
+            _update_profile(profile)
             await _handle_analyze(asset, profile)
     else:
         credits_status = credit_manager.render_credits_status(profile)
@@ -830,7 +902,8 @@ async def _handle_natural_language(text: str, asset: Asset, profile: UserProfile
                 "- **\"audit\"** — decision trace (free)\n"
                 "- **\"feed\"** — global events feed (free)\n"
                 "- **\"status\"** — position status (free)\n"
-                "- **\"model\"** — LLM provider info (free)\n\n"
+                "- **\"model\"** — LLM provider info (free)\n"
+                "- **\"reset profile\"** — re-run onboarding (free)\n\n"
                 f"*{credits_status}*"
             ),
         ).send()
@@ -880,6 +953,7 @@ async def on_confirm_execute(action: cl.Action):
     positions[position.position_id] = position
     cl.user_session.set("positions", positions)
     cl.user_session.set("pending_plan", None)
+    _save_coin_context()
 
     # Step 1: Trade Receipt (HTML)
     mock = MockScenarios(asset=plan.asset)
@@ -953,6 +1027,7 @@ async def on_show_risk_warning(action: cl.Action):
 @cl.action_callback("cancel_plan")
 async def on_cancel_plan(action: cl.Action):
     cl.user_session.set("pending_plan", None)
+    _save_coin_context()
     await cl.Message(content="Trade plan cancelled.").send()
 
 
@@ -971,7 +1046,7 @@ async def on_generate_setup(action: cl.Action):
     if not await _check_credits(profile, "trade_plan"):
         return
     profile = credit_manager.spend(profile, "trade_plan")
-    cl.user_session.set("profile", profile)
+    _update_profile(profile)
     await _handle_trade_plan(asset, profile)
 
 
@@ -1011,6 +1086,7 @@ async def on_check_position(action: cl.Action):
     position_agent: PositionAgent = cl.user_session.get("position_agent")
     position = position_agent.evaluate(position, snapshot, profile)
     positions[action_value] = position
+    _save_coin_context()
 
     html = render_position_status_html(position)
     await _send_html(html)
@@ -1070,6 +1146,7 @@ async def on_cancel_position(action: cl.Action):
     if action_value in positions:
         del positions[action_value]
         cl.user_session.set("positions", positions)
+    _save_coin_context()
 
     await cl.Message(
         content=f"All orders cancelled.\nStatus: {result.get('status', 'unknown')}"

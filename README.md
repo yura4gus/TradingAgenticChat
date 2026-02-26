@@ -342,8 +342,16 @@ Natural language triggers automatically route to structured flows:
 | `risk` | `risk warning`, `warnings` | Free | Position risk warnings |
 | `audit` | `trace`, `decision` | Free | Agent decision audit trace |
 | `model` | `llm`, `provider` | Free | Current LLM provider info |
+| `reset profile` | `re-onboard`, `new profile`, `reset settings` | Free | Re-run onboarding to change settings |
 
 Unrecognized messages are handled through keyword-based intent detection (buy/sell/analyze keywords) or a help menu listing all available commands.
+
+### Session Persistence
+
+- **Onboarding runs once** — the user profile persists across all asset tabs. Switching between ETH, BTC, SOL etc. does not re-trigger onboarding.
+- **Per-coin context** — positions, snapshots, and pending trade plans are stored per asset. Switching tabs preserves and restores each coin's state.
+- **Reset profile** — users can re-run onboarding at any time via `reset profile` command.
+- **Note:** In the current version, state is stored in-memory (module-level). A server restart clears all data. Production deployment should use a database backend.
 
 ## Library API
 
