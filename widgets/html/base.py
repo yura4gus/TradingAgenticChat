@@ -245,14 +245,21 @@ def format_pct(value: float, with_sign: bool = True) -> str:
 
 
 def _esc(text: str) -> str:
-    """Escape HTML special characters."""
-    return (
-        str(text)
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace('"', "&quot;")
-    )
+    """Escape HTML special characters, preserving numeric HTML entities."""
+    import re
+    s = str(text)
+    # Temporarily protect numeric HTML entities (&#x1F40B; or &#123;)
+    entities: list[str] = []
+    def _save(m: re.Match) -> str:
+        entities.append(m.group(0))
+        return f"\x00ENT{len(entities) - 1}\x00"
+    s = re.sub(r"&#x?[0-9a-fA-F]+;", _save, s)
+    # Escape HTML special characters
+    s = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+    # Restore entities
+    for i, ent in enumerate(entities):
+        s = s.replace(f"\x00ENT{i}\x00", ent)
+    return s
 
 
 # ---------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 """Credit economy and monetization system.
 
 Credit allocation:
-  - Free (no deposit): 10 credits/day
+  - Free (no deposit): 1000 credits/day
   - Deposited ($100+):  50 credits/day
   - Pro subscription:    unlimited basic+standard
   - Elite subscription:  unlimited all
@@ -79,7 +79,7 @@ _TIER_ACCESS: dict[SubscriptionTier, set[CreditCost]] = {
 
 # Daily credit limits by user state
 _DAILY_CREDITS: dict[str, int] = {
-    "no_deposit": 10,
+    "no_deposit": 1000,
     "deposited": 50,
 }
 

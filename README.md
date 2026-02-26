@@ -293,7 +293,7 @@ All V7.0 widgets render as styled HTML cards using the RX design system (`widget
 
 | Tier | Price | Daily Credits | Access Level |
 |---|---|---|---|
-| **Free** (no deposit) | — | 10/day | Basic tasks only |
+| **Free** (no deposit) | — | 1000/day | Basic tasks only |
 | **Free** ($100+ deposit) | — | 50/day | Basic tasks + trade execution |
 | **Pro** | $29/mo | Unlimited | Basic + Standard + Advanced |
 | **Elite** | $99/mo | Unlimited | All tasks including Premium |

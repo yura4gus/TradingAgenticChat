@@ -132,11 +132,15 @@ def toggle_action(label: str, target: str) -> WidgetAction:
 
 
 def _escape(text: str) -> str:
-    """Escape HTML special characters."""
-    return (
-        text.replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace('"', "&quot;")
-        .replace("'", "&#x27;")
-    )
+    """Escape HTML special characters, preserving numeric HTML entities."""
+    import re
+    s = str(text)
+    entities: list[str] = []
+    def _save(m: re.Match) -> str:
+        entities.append(m.group(0))
+        return f"\x00ENT{len(entities) - 1}\x00"
+    s = re.sub(r"&#x?[0-9a-fA-F]+;", _save, s)
+    s = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#x27;")
+    for i, ent in enumerate(entities):
+        s = s.replace(f"\x00ENT{i}\x00", ent)
+    return s

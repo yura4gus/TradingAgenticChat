@@ -135,7 +135,7 @@ class UserProfile(BaseModel):
     timezone: str = "UTC"
 
     # Monetization
-    credits_balance: int = 10
+    credits_balance: int = 1000
     subscription_tier: SubscriptionTier = SubscriptionTier.FREE
     deposit_amount_usd: float = 0.0
 

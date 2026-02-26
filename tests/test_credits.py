@@ -105,7 +105,7 @@ def test_daily_limit():
     free_deposited = _make_profile(deposit=200)
     pro = _make_profile(tier=SubscriptionTier.PRO)
 
-    assert cm.get_daily_limit(free_no_deposit) == 10
+    assert cm.get_daily_limit(free_no_deposit) == 1000
     assert cm.get_daily_limit(free_deposited) == 50
     assert cm.get_daily_limit(pro) == -1  # unlimited
 
