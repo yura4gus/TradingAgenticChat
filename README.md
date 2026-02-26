@@ -1,29 +1,30 @@
 # RateXAI Trading Chat
 
-AI-powered trading control plane built on Chainlit. Provides agentic crypto trading analysis, trade plan generation, and execution through a conversational chat interface with rich widget cards.
+AI-powered trading control plane built on Chainlit. Provides agentic crypto trading analysis, trade plan generation, and execution through a conversational chat interface with rich HTML widget cards.
 
 **Version:** 0.2.0
 
 ## Architecture
 
 ```
-┌─────────────────────────────────────────────────────┐
-│                    Chat Layer                        │
-│  (analysis, plans, confirms, monitoring, widgets)    │
-│                                                      │
-│  Chainlit UI  ←→  Agent Personas  ←→  Templates     │
-└──────────────┬──────────────────────┬───────────────┘
-               │                      │
-               ▼                      ▼
-┌──────────────────────┐  ┌───────────────────────────┐
-│   Financial Layer    │  │      MCP Context Bus      │
-│  (execution +        │  │  (unified data from all   │
-│   accounting)        │  │   providers)              │
-│                      │  │                           │
-│  Orders, Balances,   │  │  Technical, On-chain,     │
-│  PnL, Positions      │  │  News, Portfolio,         │
-│                      │  │  Execution State          │
-└──────────────────────┘  └───────────────────────────┘
+┌──────────────────────────────────────────────────────────┐
+│                      Chat Layer                           │
+│   (analysis, plans, confirms, monitoring, HTML widgets)   │
+│                                                           │
+│   Chainlit UI  ←→  Agent Personas  ←→  Templates          │
+│                ←→  LLM Providers (Claude / Qwen / Demo)   │
+└──────────────┬───────────────────────┬───────────────────┘
+               │                       │
+               ▼                       ▼
+┌──────────────────────┐   ┌───────────────────────────┐
+│   Financial Layer    │   │      MCP Context Bus      │
+│  (execution +        │   │  (unified data from all   │
+│   accounting)        │   │   providers)              │
+│                      │   │                           │
+│  Orders, Balances,   │   │  Technical, On-chain,     │
+│  PnL, Positions      │   │  News, Portfolio,         │
+│                      │   │  Execution State          │
+└──────────────────────┘   └───────────────────────────┘
 ```
 
 ### V7.0 Core Flow
@@ -36,17 +37,19 @@ Select Token → Auto-Widgets Dashboard → Setup Card → Confirm → Execute
 
 - **5 Agent Personas** — Scalper, Day Trader, Swing, Researcher, Institutional — each with specialized horizons, timeframes, and trading rules
 - **5-Screen Smart Onboarding** — Risk profile, trading style, goals, risk management defaults — auto-generates full working config
-- **14+ Widget Types** — Market Mood, Whale Tracker, Token On-chain, Narrative Pulse, Portfolio Analysis, BTC Analysis, and more
+- **20+ HTML Widget Types** — Market Mood, Whale Tracker, Token On-chain, Narrative Pulse, Portfolio Analysis, BTC Analysis, Setup Card, Position Status, Trade Receipt, Risk Warning, Compare, Decision Trace, Idea Card, Orders Status, and more
+- **Multi-LLM Provider System** — Claude (production), Qwen/Ollama (free/testing), Demo (no API) with automatic fallback
 - **Credit Economy** — Tiered monetization with free daily credits, deposit bonuses, and Pro/Elite subscriptions
 - **Use Case Templates** — Natural language triggers mapped to structured widget+action flows
 - **Library Package** — Embeddable `trading_chat` client for platform integration
 - **Phase 4 Integrations** — Graphiti episodic memory, Knowledge Base, 5 MCP server types, RLM
+- **Mock Scenarios** — Full demo data for all widget types, no external services required
 
 ## Project Structure
 
 ```
 TradingAgenticChat/
-├── app.py                      # Main Chainlit application
+├── app.py                      # Main Chainlit application (V7.0)
 ├── pyproject.toml              # Project config & dependencies
 ├── .env.example                # Environment variable template
 ├── chainlit.md                 # Chainlit welcome markdown
@@ -68,11 +71,15 @@ TradingAgenticChat/
 │   ├── trade_plan.py           # TradePlan, EntryOrder, TakeProfitLevel
 │   ├── position.py             # Position, OrderState, ExecutionStatus
 │   ├── asset.py                # Asset (symbol, chain, pair)
-│   └── widgets.py              # All widget card models (14+ types)
+│   └── widgets.py              # All widget card models (20+ types)
 │
 ├── onboarding/                 # Smart onboarding system
 │   ├── flow.py                 # 5-screen interactive onboarding
 │   └── auto_config.py          # Auto-config generator from inputs
+│
+├── llm/                        # LLM provider system
+│   ├── provider.py             # BaseLLMProvider ABC
+│   └── factory.py              # Provider factory (auto/claude/qwen/demo)
 │
 ├── credits/                    # Credit economy
 │   └── manager.py              # CreditManager, costs, tiers, access
@@ -89,22 +96,39 @@ TradingAgenticChat/
 ├── mcp/                        # Model Context Protocol
 │   └── orchestrator.py         # Widget data aggregation
 │
-├── widgets/                    # Widget renderers (Chainlit markdown)
-│   ├── quick_stats_widget.py
-│   ├── flow_pressure_widget.py
-│   ├── market_mood_widget.py
-│   ├── levels_widget.py
-│   ├── indicators_widget.py
-│   ├── whale_tracker_widget.py
-│   ├── token_onchain_widget.py
-│   ├── narrative_pulse_widget.py
-│   ├── portfolio_analysis_widget.py
-│   ├── btc_analysis_widget.py
-│   ├── setup_widget.py
-│   ├── trade_plan_widget.py
-│   ├── snapshot_widget.py
-│   ├── position_widget.py
-│   └── onboarding_widget.py
+├── mock/                       # Mock scenario data
+│   └── scenarios.py            # Demo data for all widget types
+│
+├── widgets/                    # Widget renderers
+│   ├── onboarding_widget.py    # Onboarding summary (markdown)
+│   ├── snapshot_widget.py      # Context snapshot (markdown)
+│   ├── *_widget.py             # Legacy markdown renderers
+│   └── html/                   # HTML widget renderers (V7.0)
+│       ├── __init__.py         # All HTML renderer exports
+│       ├── base.py             # Base card structure + RX CSS
+│       ├── actions.py          # WidgetAction system (HTML buttons)
+│       ├── setup_card.py       # Trade setup card
+│       ├── confirm.py          # Confirm execution dialog
+│       ├── position_status.py  # Live position status
+│       ├── trade_receipt.py    # Execution receipt
+│       ├── market_mood.py      # Sentiment gauge
+│       ├── whale_tracker.py    # Whale flows + transactions
+│       ├── token_onchain.py    # Token safety analysis
+│       ├── quick_stats.py      # Price/volume/cap stats
+│       ├── flow_pressure.py    # Buy/sell pressure bars
+│       ├── levels.py           # Support/resistance ladder
+│       ├── indicators.py       # Technical indicator signals
+│       ├── narrative_pulse.py  # Sector catalysts + movers
+│       ├── portfolio_analysis.py  # Holdings + risk
+│       ├── btc_analysis.py     # Comprehensive BTC report
+│       ├── profile_update.py   # User profile display
+│       ├── risk_warning.py     # Position risk alerts
+│       ├── compare.py          # Side-by-side asset comparison
+│       ├── decision_trace.py   # Agent decision audit trail
+│       ├── idea_card.py        # AI trade idea card
+│       ├── orders_status.py    # Active orders table
+│       ├── news_event.py       # News/on-chain events
+│       └── tokens.py           # RX design token variables
 │
 ├── templates/                  # Use case template system
 │   └── registry.py             # Template matching & registry
@@ -125,12 +149,17 @@ TradingAgenticChat/
 │   ├── config.py               # TradingChatConfig
 │   └── types.py                # Re-exported types
 │
+├── frontend/                   # Frontend assets
+│
 └── tests/                      # Test suite
     ├── test_agents.py
     ├── test_auto_config.py
     ├── test_credits.py
+    ├── test_html_widgets.py
     ├── test_integrations.py
     ├── test_library.py
+    ├── test_llm_provider.py
+    ├── test_mock_scenarios.py
     ├── test_position.py
     ├── test_snapshot.py
     ├── test_templates.py
@@ -144,8 +173,10 @@ TradingAgenticChat/
 | Component | Technology |
 |---|---|
 | Runtime | Python 3.11+ |
-| Chat UI | Chainlit 2.0+ |
-| LLM | Anthropic Claude (via `anthropic` SDK) |
+| Chat UI | Chainlit 2.0+ (payload-based Actions API) |
+| LLM (production) | Anthropic Claude (via `anthropic` SDK) |
+| LLM (free/testing) | Qwen via Ollama/vLLM/Together (OpenAI-compatible) |
+| LLM (offline) | Demo mode — rule-based plans, no API required |
 | Data Models | Pydantic 2.0+ |
 | HTTP Client | httpx |
 | Linting | Ruff |
@@ -173,15 +204,25 @@ The application starts at `http://localhost:8000` with a dark-themed trading ter
 
 ## Environment Variables
 
-| Variable | Description | Required |
-|---|---|---|
-| `ANTHROPIC_API_KEY` | Claude API key for LLM agent reasoning. Without it, agents use rule-based demo plans | No |
-| `FINANCIAL_LAYER_URL` | Financial execution layer API URL | No |
-| `FINANCIAL_LAYER_API_KEY` | API key for the financial layer | No |
-| `MARKET_DATA_URL` | Market data provider URL | No |
-| `ONCHAIN_DATA_URL` | On-chain data provider URL | No |
-| `NEWS_DATA_URL` | News data provider URL | No |
-| `CHAINLIT_AUTH_SECRET` | Chainlit authentication secret | No |
+| Variable | Description | Default | Required |
+|---|---|---|---|
+| `LLM_PROVIDER` | LLM provider selection | `auto` | No |
+| `ANTHROPIC_API_KEY` | Claude API key for LLM agent reasoning | — | No |
+| `QWEN_BASE_URL` | Qwen-compatible API endpoint (Ollama/vLLM/Together) | `http://localhost:11434/v1` | No |
+| `QWEN_MODEL` | Qwen model identifier | `qwen3:8b` | No |
+| `QWEN_API_KEY` | API key for Qwen endpoint | `not-needed` | No |
+| `FINANCIAL_LAYER_URL` | Financial execution layer API URL | — | No |
+| `FINANCIAL_LAYER_API_KEY` | API key for the financial layer | — | No |
+| `MARKET_DATA_URL` | Market data provider URL | — | No |
+| `ONCHAIN_DATA_URL` | On-chain data provider URL | — | No |
+| `NEWS_DATA_URL` | News data provider URL | — | No |
+| `CHAINLIT_AUTH_SECRET` | Chainlit authentication secret | — | No |
+
+**LLM Provider Modes:**
+- `auto` — tries Claude first, falls back to Qwen, then Demo
+- `claude` — Anthropic Claude (requires `ANTHROPIC_API_KEY`)
+- `qwen` — Qwen via OpenAI-compatible API (Ollama, vLLM, Together)
+- `demo` — rule-based fallback, no API key needed
 
 All services have stub/demo implementations, so the application runs fully without external services configured.
 
@@ -201,13 +242,15 @@ Each agent uses Claude to generate structured JSON trade plans. Without an API k
 
 ## Widget System
 
+All V7.0 widgets render as styled HTML cards using the RX design system (`widgets/html/`). Each widget uses CSS custom properties for consistent dark terminal theming.
+
 ### Dashboard Widgets (V7.0 Auto-Widgets)
 
 | Widget | Description |
 |---|---|
 | **QUICK_STATS** | Price, 24h change, volume, market cap, ATH, rank, supply, FDV |
 | **FLOW_PRESSURE** | Real-time buy/sell pressure across 5m/1h/4h/24h, overall bias, large orders |
-| **MARKET_MOOD** | Sentiment score (0–100), fear/greed signals, components (funding, liquidations, RSI) |
+| **MARKET_MOOD** | Sentiment score (0–100), fear/greed gauge, components (funding, liquidations, RSI) |
 | **LEVELS** | Key support/resistance with strength, touch count, and source (structure/fibo/pivot) |
 | **INDICATORS** | 12 technical indicators with buy/sell/neutral signals per timeframe |
 | **WHALE_TRACKER** | Supply distribution, 24h net flow, notable whale transactions with signals |
@@ -220,15 +263,29 @@ Each agent uses Claude to generate structured JSON trade plans. Without an API k
 | **NARRATIVE_PULSE** | Sector catalysts, movers (leader/follow/lagging), patterns, suggested plays |
 | **PORTFOLIO_ANALYSIS** | Holdings breakdown, MTD change, risk notes, rebalance suggestions |
 | **BTC_ANALYSIS** | Comprehensive report: sentiment, dominance, RSI, key levels, scenario probabilities |
+| **COMPARE** | Side-by-side asset comparison (price, volume, sentiment, technicals) |
+| **NEWS_EVENT** | News headlines and on-chain events with impact signals |
 
 ### Trade & Position Widgets
 
 | Widget | Description |
 |---|---|
 | **SETUP_CARD** | V7.0 trade setup: entries, stop-loss, take-profits, R:R, thesis, invalidation |
+| **CONFIRM** | Pre-execution confirmation dialog with order details and risk check |
+| **TRADE_RECEIPT** | Post-execution receipt: fill price, fees, position ID, order status |
 | **POSITION_STATUS** | Live position: entry avg, PnL, order states, risk warnings, suggestions |
+| **ORDERS_STATUS** | Active orders table with status, fill %, and time-in-force |
+| **RISK_WARNING** | Position risk alerts with severity levels and suggested actions |
+| **DECISION_TRACE** | Agent decision audit trail: data sources, reasoning steps, confidence |
+| **IDEA_CARD** | AI-generated trade idea with thesis, entry zone, and targets |
+| **PROFILE_UPDATE** | User profile display: risk config, analysis settings, trading defaults |
+
+### Legacy Widgets (Markdown)
+
+| Widget | Description |
+|---|---|
 | **SNAPSHOT** | Full context summary: technical, on-chain, news, risk flags, portfolio |
-| **ONBOARDING_SUMMARY** | User profile: risk, style, goals, configs |
+| **ONBOARDING_SUMMARY** | User profile summary after onboarding completion |
 
 ## Credit Economy
 
@@ -276,11 +333,17 @@ Natural language triggers automatically route to structured flows:
 | `analyze` | `analysis`, `snapshot`, `context` | 5 cr | Full context snapshot with all data sources |
 | `plan` | `trade`, `trade plan`, `setup` | 5 cr | AI-generated trade plan with setup card |
 | `status` | `position`, `positions` | Free | Show all active position statuses |
+| `orders` | `order status` | Free | Show active orders with fill status |
 | `settings` | `profile`, `config` | Free | Display onboarding profile summary |
 | `feed` | `global`, `global feed` | Free | Live events: on-chain, news, setups |
 | `credits` | `balance` | Free | Show current credit balance |
+| `ideas` | `trade ideas`, `idea` | 1 cr | AI-generated trade ideas |
+| `compare` | `vs` | 2 cr | Side-by-side asset comparison |
+| `risk` | `risk warning`, `warnings` | Free | Position risk warnings |
+| `audit` | `trace`, `decision` | Free | Agent decision audit trace |
+| `model` | `llm`, `provider` | Free | Current LLM provider info |
 
-Unrecognized messages are handled through keyword-based intent detection or a help menu.
+Unrecognized messages are handled through keyword-based intent detection (buy/sell/analyze keywords) or a help menu listing all available commands.
 
 ## Library API
 
@@ -382,6 +445,9 @@ Test coverage includes:
 - Agent persona creation and trade plan generation
 - Auto-config generation from onboarding inputs
 - Credit economy (spending, access control, tiers)
+- HTML widget rendering (V7.0 card system)
+- LLM provider factory and selection
+- Mock scenario data generation
 - Integration module interfaces
 - Library package exports
 - Position tracking and evaluation
@@ -411,4 +477,7 @@ ruff format .
 - **Financial Layer = Execution** — All order placement, modification, and cancellation goes through the financial layer API.
 - **MCP = Context Bus** — A single orchestrator aggregates data from all providers, feeding agents a unified snapshot.
 - **Persona-Based Agents** — Each agent persona has specialized rules, horizons, and risk parameters tuned to a trading style.
+- **Chainlit 2.x Actions API** — All interactive buttons use `payload` dict (not `value` string) and `tooltip` (not `description`). Action callbacks access data via `action.payload["value"]`.
+- **HTML Widget System** — All widgets render as styled HTML cards using the RX design system with CSS custom properties, replacing legacy markdown renderers.
+- **Multi-LLM Fallback** — Automatic provider selection: Claude → Qwen → Demo, ensuring the app always works regardless of API availability.
 - **Stub-First Development** — All external services have demo/stub implementations, enabling full functionality without infrastructure.

@@ -45,7 +45,7 @@ async def run_onboarding() -> UserProfile:
     await cl.AskActionMessage(
         content="Ready to set up your trading profile?",
         actions=[
-            cl.Action(name="start", label="Get Started", value="start"),
+            cl.Action(name="start", label="Get Started", payload={"value": "start"}),
         ],
     ).send()
 
@@ -54,22 +54,26 @@ async def run_onboarding() -> UserProfile:
         content="**Step 1/4 — What's your risk appetite?**",
         actions=[
             cl.Action(
-                name="risk", label="Conservative", value="conservative",
-                description="Protect capital first. Typical SL: 3-5%",
+                name="risk", label="Conservative",
+                payload={"value": "conservative"},
+                tooltip="Protect capital first. Typical SL: 3-5%",
             ),
             cl.Action(
-                name="risk", label="Balanced", value="balanced",
-                description="Risk-adjusted returns. Typical SL: 5-10%",
+                name="risk", label="Balanced",
+                payload={"value": "balanced"},
+                tooltip="Risk-adjusted returns. Typical SL: 5-10%",
             ),
             cl.Action(
-                name="risk", label="Aggressive", value="aggressive",
-                description="High risk, high reward. Typical SL: 10-20%",
+                name="risk", label="Aggressive",
+                payload={"value": "aggressive"},
+                tooltip="High risk, high reward. Typical SL: 10-20%",
             ),
         ],
     ).send()
 
     risk_profile = RiskProfile(
-        risk_response.get("value", "balanced") if risk_response else "balanced"
+        risk_response.get("payload", {}).get("value", "balanced")
+        if risk_response else "balanced"
     )
     await cl.Message(content=f"Risk: **{risk_profile.value.title()}**").send()
 
@@ -78,22 +82,26 @@ async def run_onboarding() -> UserProfile:
         content="**Step 2/4 — How do you trade?**",
         actions=[
             cl.Action(
-                name="style", label="Intraday", value="intraday",
-                description="Trades last less than 24 hours",
+                name="style", label="Intraday",
+                payload={"value": "intraday"},
+                tooltip="Trades last less than 24 hours",
             ),
             cl.Action(
-                name="style", label="Swing", value="swing",
-                description="Days to weeks, trend following",
+                name="style", label="Swing",
+                payload={"value": "swing"},
+                tooltip="Days to weeks, trend following",
             ),
             cl.Action(
-                name="style", label="Position", value="position",
-                description="Weeks to months, macro-driven",
+                name="style", label="Position",
+                payload={"value": "position"},
+                tooltip="Weeks to months, macro-driven",
             ),
         ],
     ).send()
 
     style = TradingStyle(
-        style_response.get("value", "intraday") if style_response else "intraday"
+        style_response.get("payload", {}).get("value", "intraday")
+        if style_response else "intraday"
     )
     await cl.Message(content=f"Style: **{style.value.title()}**").send()
 
@@ -107,26 +115,31 @@ async def run_onboarding() -> UserProfile:
         ),
         actions=[
             cl.Action(
-                name="goals", label="Protect capital", value="protect",
-                description="Risk management and capital preservation",
+                name="goals", label="Protect capital",
+                payload={"value": "protect"},
+                tooltip="Risk management and capital preservation",
             ),
             cl.Action(
-                name="goals", label="Find opportunities", value="opportunities",
-                description="Discover trade setups and signals",
+                name="goals", label="Find opportunities",
+                payload={"value": "opportunities"},
+                tooltip="Discover trade setups and signals",
             ),
             cl.Action(
-                name="goals", label="Execute trades fast", value="execute",
-                description="Quick order placement and management",
+                name="goals", label="Execute trades fast",
+                payload={"value": "execute"},
+                tooltip="Quick order placement and management",
             ),
             cl.Action(
-                name="goals", label="Track narratives", value="narratives",
-                description="Follow market themes and trends",
+                name="goals", label="Track narratives",
+                payload={"value": "narratives"},
+                tooltip="Follow market themes and trends",
             ),
         ],
     ).send()
 
     primary_goal = UserGoal(
-        goals_response.get("value", "opportunities") if goals_response else "opportunities"
+        goals_response.get("payload", {}).get("value", "opportunities")
+        if goals_response else "opportunities"
     )
     # Set the primary goal + a sensible companion
     goals = [primary_goal]
@@ -160,12 +173,14 @@ async def run_onboarding() -> UserProfile:
         content="Accept these defaults or customize later?",
         actions=[
             cl.Action(
-                name="defaults", label="Start Trading", value="accept",
-                description="Use recommended settings",
+                name="defaults", label="Start Trading",
+                payload={"value": "accept"},
+                tooltip="Use recommended settings",
             ),
             cl.Action(
-                name="defaults", label="Customize Later", value="accept",
-                description="You can adjust in settings anytime",
+                name="defaults", label="Customize Later",
+                payload={"value": "accept"},
+                tooltip="You can adjust in settings anytime",
             ),
         ],
     ).send()

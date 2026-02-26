@@ -201,20 +201,27 @@ async def _show_welcome(asset: Asset, profile: UserProfile):
             "**Quick Actions:**"
         ),
         actions=[
-            cl.Action(name="show_dashboard", label="Dashboard", value=asset.symbol,
-                      description="Auto-widget dashboard for this token"),
-            cl.Action(name="quick_action", label="Market Mood (1cr)", value="sentiment",
-                      description="Current market sentiment"),
-            cl.Action(name="quick_action", label="Whale Moves (2cr)", value="whale_tracker",
-                      description="Whale activity and flows"),
-            cl.Action(name="quick_action", label="Trade Setup (2cr)", value="daily_alpha",
-                      description="AI-generated trade setups"),
-            cl.Action(name="quick_action", label="Full Analysis (5cr)", value="btc_analysis",
-                      description="Comprehensive analysis report"),
-            cl.Action(name="quick_action", label="Trade Ideas (1cr)", value="trade_ideas",
-                      description="AI-generated trade ideas"),
-            cl.Action(name="quick_action", label="Compare (2cr)", value="compare",
-                      description="Side-by-side asset comparison"),
+            cl.Action(name="show_dashboard", label="Dashboard",
+                      payload={"value": asset.symbol},
+                      tooltip="Auto-widget dashboard for this token"),
+            cl.Action(name="quick_action", label="Market Mood (1cr)",
+                      payload={"value": "sentiment"},
+                      tooltip="Current market sentiment"),
+            cl.Action(name="quick_action", label="Whale Moves (2cr)",
+                      payload={"value": "whale_tracker"},
+                      tooltip="Whale activity and flows"),
+            cl.Action(name="quick_action", label="Trade Setup (2cr)",
+                      payload={"value": "daily_alpha"},
+                      tooltip="AI-generated trade setups"),
+            cl.Action(name="quick_action", label="Full Analysis (5cr)",
+                      payload={"value": "btc_analysis"},
+                      tooltip="Comprehensive analysis report"),
+            cl.Action(name="quick_action", label="Trade Ideas (1cr)",
+                      payload={"value": "trade_ideas"},
+                      tooltip="AI-generated trade ideas"),
+            cl.Action(name="quick_action", label="Compare (2cr)",
+                      payload={"value": "compare"},
+                      tooltip="Side-by-side asset comparison"),
         ],
     ).send()
 
@@ -239,7 +246,7 @@ async def on_quick_action(action: cl.Action):
     profile: UserProfile = cl.user_session.get("profile")
     asset: Asset = cl.user_session.get("asset")
 
-    template = template_registry.get(action.value)
+    template = template_registry.get(action.payload.get("value", ""))
     if template:
         await _execute_template(template, {}, asset, profile)
 
@@ -432,7 +439,8 @@ async def _handle_token_safety(asset: Asset, profile: UserProfile, params: dict)
             ),
             actions=[
                 cl.Action(
-                    name="quick_action", label="Generate Setup", value="daily_alpha"
+                    name="quick_action", label="Generate Setup",
+                    payload={"value": "daily_alpha"},
                 ),
             ],
         ).send()
@@ -481,9 +489,11 @@ async def _handle_portfolio_analysis(
             content="Want to execute the suggested rebalance?",
             actions=[
                 cl.Action(
-                    name="quick_action", label="Execute Rebalance", value="rebalance"
+                    name="quick_action", label="Execute Rebalance",
+                    payload={"value": "rebalance"},
                 ),
-                cl.Action(name="dismiss", label="Not now", value="dismiss"),
+                cl.Action(name="dismiss", label="Not now",
+                          payload={"value": "dismiss"}),
             ],
         ).send()
 
@@ -516,8 +526,10 @@ async def _handle_trade_ideas(asset: Asset, profile: UserProfile = None, params:
     await cl.Message(
         content="Like this idea? Generate a full setup with risk management.",
         actions=[
-            cl.Action(name="quick_action", label="Generate Setup", value="daily_alpha"),
-            cl.Action(name="dismiss", label="Skip", value="dismiss"),
+            cl.Action(name="quick_action", label="Generate Setup",
+                      payload={"value": "daily_alpha"}),
+            cl.Action(name="dismiss", label="Skip",
+                      payload={"value": "dismiss"}),
         ],
     ).send()
 
@@ -626,8 +638,8 @@ async def _handle_dashboard(asset: Asset, profile: UserProfile):
             cl.Action(
                 name="generate_setup",
                 label="Generate Setup (5cr)",
-                value=asset.symbol,
-                description="Generate a trade setup based on dashboard data",
+                payload={"value": asset.symbol},
+                tooltip="Generate a trade setup based on dashboard data",
             ),
         ],
     ).send()
@@ -687,20 +699,20 @@ async def _handle_trade_plan(asset: Asset, profile: UserProfile):
         cl.Action(
             name="confirm_execute",
             label="Confirm & Execute",
-            value=plan.plan_id,
-            description="Send this plan to the financial layer for execution",
+            payload={"value": plan.plan_id},
+            tooltip="Send this plan to the financial layer for execution",
         ),
         cl.Action(
             name="show_trace",
             label="Show Decision Trace",
-            value=plan.plan_id,
-            description="See why the agent chose this setup",
+            payload={"value": plan.plan_id},
+            tooltip="See why the agent chose this setup",
         ),
         cl.Action(
             name="cancel_plan",
             label="Cancel",
-            value=plan.plan_id,
-            description="Discard this plan",
+            payload={"value": plan.plan_id},
+            tooltip="Discard this plan",
         ),
     ]
 
@@ -750,8 +762,8 @@ async def _handle_global_feed():
                     cl.Action(
                         name="apply_setup",
                         label="Apply Order",
-                        value=card.asset,
-                        description="Apply this setup to the order panel",
+                        payload={"value": card.asset},
+                        tooltip="Apply this setup to the order panel",
                     ),
                 ],
             ).send()
@@ -854,7 +866,7 @@ async def on_confirm_execute(action: cl.Action):
         return
 
     plan = cl.user_session.get("pending_plan")
-    if not plan or plan.plan_id != action.value:
+    if not plan or plan.plan_id != action.payload.get("value", ""):
         await cl.Message(content="Plan not found or expired.").send()
         return
 
@@ -885,27 +897,27 @@ async def on_confirm_execute(action: cl.Action):
         cl.Action(
             name="check_position",
             label="Refresh Status",
-            value=position.position_id,
+            payload={"value": position.position_id},
         ),
         cl.Action(
             name="move_stop_be",
             label="Stop -> Breakeven",
-            value=position.position_id,
+            payload={"value": position.position_id},
         ),
         cl.Action(
             name="partial_close",
             label="Close 50%",
-            value=position.position_id,
+            payload={"value": position.position_id},
         ),
         cl.Action(
             name="show_risk_warning",
             label="Risk Check",
-            value=position.position_id,
+            payload={"value": position.position_id},
         ),
         cl.Action(
             name="cancel_position",
             label="Cancel All",
-            value=position.position_id,
+            payload={"value": position.position_id},
         ),
     ]
 
@@ -933,7 +945,7 @@ async def on_show_risk_warning(action: cl.Action):
     asset: Asset = cl.user_session.get("asset")
     mock = MockScenarios(asset=asset.symbol)
     warning = mock.risk_warning()
-    warning.position_id = action.value
+    warning.position_id = action.payload.get("value", "")
     html = render_risk_warning_html(warning)
     await _send_html(html)
 
@@ -967,7 +979,7 @@ async def on_generate_setup(action: cl.Action):
 async def on_apply_setup(action: cl.Action):
     """Apply a setup from the global feed to generate a trade plan."""
     profile: UserProfile = cl.user_session.get("profile")
-    asset_symbol = action.value
+    asset_symbol = action.payload.get("value", "")
     asset = KNOWN_ASSETS.get(asset_symbol)
     if asset and profile:
         await _handle_trade_plan(asset, profile)
@@ -980,8 +992,9 @@ async def on_apply_setup(action: cl.Action):
 
 @cl.action_callback("check_position")
 async def on_check_position(action: cl.Action):
+    action_value = action.payload.get("value", "")
     positions: dict = cl.user_session.get("positions", {})
-    position = positions.get(action.value)
+    position = positions.get(action_value)
     if not position:
         await cl.Message(content="Position not found.").send()
         return
@@ -997,7 +1010,7 @@ async def on_check_position(action: cl.Action):
 
     position_agent: PositionAgent = cl.user_session.get("position_agent")
     position = position_agent.evaluate(position, snapshot, profile)
-    positions[action.value] = position
+    positions[action_value] = position
 
     html = render_position_status_html(position)
     await _send_html(html)
@@ -1005,8 +1018,9 @@ async def on_check_position(action: cl.Action):
 
 @cl.action_callback("move_stop_be")
 async def on_move_stop_breakeven(action: cl.Action):
+    action_value = action.payload.get("value", "")
     positions: dict = cl.user_session.get("positions", {})
-    position = positions.get(action.value)
+    position = positions.get(action_value)
     if not position:
         await cl.Message(content="Position not found.").send()
         return
@@ -1017,7 +1031,7 @@ async def on_move_stop_breakeven(action: cl.Action):
             f"Moving stop to breakeven (${position.entry_avg:,.2f})..."
         )
         result = await financial_layer.modify_stop(
-            action.value, position.entry_avg
+            action_value, position.entry_avg
         )
 
     await cl.Message(
@@ -1030,10 +1044,11 @@ async def on_move_stop_breakeven(action: cl.Action):
 
 @cl.action_callback("partial_close")
 async def on_partial_close(action: cl.Action):
+    action_value = action.payload.get("value", "")
     financial_layer: FinancialLayer = cl.user_session.get("financial_layer")
     async with cl.Step(name="Partial Close", type="tool") as step:
         step.output = "Closing 50% of position..."
-        result = await financial_layer.partial_close(action.value, 50.0)
+        result = await financial_layer.partial_close(action_value, 50.0)
 
     await cl.Message(
         content=(
@@ -1045,14 +1060,15 @@ async def on_partial_close(action: cl.Action):
 
 @cl.action_callback("cancel_position")
 async def on_cancel_position(action: cl.Action):
+    action_value = action.payload.get("value", "")
     financial_layer: FinancialLayer = cl.user_session.get("financial_layer")
     async with cl.Step(name="Cancel Orders", type="tool") as step:
         step.output = "Cancelling all orders..."
-        result = await financial_layer.cancel_orders(action.value)
+        result = await financial_layer.cancel_orders(action_value)
 
     positions: dict = cl.user_session.get("positions", {})
-    if action.value in positions:
-        del positions[action.value]
+    if action_value in positions:
+        del positions[action_value]
         cl.user_session.set("positions", positions)
 
     await cl.Message(
