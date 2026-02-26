@@ -1,0 +1,24 @@
+[project]
+enable_telemetry = false
+
+[features]
+prompt_playground = false
+unsafe_allow_html = true
+spontaneous_file_upload = false
+
+[features.speech_to_text]
+enabled = false
+
+[UI]
+name = "RateXAI Trading Chat"
+description = "AI-powered trading control plane"
+default_collapse_content = true
+hide_cot = false
+
+[UI.theme]
+layout = "wide"
+
+[UI.theme.dark]
+background = "#0d1117"
+paper = "#161b22"
+primary = "#58a6ff"
