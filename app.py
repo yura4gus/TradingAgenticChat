@@ -131,7 +131,7 @@ def _restore_coin_context(symbol: str) -> None:
 def _update_profile(profile: UserProfile) -> None:
     """Update profile in both session and persistent storage."""
     global _global_profile
-    _update_profile(profile)
+    cl.user_session.set("profile", profile)
     _global_profile = profile
 
 # ---------------------------------------------------------------------------
