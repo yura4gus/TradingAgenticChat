@@ -12,6 +12,9 @@ Agent Personas (Phase 4):
   Scalper (2h-24h) | Day Trader (1-7d) | Swing (1-4w)
   Researcher (analysis-only) | Institutional (3-12mo)
 
+LLM Providers:
+  Claude (production) | Qwen (free/testing) | Demo (no API)
+
 Chat panel states:
   - Welcome (new user) -> quick action cards
   - Dashboard -> auto-widget cards for selected token
@@ -31,26 +34,44 @@ from agents.position_agent import PositionAgent
 from context.snapshot import build_snapshot
 from credits.manager import CreditManager
 from execution.financial_layer import FinancialLayer
+from llm.factory import create_llm_provider
+from llm.provider import LLMProvider
 from mcp.orchestrator import MCPOrchestrator
+from mock.scenarios import MockScenarios
 from models.asset import Asset
 from models.user_profile import UserProfile
 from onboarding.flow import run_onboarding
 from templates.registry import TemplateRegistry
+
+# HTML widget renderers (replacing markdown)
+from widgets.html import (
+    render_market_mood_html,
+    render_whale_tracker_html,
+    render_token_onchain_html,
+    render_narrative_pulse_html,
+    render_portfolio_analysis_html,
+    render_btc_analysis_html,
+    render_quick_stats_html,
+    render_flow_pressure_html,
+    render_levels_html,
+    render_indicators_html,
+    render_setup_card_html,
+    render_position_status_html,
+    render_news_html,
+    render_onchain_event_html,
+    render_trade_receipt_html,
+    render_risk_warning_html,
+    render_compare_html,
+    render_decision_trace_html,
+    render_profile_update_html,
+    render_orders_status_html,
+    render_idea_card_html,
+    render_confirm_html,
+)
+
+# Legacy markdown renderers (kept for backward compat)
 from widgets.onboarding_widget import render_onboarding_summary
-from widgets.trade_plan_widget import render_trade_plan
-from widgets.setup_widget import render_setup_card
-from widgets.position_widget import render_position_status
 from widgets.snapshot_widget import render_snapshot
-from widgets.quick_stats_widget import render_quick_stats
-from widgets.flow_pressure_widget import render_flow_pressure
-from widgets.levels_widget import render_levels
-from widgets.indicators_widget import render_indicators
-from widgets.market_mood_widget import render_market_mood
-from widgets.whale_tracker_widget import render_whale_tracker
-from widgets.token_onchain_widget import render_token_onchain
-from widgets.narrative_pulse_widget import render_narrative_pulse
-from widgets.portfolio_analysis_widget import render_portfolio_analysis
-from widgets.btc_analysis_widget import render_btc_analysis
 
 # ---------------------------------------------------------------------------
 # Known assets (in production: from market data service)
@@ -86,6 +107,32 @@ async def chat_profiles():
 
 
 # ---------------------------------------------------------------------------
+# LLM Provider initialization
+# ---------------------------------------------------------------------------
+
+
+def _create_llm() -> LLMProvider:
+    """Create LLM provider from environment variables."""
+    return create_llm_provider(
+        provider_name=os.environ.get("LLM_PROVIDER", "auto"),
+        anthropic_api_key=os.environ.get("ANTHROPIC_API_KEY", ""),
+        qwen_api_key=os.environ.get("QWEN_API_KEY", "not-needed"),
+        qwen_base_url=os.environ.get("QWEN_BASE_URL", ""),
+        qwen_model=os.environ.get("QWEN_MODEL", "qwen3:8b"),
+    )
+
+
+# ---------------------------------------------------------------------------
+# HTML widget message helper
+# ---------------------------------------------------------------------------
+
+
+async def _send_html(html: str):
+    """Send an HTML widget as a Chainlit message with unsafe_allow_html."""
+    await cl.Message(content=html).send()
+
+
+# ---------------------------------------------------------------------------
 # Chat start — onboarding + welcome state
 # ---------------------------------------------------------------------------
 
@@ -101,10 +148,13 @@ async def on_chat_start():
 
     cl.user_session.set("asset", asset)
     cl.user_session.set("positions", {})
-    cl.user_session.set("chat_mode", "welcome")  # welcome / global / conversation
+    cl.user_session.set("chat_mode", "welcome")
+
+    # Initialize LLM provider
+    llm = _create_llm()
+    cl.user_session.set("llm", llm)
 
     # Initialize services
-    api_key = os.environ.get("ANTHROPIC_API_KEY", "")
     cl.user_session.set("position_agent", PositionAgent())
     cl.user_session.set(
         "financial_layer",
@@ -113,7 +163,6 @@ async def on_chat_start():
             api_key=os.environ.get("FINANCIAL_LAYER_API_KEY", ""),
         ),
     )
-    cl.user_session.set("api_key", api_key)
 
     # Check if user has been onboarded
     profile = cl.user_session.get("profile")
@@ -122,8 +171,12 @@ async def on_chat_start():
         profile = await run_onboarding()
         cl.user_session.set("profile", profile)
 
+        # Show profile update HTML widget
+        profile_html = render_profile_update_html(profile)
+        await _send_html(profile_html)
+
     # Create persona-based agent from profile
-    agent = create_agent(profile, api_key=api_key)
+    agent = create_agent(profile, llm=llm)
     cl.user_session.set("trade_agent", agent)
 
     # Show welcome state with quick actions
@@ -136,11 +189,14 @@ async def _show_welcome(asset: Asset, profile: UserProfile):
     credits_status = credit_manager.render_credits_status(profile)
     agent: BaseAgent = cl.user_session.get("trade_agent")
     persona = agent.persona_name if agent else "Agent"
+    provider = agent.provider_name if agent else "demo"
+    model = agent.model_id if agent else "none"
 
     await cl.Message(
         content=(
             f"## {asset.name} ({asset.pair})\n\n"
             f"Agent: **{persona}** ({agent.horizon if agent else ''})\n"
+            f"Model: **{provider}** ({model})\n"
             f"Credits: {credits_status}\n\n"
             "**Quick Actions:**"
         ),
@@ -155,6 +211,10 @@ async def _show_welcome(asset: Asset, profile: UserProfile):
                       description="AI-generated trade setups"),
             cl.Action(name="quick_action", label="Full Analysis (5cr)", value="btc_analysis",
                       description="Comprehensive analysis report"),
+            cl.Action(name="quick_action", label="Trade Ideas (1cr)", value="trade_ideas",
+                      description="AI-generated trade ideas"),
+            cl.Action(name="quick_action", label="Compare (2cr)", value="compare",
+                      description="Side-by-side asset comparison"),
         ],
     ).send()
 
@@ -205,7 +265,6 @@ async def on_message(message: cl.Message):
     cl.user_session.set("chat_mode", "conversation")
 
     # --- Command routing ---
-    # --- V7.0 Dashboard ---
     if text_lower in ("dashboard", "dash", "widgets", "overview"):
         await _handle_dashboard(asset, profile)
         return
@@ -230,9 +289,13 @@ async def on_message(message: cl.Message):
         await _handle_status()
         return
 
+    if text_lower in ("orders", "order status"):
+        await _handle_orders_status(asset)
+        return
+
     if text_lower in ("settings", "profile", "config"):
-        summary = render_onboarding_summary(profile)
-        await cl.Message(content=summary).send()
+        html = render_profile_update_html(profile)
+        await _send_html(html)
         return
 
     if text_lower in ("feed", "global", "global feed"):
@@ -244,10 +307,29 @@ async def on_message(message: cl.Message):
         await cl.Message(content=f"**Credits:** {status}").send()
         return
 
+    if text_lower in ("ideas", "trade ideas", "idea"):
+        await _handle_trade_ideas(asset)
+        return
+
+    if text_lower in ("compare", "vs"):
+        await _handle_compare()
+        return
+
+    if text_lower in ("risk", "risk warning", "warnings"):
+        await _handle_risk_warning(asset)
+        return
+
+    if text_lower in ("audit", "trace", "decision"):
+        await _handle_decision_trace(asset)
+        return
+
+    if text_lower in ("model", "llm", "provider"):
+        await _handle_model_info()
+        return
+
     # --- Template matching ---
     template, params = template_registry.match(text_lower)
     if template:
-        # Extract token from params or use current asset
         if "token" in params:
             token = params["token"].upper()
             if token in KNOWN_ASSETS:
@@ -270,31 +352,29 @@ async def _execute_template(
 ):
     """Execute a use case template with credit checks and access control."""
 
-    # Check deposit requirement
-    if template.requires_deposit and credit_manager.requires_deposit(profile, template.credit_cost):
+    if template.requires_deposit and credit_manager.requires_deposit(
+        profile, template.credit_cost
+    ):
         await cl.Message(content=credit_manager.render_deposit_prompt()).send()
         return
 
-    # Check credits
     if not await _check_credits(profile, template.credit_cost):
         return
 
-    # Spend credits
     profile = credit_manager.spend(profile, template.credit_cost)
     cl.user_session.set("profile", profile)
 
-    # Route to handler
     handler = _TEMPLATE_HANDLERS.get(template.name)
     if handler:
         await handler(asset, profile, params)
     else:
-        await cl.Message(content=f"Template `{template.name}` is not yet implemented.").send()
+        await cl.Message(
+            content=f"Template `{template.name}` is not yet implemented."
+        ).send()
 
-    # Show credits remaining
     credits_left = credit_manager.render_credits_status(profile)
     await cl.Message(content=f"*{credits_left}*").send()
 
-    # Activation prompts
     if profile.credits_balance <= 5 and profile.credits_balance > 0:
         if profile.deposit_amount_usd < 100:
             await cl.Message(
@@ -307,7 +387,7 @@ async def _execute_template(
 
 
 # ---------------------------------------------------------------------------
-# Template handlers
+# Template handlers — using HTML widgets
 # ---------------------------------------------------------------------------
 
 
@@ -319,8 +399,8 @@ async def _handle_sentiment(asset: Asset, profile: UserProfile, params: dict):
         step.output = f"Fetching sentiment for {token}..."
         card = await mcp.get_market_mood(token)
 
-    widget = render_market_mood(card)
-    await cl.Message(content=widget).send()
+    html = render_market_mood_html(card)
+    await _send_html(html)
 
 
 async def _handle_whale_tracker(asset: Asset, profile: UserProfile, params: dict):
@@ -329,8 +409,8 @@ async def _handle_whale_tracker(asset: Asset, profile: UserProfile, params: dict
         step.output = f"Tracking whales for {asset.symbol}..."
         card = await mcp.get_whale_tracker(asset.symbol)
 
-    widget = render_whale_tracker(card)
-    await cl.Message(content=widget).send()
+    html = render_whale_tracker_html(card)
+    await _send_html(html)
 
 
 async def _handle_token_safety(asset: Asset, profile: UserProfile, params: dict):
@@ -341,35 +421,37 @@ async def _handle_token_safety(asset: Asset, profile: UserProfile, params: dict)
         step.output = f"Running on-chain analysis for {token}..."
         card = await mcp.get_token_onchain(token)
 
-    widget = render_token_onchain(card)
-    await cl.Message(content=widget).send()
+    html = render_token_onchain_html(card)
+    await _send_html(html)
 
-    # If score > 70, suggest setup
     if card.safety_score >= 70:
         await cl.Message(
-            content=f"Safety score: **{card.safety_score}/100** — looks reasonable. "
-            f"Want a trade setup for {token}?",
+            content=(
+                f"Safety score: **{card.safety_score}/100** — looks reasonable. "
+                f"Want a trade setup for {token}?"
+            ),
             actions=[
-                cl.Action(name="quick_action", label="Generate Setup", value="daily_alpha"),
+                cl.Action(
+                    name="quick_action", label="Generate Setup", value="daily_alpha"
+                ),
             ],
         ).send()
     elif card.safety_score < 50:
         await cl.Message(
-            content=f"Safety score: **{card.safety_score}/100** — proceed with caution. "
-            "Multiple risk flags detected."
+            content=(
+                f"Safety score: **{card.safety_score}/100** — proceed with caution. "
+                "Multiple risk flags detected."
+            )
         ).send()
 
 
 async def _handle_daily_alpha(asset: Asset, profile: UserProfile, params: dict):
     """Template: today's alpha / daily brief."""
-
-    # Market mood
     async with cl.Step(name="Market Mood", type="tool") as step:
         step.output = "Fetching market mood..."
         mood_card = await mcp.get_market_mood(asset.symbol)
-    await cl.Message(content=render_market_mood(mood_card)).send()
+    await _send_html(render_market_mood_html(mood_card))
 
-    # Generate trade plan as the setup
     await _handle_trade_plan(asset, profile)
 
 
@@ -379,25 +461,28 @@ async def _handle_narrative(asset: Asset, profile: UserProfile, params: dict):
         step.output = "Scanning narratives..."
         card = await mcp.get_narrative_pulse()
 
-    widget = render_narrative_pulse(card)
-    await cl.Message(content=widget).send()
+    html = render_narrative_pulse_html(card)
+    await _send_html(html)
 
 
-async def _handle_portfolio_analysis(asset: Asset, profile: UserProfile, params: dict):
+async def _handle_portfolio_analysis(
+    asset: Asset, profile: UserProfile, params: dict
+):
     """Template: analyze my portfolio."""
     async with cl.Step(name="Portfolio Analysis", type="tool") as step:
         step.output = "Analyzing portfolio..."
         card = await mcp.get_portfolio_analysis(profile.user_id)
 
-    widget = render_portfolio_analysis(card)
-    await cl.Message(content=widget).send()
+    html = render_portfolio_analysis_html(card)
+    await _send_html(html)
 
-    # Offer rebalance
     if card.rebalance_suggestions:
         await cl.Message(
             content="Want to execute the suggested rebalance?",
             actions=[
-                cl.Action(name="quick_action", label="Execute Rebalance", value="rebalance"),
+                cl.Action(
+                    name="quick_action", label="Execute Rebalance", value="rebalance"
+                ),
                 cl.Action(name="dismiss", label="Not now", value="dismiss"),
             ],
         ).send()
@@ -417,8 +502,59 @@ async def _handle_btc_analysis(asset: Asset, profile: UserProfile, params: dict)
         step.output = "Building comprehensive analysis..."
         card = await mcp.get_btc_analysis()
 
-    widget = render_btc_analysis(card)
-    await cl.Message(content=widget).send()
+    html = render_btc_analysis_html(card)
+    await _send_html(html)
+
+
+async def _handle_trade_ideas(asset: Asset, profile: UserProfile = None, params: dict = None):
+    """Show AI-generated trade ideas."""
+    mock = MockScenarios(asset=asset.symbol if isinstance(asset, Asset) else asset)
+    idea = mock.idea_data()
+    html = render_idea_card_html(idea)
+    await _send_html(html)
+
+    await cl.Message(
+        content="Like this idea? Generate a full setup with risk management.",
+        actions=[
+            cl.Action(name="quick_action", label="Generate Setup", value="daily_alpha"),
+            cl.Action(name="dismiss", label="Skip", value="dismiss"),
+        ],
+    ).send()
+
+
+async def _handle_compare(asset: Asset = None, profile: UserProfile = None, params: dict = None):
+    """Show side-by-side asset comparison."""
+    mock = MockScenarios()
+    data = mock.compare_data()
+    html = render_compare_html(data)
+    await _send_html(html)
+
+
+async def _handle_risk_warning(asset, profile: UserProfile = None, params: dict = None):
+    """Show risk warnings for current positions."""
+    symbol = asset.symbol if isinstance(asset, Asset) else asset
+    mock = MockScenarios(asset=symbol)
+    warning = mock.risk_warning()
+    html = render_risk_warning_html(warning)
+    await _send_html(html)
+
+
+async def _handle_decision_trace(asset, profile: UserProfile = None, params: dict = None):
+    """Show decision audit trace."""
+    symbol = asset.symbol if isinstance(asset, Asset) else asset
+    mock = MockScenarios(asset=symbol)
+    trace = mock.decision_trace()
+    html = render_decision_trace_html(trace)
+    await _send_html(html)
+
+
+async def _handle_orders_status(asset, profile: UserProfile = None, params: dict = None):
+    """Show orders status."""
+    symbol = asset.symbol if isinstance(asset, Asset) else asset
+    mock = MockScenarios(asset=symbol)
+    orders = mock.orders_status()
+    html = render_orders_status_html(orders)
+    await _send_html(html)
 
 
 # Template name -> handler mapping
@@ -431,11 +567,13 @@ _TEMPLATE_HANDLERS = {
     "portfolio_analysis": _handle_portfolio_analysis,
     "rebalance": _handle_rebalance,
     "btc_analysis": _handle_btc_analysis,
+    "trade_ideas": _handle_trade_ideas,
+    "compare": _handle_compare,
 }
 
 
 # ---------------------------------------------------------------------------
-# Core handlers (existing)
+# Core handlers — V7.0 flow with HTML widgets
 # ---------------------------------------------------------------------------
 
 
@@ -448,24 +586,36 @@ async def _handle_dashboard(asset: Asset, profile: UserProfile):
         step.output = f"Loading dashboard for {asset.symbol}..."
         dashboard = await mcp.get_auto_widgets(asset.symbol)
 
-    # Render each widget card
+    # Render each widget as HTML (only first style block needed)
+    first = True
     if "QUICK_STATS" in dashboard:
-        await cl.Message(content=render_quick_stats(dashboard["QUICK_STATS"])).send()
+        await _send_html(render_quick_stats_html(dashboard["QUICK_STATS"],
+                                                  include_styles=first))
+        first = False
 
     if "FLOW_PRESSURE" in dashboard:
-        await cl.Message(content=render_flow_pressure(dashboard["FLOW_PRESSURE"])).send()
+        await _send_html(render_flow_pressure_html(dashboard["FLOW_PRESSURE"],
+                                                    include_styles=first))
+        first = False
 
     if "MARKET_MOOD" in dashboard:
-        await cl.Message(content=render_market_mood(dashboard["MARKET_MOOD"])).send()
+        await _send_html(render_market_mood_html(dashboard["MARKET_MOOD"],
+                                                  include_styles=first))
+        first = False
 
     if "LEVELS" in dashboard:
-        await cl.Message(content=render_levels(dashboard["LEVELS"])).send()
+        await _send_html(render_levels_html(dashboard["LEVELS"],
+                                            include_styles=first))
+        first = False
 
     if "INDICATORS" in dashboard:
-        await cl.Message(content=render_indicators(dashboard["INDICATORS"])).send()
+        await _send_html(render_indicators_html(dashboard["INDICATORS"],
+                                                 include_styles=first))
+        first = False
 
     if "WHALE_ACTIVITY" in dashboard:
-        await cl.Message(content=render_whale_tracker(dashboard["WHALE_ACTIVITY"])).send()
+        await _send_html(render_whale_tracker_html(dashboard["WHALE_ACTIVITY"],
+                                                    include_styles=first))
 
     # Offer to generate setup
     agent: BaseAgent = cl.user_session.get("trade_agent")
@@ -473,8 +623,12 @@ async def _handle_dashboard(asset: Asset, profile: UserProfile):
     await cl.Message(
         content=f"Dashboard loaded. **{persona}** is ready to generate a setup.",
         actions=[
-            cl.Action(name="generate_setup", label="Generate Setup (5cr)", value=asset.symbol,
-                      description="Generate a trade setup based on dashboard data"),
+            cl.Action(
+                name="generate_setup",
+                label="Generate Setup (5cr)",
+                value=asset.symbol,
+                description="Generate a trade setup based on dashboard data",
+            ),
         ],
     ).send()
 
@@ -495,7 +649,10 @@ async def _handle_analyze(asset: Asset, profile: UserProfile):
 
 
 async def _handle_trade_plan(asset: Asset, profile: UserProfile):
-    """Generate and display a trade plan using persona-based agent."""
+    """Generate and display a trade plan using persona-based agent.
+
+    V7.0 flow: Setup Card → Confirm → Execute
+    """
     snapshot = cl.user_session.get("last_snapshot")
     if not snapshot or snapshot.asset != asset.symbol:
         async with cl.Step(name="Context Snapshot", type="tool") as step:
@@ -515,24 +672,40 @@ async def _handle_trade_plan(asset: Asset, profile: UserProfile):
 
     cl.user_session.set("pending_plan", plan)
 
-    # Use V7.0 setup card (enhanced trade plan widget)
-    setup_widget = render_setup_card(plan, profile)
-    await cl.Message(content=setup_widget).send()
+    # Step 1: Show Setup Card (HTML)
+    setup_html = render_setup_card_html(plan, profile)
+    await _send_html(setup_html)
 
-    # Confirm -> Execute
+    # Step 2: Show Confirm Dialog (HTML)
+    mock = MockScenarios(asset=asset.symbol)
+    confirm_data = mock.confirm_data(plan)
+    confirm_html = render_confirm_html(confirm_data)
+    await _send_html(confirm_html)
+
+    # Step 3: Chainlit action buttons for confirm/cancel
     actions = [
         cl.Action(
-            name="confirm_execute", label="Confirm & Execute", value=plan.plan_id,
+            name="confirm_execute",
+            label="Confirm & Execute",
+            value=plan.plan_id,
             description="Send this plan to the financial layer for execution",
         ),
         cl.Action(
-            name="cancel_plan", label="Cancel", value=plan.plan_id,
+            name="show_trace",
+            label="Show Decision Trace",
+            value=plan.plan_id,
+            description="See why the agent chose this setup",
+        ),
+        cl.Action(
+            name="cancel_plan",
+            label="Cancel",
+            value=plan.plan_id,
             description="Discard this plan",
         ),
     ]
 
     await cl.Message(
-        content="**Ready for execution.** Confirm to send orders to the financial layer.",
+        content="**Ready for execution.** Review the setup above, then confirm or cancel.",
         actions=actions,
     ).send()
 
@@ -546,8 +719,8 @@ async def _handle_status():
         return
 
     for pos_id, position in positions.items():
-        widget = render_position_status(position)
-        await cl.Message(content=widget).send()
+        html = render_position_status_html(position)
+        await _send_html(html)
 
 
 async def _handle_global_feed():
@@ -558,47 +731,58 @@ async def _handle_global_feed():
 
     for item in feed_items:
         card = item["content"]
-        age = item["age"]
 
         if item["type"] == "ONCHAIN_EVENT":
-            await cl.Message(
-                content=(
-                    f"**ONCHAIN EVENT** — {age}\n\n"
-                    f"{card.description}\n"
-                    f"*{card.context}*"
-                ),
-            ).send()
+            html = render_onchain_event_html(card)
+            await _send_html(html)
         elif item["type"] == "NEWS":
-            assets_str = ", ".join(card.assets)
-            await cl.Message(
-                content=(
-                    f"**NEWS** — {age}\n\n"
-                    f"{card.headline}\n"
-                    f"Impact: {card.impact.title()} | Assets: {assets_str}"
-                ),
-            ).send()
+            html = render_news_html(card)
+            await _send_html(html)
         elif item["type"] == "SETUP":
             await cl.Message(
                 content=(
-                    f"**SETUP** — {card.asset} {card.side} — {age}\n\n"
-                    f"\"{card.thesis_short}\"\n"
+                    f"**SETUP** — {card.asset} {card.side} — {item['age']}\n\n"
+                    f'"{card.thesis_short}"\n'
                     f"Entry: ${card.entry_price:,.0f} | SL: {card.sl_pct}%\n"
                     f"Conf: {card.confidence}"
                 ),
                 actions=[
                     cl.Action(
-                        name="apply_setup", label="Apply Order", value=card.asset,
+                        name="apply_setup",
+                        label="Apply Order",
+                        value=card.asset,
                         description="Apply this setup to the order panel",
                     ),
                 ],
             ).send()
 
 
+async def _handle_model_info():
+    """Show current LLM provider information."""
+    agent: BaseAgent = cl.user_session.get("trade_agent")
+    if agent:
+        await cl.Message(
+            content=(
+                f"**LLM Configuration**\n\n"
+                f"| Setting | Value |\n"
+                f"|---|---|\n"
+                f"| Provider | {agent.provider_name} |\n"
+                f"| Model | {agent.model_id} |\n"
+                f"| Available | Claude, Qwen, Demo |\n\n"
+                f"*Set `LLM_PROVIDER` env var to switch (auto/claude/qwen/demo)*"
+            )
+        ).send()
+
+
 async def _handle_natural_language(text: str, asset: Asset, profile: UserProfile):
     """Handle free-form messages by interpreting intent."""
 
-    analyze_keywords = {"what", "how", "look", "check", "show", "tell", "market", "price"}
-    plan_keywords = {"buy", "sell", "long", "short", "entry", "trade", "open", "setup"}
+    analyze_keywords = {
+        "what", "how", "look", "check", "show", "tell", "market", "price",
+    }
+    plan_keywords = {
+        "buy", "sell", "long", "short", "entry", "trade", "open", "setup",
+    }
     manage_keywords = {"stop", "close", "exit", "move", "take profit", "tp", "sl"}
 
     words = set(text.split())
@@ -627,8 +811,14 @@ async def _handle_natural_language(text: str, asset: Asset, profile: UserProfile
                 "- **\"analyze\"** — full context snapshot (5 cr)\n"
                 "- **\"plan\"** — generate a trade plan (5 cr)\n"
                 "- **\"is $TOKEN safe?\"** — on-chain deep dive (3 cr)\n"
+                "- **\"ideas\"** — AI trade ideas (1 cr)\n"
+                "- **\"compare\"** — ETH vs SOL comparison (2 cr)\n"
+                "- **\"orders\"** — active orders status (free)\n"
+                "- **\"risk\"** — risk warnings (free)\n"
+                "- **\"audit\"** — decision trace (free)\n"
                 "- **\"feed\"** — global events feed (free)\n"
-                "- **\"status\"** — position status (free)\n\n"
+                "- **\"status\"** — position status (free)\n"
+                "- **\"model\"** — LLM provider info (free)\n\n"
                 f"*{credits_status}*"
             ),
         ).send()
@@ -650,16 +840,15 @@ async def _check_credits(profile: UserProfile, task_type: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Action callbacks — Confirm -> Execute
+# Action callbacks — Confirm -> Execute -> Receipt
 # ---------------------------------------------------------------------------
 
 
 @cl.action_callback("confirm_execute")
 async def on_confirm_execute(action: cl.Action):
-    """One-step confirm -> execute."""
+    """V7.0: Confirm → Execute → Trade Receipt → Position Management."""
     profile: UserProfile = cl.user_session.get("profile")
 
-    # Check deposit
     if credit_manager.requires_deposit(profile, "confirm_execute"):
         await cl.Message(content=credit_manager.render_deposit_prompt()).send()
         return
@@ -680,20 +869,73 @@ async def on_confirm_execute(action: cl.Action):
     cl.user_session.set("positions", positions)
     cl.user_session.set("pending_plan", None)
 
-    widget = render_position_status(position)
-    await cl.Message(content=widget).send()
+    # Step 1: Trade Receipt (HTML)
+    mock = MockScenarios(asset=plan.asset)
+    receipt = mock.trade_receipt(plan)
+    receipt.position_id = position.position_id
+    receipt_html = render_trade_receipt_html(receipt)
+    await _send_html(receipt_html)
 
+    # Step 2: Position Status (HTML)
+    pos_html = render_position_status_html(position)
+    await _send_html(pos_html)
+
+    # Step 3: Position management actions
     actions = [
-        cl.Action(name="check_position", label="Refresh Status", value=position.position_id),
-        cl.Action(name="move_stop_be", label="Stop -> Breakeven", value=position.position_id),
-        cl.Action(name="partial_close", label="Close 50%", value=position.position_id),
-        cl.Action(name="cancel_position", label="Cancel All", value=position.position_id),
+        cl.Action(
+            name="check_position",
+            label="Refresh Status",
+            value=position.position_id,
+        ),
+        cl.Action(
+            name="move_stop_be",
+            label="Stop -> Breakeven",
+            value=position.position_id,
+        ),
+        cl.Action(
+            name="partial_close",
+            label="Close 50%",
+            value=position.position_id,
+        ),
+        cl.Action(
+            name="show_risk_warning",
+            label="Risk Check",
+            value=position.position_id,
+        ),
+        cl.Action(
+            name="cancel_position",
+            label="Cancel All",
+            value=position.position_id,
+        ),
     ]
 
     await cl.Message(
         content="**Position is live.** Use the buttons below to manage it.",
         actions=actions,
     ).send()
+
+
+@cl.action_callback("show_trace")
+async def on_show_trace(action: cl.Action):
+    """Show decision trace for a plan."""
+    asset: Asset = cl.user_session.get("asset")
+    plan = cl.user_session.get("pending_plan")
+
+    mock = MockScenarios(asset=asset.symbol)
+    trace = mock.decision_trace(plan)
+    html = render_decision_trace_html(trace)
+    await _send_html(html)
+
+
+@cl.action_callback("show_risk_warning")
+async def on_show_risk_warning(action: cl.Action):
+    """Show risk warning for a position."""
+    asset: Asset = cl.user_session.get("asset")
+    mock = MockScenarios(asset=asset.symbol)
+    warning = mock.risk_warning()
+    warning.position_id = action.value
+    html = render_risk_warning_html(warning)
+    await _send_html(html)
 
 
 @cl.action_callback("cancel_plan")
@@ -704,7 +946,7 @@ async def on_cancel_plan(action: cl.Action):
 
 @cl.action_callback("dismiss")
 async def on_dismiss(action: cl.Action):
-    pass  # Dismiss the prompt
+    pass
 
 
 @cl.action_callback("generate_setup")
@@ -748,7 +990,8 @@ async def on_check_position(action: cl.Action):
     asset: Asset = cl.user_session.get("asset")
 
     snapshot = await build_snapshot(
-        asset=asset.symbol, user_id=profile.user_id,
+        asset=asset.symbol,
+        user_id=profile.user_id,
         timeframes=profile.analysis_config.default_timeframes,
     )
 
@@ -756,8 +999,8 @@ async def on_check_position(action: cl.Action):
     position = position_agent.evaluate(position, snapshot, profile)
     positions[action.value] = position
 
-    widget = render_position_status(position)
-    await cl.Message(content=widget).send()
+    html = render_position_status_html(position)
+    await _send_html(html)
 
 
 @cl.action_callback("move_stop_be")
@@ -770,12 +1013,18 @@ async def on_move_stop_breakeven(action: cl.Action):
 
     financial_layer: FinancialLayer = cl.user_session.get("financial_layer")
     async with cl.Step(name="Modify Stop", type="tool") as step:
-        step.output = f"Moving stop to breakeven (${position.entry_avg:,.2f})..."
-        result = await financial_layer.modify_stop(action.value, position.entry_avg)
+        step.output = (
+            f"Moving stop to breakeven (${position.entry_avg:,.2f})..."
+        )
+        result = await financial_layer.modify_stop(
+            action.value, position.entry_avg
+        )
 
     await cl.Message(
-        content=f"Stop-loss moved to breakeven: **${position.entry_avg:,.2f}**\n"
-        f"Status: {result.get('status', 'unknown')}"
+        content=(
+            f"Stop-loss moved to breakeven: **${position.entry_avg:,.2f}**\n"
+            f"Status: {result.get('status', 'unknown')}"
+        )
     ).send()
 
 
@@ -787,8 +1036,10 @@ async def on_partial_close(action: cl.Action):
         result = await financial_layer.partial_close(action.value, 50.0)
 
     await cl.Message(
-        content=f"Partial close executed: **50%** of position\n"
-        f"Status: {result.get('status', 'unknown')}"
+        content=(
+            f"Partial close executed: **50%** of position\n"
+            f"Status: {result.get('status', 'unknown')}"
+        )
     ).send()
 
 

@@ -11,10 +11,7 @@ import uuid
 from abc import ABC, abstractmethod
 from typing import Any
 
-try:
-    from anthropic import AsyncAnthropic
-except ImportError:
-    AsyncAnthropic = None  # type: ignore[assignment,misc]
+from llm.provider import DemoProvider, LLMProvider, LLMResponse
 
 from context.snapshot import ContextSnapshot
 from models.trade_plan import EntryOrder, OrderSide, TakeProfitLevel, TradePlan
@@ -62,12 +59,21 @@ Required JSON schema:
 }}
 """
 
-    def __init__(self, api_key: str = ""):
-        self.client = (
-            AsyncAnthropic(api_key=api_key)
-            if api_key and AsyncAnthropic is not None
-            else None
-        )
+    def __init__(self, llm: LLMProvider | None = None, api_key: str = ""):
+        """Initialize agent with an LLM provider.
+
+        Args:
+            llm: LLM provider instance. If None, falls back to legacy behavior.
+            api_key: Legacy parameter — Anthropic API key. Used when llm is None.
+        """
+        if llm is not None:
+            self.llm = llm
+        elif api_key:
+            # Legacy: create Claude provider from raw key
+            from llm.provider import ClaudeProvider
+            self.llm = ClaudeProvider(api_key=api_key)
+        else:
+            self.llm = DemoProvider()
 
     @property
     def system_prompt(self) -> str:
@@ -77,14 +83,24 @@ Required JSON schema:
             extra=self.system_prompt_extra,
         )
 
+    @property
+    def provider_name(self) -> str:
+        """Name of the active LLM provider."""
+        return self.llm.name
+
+    @property
+    def model_id(self) -> str:
+        """Active model identifier."""
+        return self.llm.model_id
+
     async def generate_plan(
         self,
         snapshot: ContextSnapshot,
         profile: UserProfile,
     ) -> TradePlan:
-        if self.client:
-            return await self._llm_plan(snapshot, profile)
-        return self._demo_plan(snapshot, profile)
+        if isinstance(self.llm, DemoProvider):
+            return self._demo_plan(snapshot, profile)
+        return await self._llm_plan(snapshot, profile)
 
     async def _llm_plan(
         self, snapshot: ContextSnapshot, profile: UserProfile
@@ -95,14 +111,13 @@ Required JSON schema:
             f"Generate a {self.persona_name} trade plan for this asset."
         )
 
-        response = await self.client.messages.create(
-            model="claude-sonnet-4-20250514",
-            max_tokens=2000,
+        response: LLMResponse = await self.llm.generate(
             system=self.system_prompt,
-            messages=[{"role": "user", "content": user_msg}],
+            user_message=user_msg,
+            max_tokens=2000,
         )
 
-        text = response.content[0].text
+        text = response.text
         if "```json" in text:
             text = text.split("```json")[1].split("```")[0]
         elif "```" in text:

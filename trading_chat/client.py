@@ -21,6 +21,8 @@ from agents.position_agent import PositionAgent
 from context.snapshot import ContextSnapshot, build_snapshot
 from credits.manager import CreditManager
 from execution.financial_layer import FinancialLayer
+from llm.factory import create_llm_provider, get_available_providers
+from llm.provider import LLMProvider
 from mcp.orchestrator import MCPOrchestrator
 from models.asset import Asset
 from models.position import Position
@@ -46,6 +48,15 @@ class TradingChatClient:
 
     def __init__(self, config: TradingChatConfig | None = None):
         self._config = config or TradingChatConfig()
+
+        # LLM provider
+        self._llm = create_llm_provider(
+            provider_name=self._config.llm_provider,
+            anthropic_api_key=self._config.anthropic_api_key,
+            qwen_api_key=self._config.qwen_api_key,
+            qwen_base_url=self._config.qwen_base_url,
+            qwen_model=self._config.qwen_model,
+        )
 
         # Internal services
         self._mcp = MCPOrchestrator()
@@ -109,6 +120,19 @@ class TradingChatClient:
     # Agent Selection
     # ------------------------------------------------------------------
 
+    @property
+    def llm(self) -> LLMProvider:
+        """Access the active LLM provider."""
+        return self._llm
+
+    @property
+    def available_providers(self) -> list[str]:
+        """List available LLM provider names."""
+        return get_available_providers(
+            anthropic_api_key=self._config.anthropic_api_key,
+            qwen_base_url=self._config.qwen_base_url,
+        )
+
     def get_agent(self, profile: UserProfile) -> BaseAgent:
         """Get the appropriate trading agent persona for the user profile.
 
@@ -119,7 +143,7 @@ class TradingChatClient:
           LONG → InstitutionalAgent
           Research goals → ResearcherAgent
         """
-        return create_agent(profile, api_key=self._config.anthropic_api_key)
+        return create_agent(profile, llm=self._llm)
 
     # ------------------------------------------------------------------
     # Context & Snapshots

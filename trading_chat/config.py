@@ -10,8 +10,15 @@ class TradingChatConfig:
     """Configuration for the TradingChatClient.
 
     Attributes:
+        llm_provider: LLM provider to use: "auto", "claude", "qwen", "demo".
+            "auto" tries Claude first, then Qwen, then Demo.
         anthropic_api_key: API key for Claude LLM agent reasoning.
             If empty, agents fall back to rule-based demo plans.
+        qwen_base_url: Base URL for Qwen OpenAI-compatible endpoint.
+            For Ollama: "http://localhost:11434/v1"
+            For vLLM: "http://localhost:8000/v1"
+        qwen_model: Qwen model ID (e.g. "qwen3:8b", "qwen2.5:72b").
+        qwen_api_key: API key for Qwen endpoint (often "not-needed" for local).
         financial_layer_url: URL of the financial execution layer API.
             In production: the Go backend at POST /api/execute.
         financial_layer_api_key: API key for the financial layer.
@@ -23,7 +30,11 @@ class TradingChatConfig:
         debug: Enable debug logging.
     """
 
+    llm_provider: str = "auto"
     anthropic_api_key: str = ""
+    qwen_base_url: str = ""
+    qwen_model: str = "qwen3:8b"
+    qwen_api_key: str = "not-needed"
     financial_layer_url: str = ""
     financial_layer_api_key: str = ""
     mcp_endpoints: dict[str, str] = field(default_factory=dict)

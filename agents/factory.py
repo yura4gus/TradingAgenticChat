@@ -17,6 +17,7 @@ from agents.day_trader_agent import DayTraderAgent
 from agents.swing_agent import SwingAgent
 from agents.researcher_agent import ResearcherAgent
 from agents.institutional_agent import InstitutionalAgent
+from llm.provider import LLMProvider
 from models.user_profile import TradingStyle, UserGoal, UserProfile
 
 
@@ -30,8 +31,17 @@ _STYLE_TO_AGENT: dict[TradingStyle, type[BaseAgent]] = {
 }
 
 
-def create_agent(profile: UserProfile, api_key: str = "") -> BaseAgent:
+def create_agent(
+    profile: UserProfile,
+    llm: LLMProvider | None = None,
+    api_key: str = "",
+) -> BaseAgent:
     """Create the appropriate agent persona for the given user profile.
+
+    Args:
+        profile: User profile to select persona from.
+        llm: LLM provider instance (preferred).
+        api_key: Legacy Anthropic API key fallback.
 
     Selection logic:
     1. If user goals include LEARN or NARRATIVES (research-focused) → ResearcherAgent
@@ -40,10 +50,10 @@ def create_agent(profile: UserProfile, api_key: str = "") -> BaseAgent:
     # Check for research-focused goals
     research_goals = {UserGoal.LEARN, UserGoal.NARRATIVES}
     if profile.goals and set(profile.goals).issubset(research_goals):
-        return ResearcherAgent(api_key=api_key)
+        return ResearcherAgent(llm=llm, api_key=api_key)
 
     agent_cls = _STYLE_TO_AGENT.get(profile.style, DayTraderAgent)
-    return agent_cls(api_key=api_key)
+    return agent_cls(llm=llm, api_key=api_key)
 
 
 def get_agent_class(style: TradingStyle) -> type[BaseAgent]:

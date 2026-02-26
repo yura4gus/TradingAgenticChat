@@ -1,0 +1,190 @@
+"""LLM provider interface and implementations.
+
+All LLM providers implement the same LLMProvider protocol,
+so agents are model-agnostic.
+"""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+
+
+@dataclass
+class LLMResponse:
+    """Unified response from any LLM provider."""
+
+    text: str
+    model: str
+    provider: str
+    usage: dict[str, int] = field(default_factory=dict)
+
+
+class LLMProvider(ABC):
+    """Abstract LLM provider interface."""
+
+    name: str = "base"
+    model_id: str = ""
+
+    @abstractmethod
+    async def generate(
+        self,
+        system: str,
+        user_message: str,
+        max_tokens: int = 2000,
+    ) -> LLMResponse:
+        """Generate a completion."""
+        ...
+
+    @property
+    def is_available(self) -> bool:
+        """Check if this provider is configured and ready."""
+        return True
+
+
+class ClaudeProvider(LLMProvider):
+    """Anthropic Claude API provider."""
+
+    name = "claude"
+
+    def __init__(self, api_key: str, model: str = "claude-sonnet-4-20250514"):
+        self.api_key = api_key
+        self.model_id = model
+        self._client = None
+
+    @property
+    def is_available(self) -> bool:
+        return bool(self.api_key)
+
+    def _get_client(self):
+        if self._client is None:
+            try:
+                from anthropic import AsyncAnthropic
+                self._client = AsyncAnthropic(api_key=self.api_key)
+            except ImportError:
+                return None
+        return self._client
+
+    async def generate(
+        self,
+        system: str,
+        user_message: str,
+        max_tokens: int = 2000,
+    ) -> LLMResponse:
+        client = self._get_client()
+        if not client:
+            raise RuntimeError("anthropic package not installed")
+
+        response = await client.messages.create(
+            model=self.model_id,
+            max_tokens=max_tokens,
+            system=system,
+            messages=[{"role": "user", "content": user_message}],
+        )
+
+        text = response.content[0].text
+        usage = {
+            "input_tokens": response.usage.input_tokens,
+            "output_tokens": response.usage.output_tokens,
+        }
+
+        return LLMResponse(
+            text=text,
+            model=self.model_id,
+            provider="claude",
+            usage=usage,
+        )
+
+
+class QwenProvider(LLMProvider):
+    """Qwen via OpenAI-compatible API (vLLM, Ollama, Together, etc.)."""
+
+    name = "qwen"
+
+    def __init__(
+        self,
+        api_key: str = "not-needed",
+        base_url: str = "http://localhost:11434/v1",
+        model: str = "qwen3:8b",
+    ):
+        self.api_key = api_key
+        self.base_url = base_url
+        self.model_id = model
+        self._client = None
+
+    @property
+    def is_available(self) -> bool:
+        return bool(self.base_url)
+
+    def _get_client(self):
+        if self._client is None:
+            try:
+                import httpx
+                self._client = httpx.AsyncClient(
+                    base_url=self.base_url,
+                    timeout=120.0,
+                    headers={"Authorization": f"Bearer {self.api_key}"},
+                )
+            except ImportError:
+                return None
+        return self._client
+
+    async def generate(
+        self,
+        system: str,
+        user_message: str,
+        max_tokens: int = 2000,
+    ) -> LLMResponse:
+        client = self._get_client()
+        if not client:
+            raise RuntimeError("httpx not installed")
+
+        payload = {
+            "model": self.model_id,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user_message},
+            ],
+            "max_tokens": max_tokens,
+            "temperature": 0.7,
+        }
+
+        response = await client.post("/chat/completions", json=payload)
+        response.raise_for_status()
+        data = response.json()
+
+        text = data["choices"][0]["message"]["content"]
+        usage = data.get("usage", {})
+
+        return LLMResponse(
+            text=text,
+            model=self.model_id,
+            provider="qwen",
+            usage={
+                "input_tokens": usage.get("prompt_tokens", 0),
+                "output_tokens": usage.get("completion_tokens", 0),
+            },
+        )
+
+
+class DemoProvider(LLMProvider):
+    """No-op provider — agents use rule-based fallback plans."""
+
+    name = "demo"
+    model_id = "demo-local"
+
+    @property
+    def is_available(self) -> bool:
+        return True
+
+    async def generate(
+        self,
+        system: str,
+        user_message: str,
+        max_tokens: int = 2000,
+    ) -> LLMResponse:
+        return LLMResponse(
+            text="",
+            model="demo-local",
+            provider="demo",
+        )
