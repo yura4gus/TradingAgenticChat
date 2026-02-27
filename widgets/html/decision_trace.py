@@ -35,7 +35,7 @@ class DecisionTraceData:
 
 def render_decision_trace_html(data: DecisionTraceData, include_styles: bool = True) -> str:
     header = CardHeader(
-        icon="&#x1F50D;",
+        icon="🔍",
         title="DECISION TRACE",
         asset=data.asset,
         badge=f"Conf: {data.confidence}%",
@@ -92,7 +92,7 @@ def render_decision_trace_html(data: DecisionTraceData, include_styles: bool = T
                 f'<div style="font-size:var(--rx-font-size-sm);padding:var(--rx-spacing-xs) 0;'
                 f'border-bottom:1px solid var(--rx-color-border-subtle)">'
                 f'<span style="color:var(--rx-color-primary);margin-right:var(--rx-spacing-sm)">'
-                f'&#x2B50;</span>{f}</div>'
+                f'⭐</span>{f}</div>'
             )
         body += section("Critical Factors", factors_html)
 
@@ -102,7 +102,7 @@ def render_decision_trace_html(data: DecisionTraceData, include_styles: bool = T
         for rf in data.risk_flags:
             flags_html += (
                 f'<div class="rx-alert rx-alert--warning">'
-                f'<span>&#x26A0;&#xFE0F;</span>{rf}</div>'
+                f'<span>⚠️</span>{rf}</div>'
             )
         body += section("Risk Flags", flags_html)
 

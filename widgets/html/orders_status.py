@@ -38,7 +38,7 @@ class OrdersStatusData:
 
 def render_orders_status_html(data: OrdersStatusData, include_styles: bool = True) -> str:
     header = CardHeader(
-        icon="&#x1F4CB;",
+        icon="📋",
         title="ORDERS STATUS",
         asset=data.asset,
         badge=f"{data.total_pending} pending",
@@ -101,8 +101,8 @@ def render_orders_status_html(data: OrdersStatusData, include_styles: bool = Tru
 
     actions = ActionGroup(actions=[
         callback_action("Cancel All", f"cancel all {data.asset}",
-                        variant=ActionVariant.DANGER, icon="&#x274C;"),
-        callback_action("Refresh", f"orders {data.asset}", icon="&#x1F504;"),
+                        variant=ActionVariant.DANGER, icon="❌"),
+        callback_action("Refresh", f"orders {data.asset}", icon="🔄"),
     ])
 
     widget = WidgetCard(

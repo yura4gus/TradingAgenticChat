@@ -15,7 +15,7 @@ def render_flow_pressure_html(card: FlowPressureCard, include_styles: bool = Tru
     bias_label, badge_variant = bias_map.get(card.overall_bias, ("BALANCED", "neutral"))
 
     header = CardHeader(
-        icon="&#x1F30A;",
+        icon="🌊",
         title="FLOW PRESSURE",
         asset=card.asset,
         badge=bias_label,

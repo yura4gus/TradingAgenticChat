@@ -10,7 +10,7 @@ from widgets.html.base import (
 
 def render_levels_html(card: LevelsCard, include_styles: bool = True) -> str:
     header = CardHeader(
-        icon="&#x1F4CF;",
+        icon="📏",
         title="LEVELS",
         asset=card.asset,
         badge=format_usd(card.current_price),

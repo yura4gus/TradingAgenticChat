@@ -15,7 +15,7 @@ def render_position_status_html(position: Position, include_styles: bool = True)
     pnl_sign = "+" if position.unrealized_pnl >= 0 else ""
 
     header = CardHeader(
-        icon="&#x1F4CA;",
+        icon="📊",
         title="POSITION",
         asset=position.asset,
         badge=position.status.value.upper(),
@@ -82,7 +82,7 @@ def render_position_status_html(position: Position, include_styles: bool = True)
         for w in position.risk_warnings:
             warnings_html += (
                 f'<div class="rx-alert rx-alert--warning">'
-                f'<span>&#x26A0;&#xFE0F;</span>{w}</div>'
+                f'<span>⚠️</span>{w}</div>'
             )
         body += section("Risk Warnings", warnings_html)
 
@@ -92,17 +92,17 @@ def render_position_status_html(position: Position, include_styles: bool = True)
         for s in position.suggestions:
             sug_html += (
                 f'<div class="rx-alert rx-alert--info">'
-                f'<span>&#x1F4A1;</span>{s}</div>'
+                f'<span>💡</span>{s}</div>'
             )
         body += section("Suggestions", sug_html)
 
     actions = ActionGroup(actions=[
         callback_action("Move Stop", f"move stop {position.position_id}",
-                        icon="&#x1F6E1;&#xFE0F;"),
+                        icon="🛡️"),
         callback_action("Partial Close", f"partial close {position.position_id}",
-                        icon="&#x2702;&#xFE0F;"),
+                        icon="✂️"),
         callback_action("Close All", f"close {position.position_id}",
-                        variant=ActionVariant.DANGER, icon="&#x274C;"),
+                        variant=ActionVariant.DANGER, icon="❌"),
     ])
 
     widget = WidgetCard(

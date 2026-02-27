@@ -12,7 +12,7 @@ from widgets.html.actions import ActionGroup, callback_action, ActionVariant
 def render_profile_update_html(profile: UserProfile, changes: dict | None = None,
                                include_styles: bool = True) -> str:
     header = CardHeader(
-        icon="&#x1F464;",
+        icon="👤",
         title="PROFILE UPDATE",
         badge="Applied",
         badge_variant="live",
@@ -53,15 +53,15 @@ def render_profile_update_html(profile: UserProfile, changes: dict | None = None
                 f'padding:var(--rx-spacing-sm);background:var(--rx-color-info-bg);'
                 f'border-radius:var(--rx-radius-sm);margin:var(--rx-spacing-xs) 0">'
                 f'<span style="font-weight:var(--rx-font-weight-medium)">{field_name}</span>'
-                f'{tag(str(old_val), "danger")} <span>&rarr;</span> {tag(str(new_val), "success")}'
+                f'{tag(str(old_val), "danger")} <span>→</span> {tag(str(new_val), "success")}'
                 f'</div>'
             )
         body += section("Changes Applied", changes_html)
 
     actions = ActionGroup(actions=[
-        callback_action("Customize Further", "customize settings", icon="&#x2699;&#xFE0F;"),
+        callback_action("Customize Further", "customize settings", icon="⚙️"),
         callback_action("Start Trading", "dashboard",
-                        variant=ActionVariant.PRIMARY, icon="&#x1F680;"),
+                        variant=ActionVariant.PRIMARY, icon="🚀"),
     ])
 
     widget = WidgetCard(

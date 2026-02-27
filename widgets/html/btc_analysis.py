@@ -14,7 +14,7 @@ SCENARIO_COLORS = {"Base": "primary", "Bear": "danger", "Bull": "success"}
 
 def render_btc_analysis_html(card: BtcAnalysisCard, include_styles: bool = True) -> str:
     header = CardHeader(
-        icon="&#x1F4CA;",
+        icon="📊",
         title="BTC ANALYSIS",
         asset=card.asset,
         badge=format_usd(card.current_price),

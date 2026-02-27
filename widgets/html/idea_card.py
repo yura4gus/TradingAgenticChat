@@ -30,7 +30,7 @@ def render_idea_card_html(data: IdeaData, include_styles: bool = True) -> str:
     side_variant = "buy" if data.side == "buy" else "sell"
 
     header = CardHeader(
-        icon="&#x1F4A1;",
+        icon="💡",
         title="IDEA",
         asset=data.asset,
         badge=f"{data.side.upper()} | {data.timeframe}",
@@ -82,7 +82,7 @@ def render_idea_card_html(data: IdeaData, include_styles: bool = True) -> str:
             f'<div style="font-size:var(--rx-font-size-sm);color:var(--rx-color-text-secondary);'
             f'padding:var(--rx-spacing-sm);background:var(--rx-color-bg-section);'
             f'border-radius:var(--rx-radius-sm)">'
-            f'&#x1F4A1; {data.thesis}'
+            f'💡 {data.thesis}'
             f'</div>'
         )
 
@@ -95,8 +95,8 @@ def render_idea_card_html(data: IdeaData, include_styles: bool = True) -> str:
         )
 
     actions = ActionGroup(actions=[
-        navigate_action(f"Open {data.asset} Chat", data.asset, icon="&#x1F4AC;"),
-        callback_action("View Full Setup", f"setup {data.asset}", icon="&#x1F4C8;"),
+        navigate_action(f"Open {data.asset} Chat", data.asset, icon="💬"),
+        callback_action("View Full Setup", f"setup {data.asset}", icon="📈"),
     ])
 
     widget = WidgetCard(

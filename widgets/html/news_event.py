@@ -15,7 +15,7 @@ def render_news_html(card: NewsCard, age: str = "", include_styles: bool = True)
     )
 
     header = CardHeader(
-        icon="&#x1F4F0;",
+        icon="📰",
         title=card.source or "NEWS",
         badge=f"Impact: {card.impact.title()}",
         badge_variant=impact_variant,
@@ -53,7 +53,7 @@ def render_news_html(card: NewsCard, age: str = "", include_styles: bool = True)
 def render_onchain_event_html(card: OnchainEventCard, age: str = "",
                               include_styles: bool = True) -> str:
     header = CardHeader(
-        icon="&#x1F40B;",
+        icon="🐋",
         title="WHALE ALERT",
         badge="Live",
         badge_variant="live",
@@ -63,7 +63,7 @@ def render_onchain_event_html(card: OnchainEventCard, age: str = "",
     body = (
         f'<div style="display:flex;align-items:center;gap:var(--rx-spacing-md);'
         f'margin-bottom:var(--rx-spacing-sm)">'
-        f'<span style="font-size:var(--rx-font-size-xl)">&#x1F40B;</span>'
+        f'<span style="font-size:var(--rx-font-size-xl)">🐋</span>'
         f'<div>'
         f'<div style="font-weight:var(--rx-font-weight-bold);font-family:var(--rx-font-mono)">'
         f'{format_usd(card.amount_usd)}</div>'
@@ -81,7 +81,7 @@ def render_onchain_event_html(card: OnchainEventCard, age: str = "",
         )
 
     actions = ActionGroup(actions=[
-        callback_action("Show on Chart", f"chart {card.asset}", icon="&#x1F4CA;"),
+        callback_action("Show on Chart", f"chart {card.asset}", icon="📊"),
     ])
 
     widget = WidgetCard(

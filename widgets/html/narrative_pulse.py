@@ -11,7 +11,7 @@ from widgets.html.actions import ActionGroup, callback_action
 
 def render_narrative_pulse_html(card: NarrativePulseCard, include_styles: bool = True) -> str:
     header = CardHeader(
-        icon="&#x1F4E1;",
+        icon="📡",
         title="NARRATIVE PULSE",
         asset=card.narrative,
         badge="Week",
@@ -21,10 +21,10 @@ def render_narrative_pulse_html(card: NarrativePulseCard, include_styles: bool =
     # Catalyst
     body = (
         f'<div class="rx-alert rx-alert--info">'
-        f'<span>&#x1F525;</span>'
+        f'<span>🔥</span>'
         f'<div>'
         f'<div style="font-weight:var(--rx-font-weight-semibold)">'
-        f'This Week&#x27;s Catalyst</div>'
+        f"This Week's Catalyst</div>"
         f'<div>&ldquo;{card.catalyst}&rdquo;</div>'
         f'<div style="font-size:var(--rx-font-size-xs);color:var(--rx-color-text-muted);'
         f'margin-top:var(--rx-spacing-xs)">'
@@ -55,7 +55,7 @@ def render_narrative_pulse_html(card: NarrativePulseCard, include_styles: bool =
     if card.pattern:
         body += (
             f'<div class="rx-alert rx-alert--warning">'
-            f'<span>&#x1F4A1;</span>'
+            f'<span>💡</span>'
             f'<div>'
             f'<div style="font-weight:var(--rx-font-weight-semibold)">Pattern Detected</div>'
             f'<div style="font-size:var(--rx-font-size-sm)">{card.pattern}</div>'
@@ -75,7 +75,7 @@ def render_narrative_pulse_html(card: NarrativePulseCard, include_styles: bool =
     if card.suggested_play:
         actions.actions.append(
             callback_action(f"View Setup: {card.suggested_play}",
-                            f"setup {card.suggested_play}", icon="&#x1F4C8;")
+                            f"setup {card.suggested_play}", icon="📈")
         )
 
     widget = WidgetCard(

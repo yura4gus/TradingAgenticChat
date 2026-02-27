@@ -26,7 +26,7 @@ class RiskWarningData:
 def render_risk_warning_html(data: RiskWarningData, include_styles: bool = True) -> str:
     is_critical = data.severity == "critical"
     variant = "danger" if is_critical else "warning"
-    icon = "&#x1F6A8;" if is_critical else "&#x26A0;&#xFE0F;"
+    icon = "🚨" if is_critical else "⚠️"
 
     header = CardHeader(
         icon=icon,
@@ -71,9 +71,9 @@ def render_risk_warning_html(data: RiskWarningData, include_styles: bool = True)
 
     actions = ActionGroup(actions=[
         callback_action("Reduce Exposure", f"reduce exposure {data.asset}",
-                        variant=ActionVariant.DANGER, icon="&#x1F6E1;&#xFE0F;"),
+                        variant=ActionVariant.DANGER, icon="🛡️"),
         callback_action("Tighten Stop", f"tighten stop {data.position_id}",
-                        icon="&#x1F512;"),
+                        icon="🔒"),
         callback_action("Dismiss", "dismiss warning"),
     ])
 

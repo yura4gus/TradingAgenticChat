@@ -12,7 +12,7 @@ def render_quick_stats_html(card: QuickStatsCard, include_styles: bool = True) -
     change_variant = "buy" if card.change_24h_pct >= 0 else "sell"
 
     header = CardHeader(
-        icon="&#x26A1;",
+        icon="⚡",
         title="QUICK STATS",
         asset=card.asset,
         badge=format_pct(card.change_24h_pct),

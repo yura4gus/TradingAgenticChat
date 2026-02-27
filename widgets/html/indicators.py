@@ -18,7 +18,7 @@ def render_indicators_html(card: IndicatorsCard, include_styles: bool = True) ->
     overall_label = card.overall_signal.upper().replace("_", " ")
 
     header = CardHeader(
-        icon="&#x1F4C9;",
+        icon="📉",
         title="INDICATORS",
         asset=card.asset,
         badge=f"{card.timeframe} | {overall_label}",

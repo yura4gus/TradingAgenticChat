@@ -9,15 +9,15 @@ from widgets.html.base import (
 from widgets.html.actions import ActionGroup, callback_action
 
 
-TIER_EMOJIS = {"Whales": "&#x1F40B;", "Sharks": "&#x1F988;", "Fish": "&#x1F41F;",
-               "Shrimp": "&#x1F990;"}
-SIGNAL_ICONS = {"warning": "&#x26A0;&#xFE0F;", "check": "&#x1F512;",
-                "question": "&#x2753;"}
+TIER_EMOJIS = {"Whales": "🐋", "Sharks": "🦈", "Fish": "🐟",
+               "Shrimp": "🦐"}
+SIGNAL_ICONS = {"warning": "⚠️", "check": "🔒",
+                "question": "❓"}
 
 
 def render_whale_tracker_html(card: WhaleTrackerCard, include_styles: bool = True) -> str:
     header = CardHeader(
-        icon="&#x1F40B;",
+        icon="🐋",
         title="WHALE TRACKER",
         asset=card.asset,
         badge="Live",
@@ -56,7 +56,7 @@ def render_whale_tracker_html(card: WhaleTrackerCard, include_styles: bool = Tru
             f'<span class="rx-tx__icon">{icon}</span>'
             f'<div class="rx-tx__details">'
             f'<span class="rx-tx__address">{tx.address_short}</span>'
-            f' &rarr; {tx.destination}'
+            f' → {tx.destination}'
             f'</div>'
             f'<span class="rx-tx__amount">{format_usd(tx.amount_usd)}</span>'
             f'<span class="rx-tag rx-tag--{signal_cls}">{tx.signal}</span>'
@@ -66,7 +66,7 @@ def render_whale_tracker_html(card: WhaleTrackerCard, include_styles: bool = Tru
 
     meta = CardMeta(confidence=card.meta.confidence, updated_ago=card.meta.updated_ago)
     actions = ActionGroup(actions=[
-        callback_action("View All Whales", "show whales detailed", icon="&#x1F40B;"),
+        callback_action("View All Whales", "show whales detailed", icon="🐋"),
     ])
 
     widget = WidgetCard(

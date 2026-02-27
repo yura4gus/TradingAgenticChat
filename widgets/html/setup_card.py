@@ -18,7 +18,7 @@ def render_setup_card_html(plan: TradePlan, profile: UserProfile | None = None,
     avg_entry = plan.avg_entry_price()
 
     header = CardHeader(
-        icon="&#x1F4C8;",
+        icon="📈",
         title="SETUP",
         asset=plan.asset,
         badge=f"{side_label} | {plan.timeframe}",
@@ -33,7 +33,7 @@ def render_setup_card_html(plan: TradePlan, profile: UserProfile | None = None,
         f'<div style="font-size:var(--rx-font-size-xl);font-weight:var(--rx-font-weight-bold);'
         f'font-family:var(--rx-font-mono)">{format_usd(avg_entry, compact=False)}</div>'
         f'<div style="font-size:var(--rx-font-size-sm);color:var(--rx-color-text-secondary);'
-        f'margin-top:var(--rx-spacing-xs)">&#x1F4A1; {plan.thesis}</div>'
+        f'margin-top:var(--rx-spacing-xs)">💡 {plan.thesis}</div>'
         f'</div>'
     )
 
@@ -95,7 +95,7 @@ def render_setup_card_html(plan: TradePlan, profile: UserProfile | None = None,
     # Invalidation
     body += (
         f'<div class="rx-alert rx-alert--warning">'
-        f'<span>&#x26A0;&#xFE0F;</span>'
+        f'<span>⚠️</span>'
         f'<div>'
         f'<div style="font-weight:var(--rx-font-weight-semibold)">Invalidation</div>'
         f'<div style="font-size:var(--rx-font-size-sm)">{plan.invalidation}</div>'
@@ -110,13 +110,13 @@ def render_setup_card_html(plan: TradePlan, profile: UserProfile | None = None,
             conditions_html += (
                 f'<div style="font-size:var(--rx-font-size-sm);'
                 f'padding:var(--rx-spacing-xs) 0;color:var(--rx-color-text-secondary)">'
-                f'&#x2022; {cond}</div>'
+                f'• {cond}</div>'
             )
         body += section("Auto-Cancel If", conditions_html)
 
     actions = ActionGroup(actions=[
-        callback_action("Modify", f"modify plan {plan.plan_id}", icon="&#x2699;&#xFE0F;"),
-        execute_action("Apply to Order", plan.plan_id, icon="&#x1F680;"),
+        callback_action("Modify", f"modify plan {plan.plan_id}", icon="⚙️"),
+        execute_action("Apply to Order", plan.plan_id, icon="🚀"),
     ])
 
     widget = WidgetCard(

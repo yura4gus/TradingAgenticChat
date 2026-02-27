@@ -57,7 +57,7 @@ class WidgetAction:
         ]
 
         for key, val in self.payload.items():
-            attrs.append(f'data-{key}="{_escape(val)}"')
+            attrs.append(f'data-{key}="{_escape_attr(val)}"')
 
         if self.confirm:
             attrs.append('data-confirm="true"')
@@ -66,7 +66,7 @@ class WidgetAction:
             attrs.append('disabled="disabled"')
 
         icon_html = f'<span class="rx-action__icon">{self.icon}</span> ' if self.icon else ""
-        label_html = f'<span class="rx-action__label">{_escape(self.label)}</span>'
+        label_html = f'<span class="rx-action__label">{_escape_text(self.label)}</span>'
 
         return f'<button {" ".join(attrs)}>{icon_html}{label_html}</button>'
 
@@ -131,16 +131,19 @@ def toggle_action(label: str, target: str) -> WidgetAction:
     )
 
 
-def _escape(text: str) -> str:
-    """Escape HTML special characters, preserving numeric HTML entities."""
-    import re
+def _escape_attr(text: str) -> str:
+    """Escape text for HTML attribute values (stricter)."""
     s = str(text)
-    entities: list[str] = []
-    def _save(m: re.Match) -> str:
-        entities.append(m.group(0))
-        return f"\x00ENT{len(entities) - 1}\x00"
-    s = re.sub(r"&#x?[0-9a-fA-F]+;", _save, s)
-    s = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#x27;")
-    for i, ent in enumerate(entities):
-        s = s.replace(f"\x00ENT{i}\x00", ent)
+    s = s.replace("&", "&amp;")
+    s = s.replace('"', "&quot;")
+    s = s.replace("<", "&lt;")
+    s = s.replace(">", "&gt;")
     return s
+
+
+def _escape_text(text: str) -> str:
+    """Escape text for display inside HTML elements.
+
+    Minimal escaping — Chainlit handles entity encoding.
+    """
+    return str(text).replace("<", "&lt;")

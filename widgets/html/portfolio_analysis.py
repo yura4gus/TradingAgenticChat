@@ -13,7 +13,7 @@ from widgets.html.actions import ActionGroup, callback_action, ActionVariant
 def render_portfolio_analysis_html(card: PortfolioAnalysisCard,
                                    include_styles: bool = True) -> str:
     header = CardHeader(
-        icon="&#x1F4CA;",
+        icon="📊",
         title="PORTFOLIO ANALYSIS",
         subtitle="Your Wallet",
     )
@@ -43,10 +43,10 @@ def render_portfolio_analysis_html(card: PortfolioAnalysisCard,
     # Risk notes
     risk_html = ""
     for note in card.risk_notes:
-        icon = "&#x26A0;&#xFE0F;" if note.startswith(("Concentration", "Correlation")) else (
-            "&#x2705;"
+        icon = "⚠️" if note.startswith(("Concentration", "Correlation")) else (
+            "✅"
         )
-        variant = "warning" if icon == "&#x26A0;&#xFE0F;" else "success"
+        variant = "warning" if icon == "⚠️" else "success"
         risk_html += f'<div class="rx-alert rx-alert--{variant}"><span>{icon}</span>{note}</div>'
     body += section("Risk Notes", risk_html)
 
@@ -58,19 +58,19 @@ def render_portfolio_analysis_html(card: PortfolioAnalysisCard,
                 f'<div style="display:flex;align-items:center;gap:var(--rx-spacing-sm);'
                 f'padding:var(--rx-spacing-xs) 0;border-bottom:1px solid '
                 f'var(--rx-color-border-subtle)">'
-                f'<span style="color:var(--rx-color-primary)">&#x2193;</span>'
+                f'<span style="color:var(--rx-color-primary)">↓</span>'
                 f'<span style="font-weight:var(--rx-font-weight-medium)">{s.action}</span>'
                 f'<span style="color:var(--rx-color-text-muted);font-size:var(--rx-font-size-xs)">'
-                f'&rarr; {s.reason}</span>'
+                f'→ {s.reason}</span>'
                 f'</div>'
             )
-        body += section("&#x1F4A1; Suggested Rebalance", reb_html)
+        body += section("💡 Suggested Rebalance", reb_html)
 
     meta = CardMeta(confidence=card.meta.confidence, updated_ago=card.meta.updated_ago)
     actions = ActionGroup(actions=[
-        callback_action("Custom Allocation", "customize allocation", icon="&#x2699;&#xFE0F;"),
+        callback_action("Custom Allocation", "customize allocation", icon="⚙️"),
         callback_action("Execute Rebalance", "execute rebalance",
-                        variant=ActionVariant.PRIMARY, icon="&#x1F504;"),
+                        variant=ActionVariant.PRIMARY, icon="🔄"),
     ])
 
     widget = WidgetCard(

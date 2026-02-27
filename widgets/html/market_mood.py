@@ -10,7 +10,7 @@ from widgets.html.base import (
 
 def render_market_mood_html(card: MarketMoodCard, include_styles: bool = True) -> str:
     header = CardHeader(
-        icon="&#x1F3AD;",
+        icon="🎭",
         title="MARKET MOOD",
         asset=card.asset,
         badge="Live" if card.meta.updated_ago in ("live", "2m ago") else card.meta.updated_ago,
@@ -46,7 +46,7 @@ def render_market_mood_html(card: MarketMoodCard, include_styles: bool = True) -
         body += (
             f'<div style="text-align:center;font-size:var(--rx-font-size-xs);'
             f'color:var(--rx-color-text-muted);margin-bottom:var(--rx-spacing-md)">'
-            f'7D: {t.from_score} &rarr; {t.to} ({sign}{t.delta})</div>'
+            f'7D: {t.from_score} → {t.to} ({sign}{t.delta})</div>'
         )
 
     # Fear signals
@@ -60,8 +60,8 @@ def render_market_mood_html(card: MarketMoodCard, include_styles: bool = True) -
 
     body += (
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--rx-spacing-lg)">'
-        f'{section("&#x1F4C9; Fear Signals", fear_rows)}'
-        f'{section("&#x1F4C8; Greed Signals", greed_rows)}'
+        f'{section("📉 Fear Signals", fear_rows)}'
+        f'{section("📈 Greed Signals", greed_rows)}'
         '</div>'
     )
 

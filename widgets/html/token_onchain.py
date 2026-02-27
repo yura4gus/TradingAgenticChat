@@ -9,12 +9,12 @@ from widgets.html.base import (
 from widgets.html.actions import ActionGroup, callback_action, navigate_action
 
 
-FLAG_ICONS = {"check": "&#x2705;", "warning": "&#x26A0;&#xFE0F;", "x": "&#x274C;"}
+FLAG_ICONS = {"check": "✅", "warning": "⚠️", "x": "❌"}
 
 
 def render_token_onchain_html(card: TokenOnchainCard, include_styles: bool = True) -> str:
     header = CardHeader(
-        icon="&#x1F52C;",
+        icon="🔬",
         title="TOKEN DEEP DIVE",
         asset=f"${card.asset}",
         badge="24h scan",
@@ -33,7 +33,7 @@ def render_token_onchain_html(card: TokenOnchainCard, include_styles: bool = Tru
     sell_variant = "success" if c.last_team_sell_days > 7 else "danger"
     creator_html += stat_row("Last team sell", f"{c.last_team_sell_days} days ago",
                              variant=sell_variant)
-    body = section("Creator &amp; Team", creator_html)
+    body = section("Creator & Team", creator_html)
 
     # Buy/Sell pressure
     pressure_html = ""
@@ -73,7 +73,7 @@ def render_token_onchain_html(card: TokenOnchainCard, include_styles: bool = Tru
 
     meta = CardMeta(confidence=card.meta.confidence, updated_ago=card.meta.updated_ago)
     actions = ActionGroup(actions=[
-        callback_action("Trade", f"trade plan {card.asset}", icon="&#x1F4C8;"),
+        callback_action("Trade", f"trade plan {card.asset}", icon="📈"),
         navigate_action("Show on Chart", card.asset, view="chart"),
     ])
 

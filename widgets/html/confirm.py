@@ -29,7 +29,7 @@ def render_confirm_html(data: ConfirmData, include_styles: bool = True) -> str:
     side_variant = "buy" if data.side == "buy" else "sell"
 
     header = CardHeader(
-        icon="&#x2705;",
+        icon="✅",
         title="CONFIRM ORDER",
         asset=data.asset,
         badge=data.side.upper(),
@@ -43,7 +43,7 @@ def render_confirm_html(data: ConfirmData, include_styles: bool = True) -> str:
         f'<div style="padding:var(--rx-spacing-lg);background:var(--rx-color-bg-section);'
         f'border-radius:var(--rx-radius-sm);border:1px solid var(--rx-color-border)">'
     )
-    body += stat_row("Asset", f"{data.asset} {tag(data.side.upper(), side_variant)}")
+    body += stat_row("Asset", f"{data.asset} {tag(data.side.upper(), side_variant)}", raw=True)
     body += stat_row("Entry", format_usd(data.entry_price, compact=False))
     body += stat_row("Stop Loss", f"{format_usd(data.stop_loss, compact=False)} (-{sl_pct:.1f}%)")
 
@@ -58,7 +58,7 @@ def render_confirm_html(data: ConfirmData, include_styles: bool = True) -> str:
     # Warning
     body += (
         f'<div class="rx-alert rx-alert--warning" style="margin-top:var(--rx-spacing-md)">'
-        f'<span>&#x26A0;&#xFE0F;</span>'
+        f'<span>⚠️</span>'
         f'<div style="font-size:var(--rx-font-size-sm)">'
         f'This will place real orders. Review the parameters above before confirming.'
         f'</div>'
@@ -66,8 +66,8 @@ def render_confirm_html(data: ConfirmData, include_styles: bool = True) -> str:
     )
 
     actions = ActionGroup(actions=[
-        callback_action("Cancel", "cancel order", variant=ActionVariant.GHOST, icon="&#x274C;"),
-        execute_action("Confirm &amp; Execute", data.plan_id, icon="&#x1F680;"),
+        callback_action("Cancel", "cancel order", variant=ActionVariant.GHOST, icon="❌"),
+        execute_action("Confirm & Execute", data.plan_id, icon="🚀"),
     ], layout="spread")
 
     widget = WidgetCard(

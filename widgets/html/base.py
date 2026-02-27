@@ -109,9 +109,9 @@ class WidgetCard:
             f'data-widget="{self.widget_type}"',
         ]
         if self.asset:
-            data_attrs.append(f'data-asset="{_esc(self.asset)}"')
+            data_attrs.append(f'data-asset="{_esc_attr(self.asset)}"')
         for key, val in self.extra_data.items():
-            data_attrs.append(f'data-{key}="{_esc(val)}"')
+            data_attrs.append(f'data-{key}="{_esc_attr(val)}"')
         data_str = " ".join(data_attrs)
 
         parts = []
@@ -179,15 +179,21 @@ def split_bar(left_pct: float, right_pct: float, left_label: str = "",
     )
 
 
-def stat_row(label: str, value: str, variant: str = "", icon: str = "") -> str:
-    """Render a single stat key-value row."""
+def stat_row(label: str, value: str, variant: str = "", icon: str = "",
+             raw: bool = False) -> str:
+    """Render a single stat key-value row.
+
+    Args:
+        raw: If True, value is injected as-is (already contains HTML).
+    """
     v_cls = f" rx-stat--{variant}" if variant else ""
     icon_html = f'<span class="rx-stat__icon">{icon}</span>' if icon else ""
+    val_html = value if raw else _esc(value)
     return (
         f'<div class="rx-stat{v_cls}">'
         f'{icon_html}'
         f'<span class="rx-stat__label">{_esc(label)}</span>'
-        f'<span class="rx-stat__value">{_esc(value)}</span>'
+        f'<span class="rx-stat__value">{val_html}</span>'
         f'</div>'
     )
 
@@ -245,20 +251,22 @@ def format_pct(value: float, with_sign: bool = True) -> str:
 
 
 def _esc(text: str) -> str:
-    """Escape HTML special characters, preserving numeric HTML entities."""
-    import re
+    """Escape text for use inside HTML elements.
+
+    Only escapes '<' to prevent HTML tag injection.
+    Chainlit already applies its own entity encoding, so escaping '&'
+    or '>' here would cause double-escaping on the frontend.
+    """
+    return str(text).replace("<", "&lt;")
+
+
+def _esc_attr(text: str) -> str:
+    """Escape text for use in HTML attribute values (stricter)."""
     s = str(text)
-    # Temporarily protect numeric HTML entities (&#x1F40B; or &#123;)
-    entities: list[str] = []
-    def _save(m: re.Match) -> str:
-        entities.append(m.group(0))
-        return f"\x00ENT{len(entities) - 1}\x00"
-    s = re.sub(r"&#x?[0-9a-fA-F]+;", _save, s)
-    # Escape HTML special characters
-    s = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
-    # Restore entities
-    for i, ent in enumerate(entities):
-        s = s.replace(f"\x00ENT{i}\x00", ent)
+    s = s.replace("&", "&amp;")
+    s = s.replace('"', "&quot;")
+    s = s.replace("<", "&lt;")
+    s = s.replace(">", "&gt;")
     return s
 
 

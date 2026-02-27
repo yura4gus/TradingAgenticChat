@@ -33,7 +33,7 @@ def render_trade_receipt_html(data: TradeReceiptData, include_styles: bool = Tru
     pnl_sign = "+" if data.unrealized_pnl >= 0 else ""
 
     header = CardHeader(
-        icon="&#x1F9FE;",
+        icon="🧾",
         title="TRADE RECEIPT",
         asset=data.asset,
         badge=f"{data.side.upper()} FILLED",
@@ -79,7 +79,7 @@ def render_trade_receipt_html(data: TradeReceiptData, include_styles: bool = Tru
         for c in data.review_conditions:
             cond_html += (
                 f'<div style="font-size:var(--rx-font-size-sm);padding:var(--rx-spacing-xs) 0;'
-                f'color:var(--rx-color-text-secondary)">&#x2022; {c}</div>'
+                f'color:var(--rx-color-text-secondary)">• {c}</div>'
             )
         body += section("Review Conditions", cond_html)
 

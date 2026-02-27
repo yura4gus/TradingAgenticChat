@@ -35,7 +35,7 @@ class CompareData:
 
 def render_compare_html(data: CompareData, include_styles: bool = True) -> str:
     header = CardHeader(
-        icon="&#x2696;&#xFE0F;",
+        icon="⚖️",
         title="COMPARE",
         asset=f"{data.asset_a.symbol} vs {data.asset_b.symbol}",
     )
@@ -103,14 +103,14 @@ def render_compare_html(data: CompareData, include_styles: bool = True) -> str:
     if data.conclusion:
         body += (
             f'<div class="rx-alert rx-alert--info">'
-            f'<span>&#x1F4A1;</span>'
+            f'<span>💡</span>'
             f'<div style="font-size:var(--rx-font-size-sm)">{data.conclusion}</div>'
             f'</div>'
         )
 
     actions = ActionGroup(actions=[
-        navigate_action(f"Open {data.asset_a.symbol}", data.asset_a.symbol, icon="&#x1F4C8;"),
-        navigate_action(f"Open {data.asset_b.symbol}", data.asset_b.symbol, icon="&#x1F4C8;"),
+        navigate_action(f"Open {data.asset_a.symbol}", data.asset_a.symbol, icon="📈"),
+        navigate_action(f"Open {data.asset_b.symbol}", data.asset_b.symbol, icon="📈"),
     ])
 
     widget = WidgetCard(
