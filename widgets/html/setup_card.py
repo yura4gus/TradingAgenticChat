@@ -6,7 +6,7 @@ from models.trade_plan import TradePlan
 from models.user_profile import UserProfile
 from widgets.html.base import (
     CardHeader, CardMeta, WidgetCard, section, stat_row, kv_grid,
-    format_usd, format_pct, tag,
+    format_usd, format_pct, tag, _esc,
 )
 from widgets.html.actions import ActionGroup, execute_action, callback_action
 
@@ -33,7 +33,7 @@ def render_setup_card_html(plan: TradePlan, profile: UserProfile | None = None,
         f'<div style="font-size:var(--rx-font-size-xl);font-weight:var(--rx-font-weight-bold);'
         f'font-family:var(--rx-font-mono)">{format_usd(avg_entry, compact=False)}</div>'
         f'<div style="font-size:var(--rx-font-size-sm);color:var(--rx-color-text-secondary);'
-        f'margin-top:var(--rx-spacing-xs)">💡 {plan.thesis}</div>'
+        f'margin-top:var(--rx-spacing-xs)">\U0001f4a1 {_esc(plan.thesis)}</div>'
         f'</div>'
     )
 
@@ -98,7 +98,7 @@ def render_setup_card_html(plan: TradePlan, profile: UserProfile | None = None,
         f'<span>⚠️</span>'
         f'<div>'
         f'<div style="font-weight:var(--rx-font-weight-semibold)">Invalidation</div>'
-        f'<div style="font-size:var(--rx-font-size-sm)">{plan.invalidation}</div>'
+        f'<div style="font-size:var(--rx-font-size-sm)">{_esc(plan.invalidation)}</div>'
         f'</div>'
         f'</div>'
     )
@@ -110,7 +110,7 @@ def render_setup_card_html(plan: TradePlan, profile: UserProfile | None = None,
             conditions_html += (
                 f'<div style="font-size:var(--rx-font-size-sm);'
                 f'padding:var(--rx-spacing-xs) 0;color:var(--rx-color-text-secondary)">'
-                f'• {cond}</div>'
+                f'\u2022 {_esc(cond)}</div>'
             )
         body += section("Auto-Cancel If", conditions_html)
 

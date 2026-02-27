@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from models.user_profile import UserProfile
 from widgets.html.base import (
-    CardHeader, WidgetCard, section, stat_row, kv_grid, tag,
+    CardHeader, WidgetCard, section, stat_row, kv_grid, tag, _esc,
 )
 from widgets.html.actions import ActionGroup, callback_action, ActionVariant
 
@@ -52,8 +52,8 @@ def render_profile_update_html(profile: UserProfile, changes: dict | None = None
                 f'<div style="display:flex;align-items:center;gap:var(--rx-spacing-sm);'
                 f'padding:var(--rx-spacing-sm);background:var(--rx-color-info-bg);'
                 f'border-radius:var(--rx-radius-sm);margin:var(--rx-spacing-xs) 0">'
-                f'<span style="font-weight:var(--rx-font-weight-medium)">{field_name}</span>'
-                f'{tag(str(old_val), "danger")} <span>→</span> {tag(str(new_val), "success")}'
+                f'<span style="font-weight:var(--rx-font-weight-medium)">{_esc(field_name)}</span>'
+                f'{tag(str(old_val), "danger")} <span>\u2192</span> {tag(str(new_val), "success")}'
                 f'</div>'
             )
         body += section("Changes Applied", changes_html)

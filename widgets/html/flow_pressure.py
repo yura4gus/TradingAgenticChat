@@ -5,7 +5,7 @@ from __future__ import annotations
 from models.widgets import FlowPressureCard
 from widgets.html.base import (
     CardHeader, CardMeta, WidgetCard, section, split_bar, stat_row,
-    format_usd, tag,
+    format_usd, tag, _esc,
 )
 
 
@@ -45,7 +45,7 @@ def render_flow_pressure_html(card: FlowPressureCard, include_styles: bool = Tru
         net_sign = "+" if f.net_flow >= 0 else ""
         table += (
             f'<tr>'
-            f'<td>{f.timeframe}</td>'
+            f'<td>{_esc(f.timeframe)}</td>'
             f'<td>{split_bar(f.buy_pct, f.sell_pct, f"{f.buy_pct:.0f}%", f"{f.sell_pct:.0f}%")}'
             f'</td>'
             f'<td style="color:{net_color}">{net_sign}{format_usd(f.net_flow)}</td>'

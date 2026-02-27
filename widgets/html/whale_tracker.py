@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from models.widgets import WhaleTrackerCard
 from widgets.html.base import (
-    CardHeader, CardMeta, WidgetCard, gauge_bar, section, stat_row, format_usd,
+    CardHeader, CardMeta, WidgetCard, gauge_bar, section, stat_row, format_usd, _esc,
 )
 from widgets.html.actions import ActionGroup, callback_action
 
@@ -55,11 +55,11 @@ def render_whale_tracker_html(card: WhaleTrackerCard, include_styles: bool = Tru
             f'<div class="rx-tx">'
             f'<span class="rx-tx__icon">{icon}</span>'
             f'<div class="rx-tx__details">'
-            f'<span class="rx-tx__address">{tx.address_short}</span>'
-            f' → {tx.destination}'
+            f'<span class="rx-tx__address">{_esc(tx.address_short)}</span>'
+            f' \u2192 {_esc(tx.destination)}'
             f'</div>'
             f'<span class="rx-tx__amount">{format_usd(tx.amount_usd)}</span>'
-            f'<span class="rx-tag rx-tag--{signal_cls}">{tx.signal}</span>'
+            f'<span class="rx-tag rx-tag--{signal_cls}">{_esc(tx.signal)}</span>'
             f'</div>'
         )
     body += section("Notable Transactions", tx_html)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from widgets.html.base import (
-    CardHeader, WidgetCard, section, tag, format_usd, format_pct,
+    CardHeader, WidgetCard, section, tag, format_usd, format_pct, _esc,
 )
 from widgets.html.actions import ActionGroup, navigate_action
 
@@ -67,7 +67,7 @@ def render_compare_html(data: CompareData, include_styles: bool = True) -> str:
             f'<div style="display:flex;justify-content:space-between;'
             f'padding:var(--rx-spacing-xs) 0">'
             f'<span style="color:var(--rx-color-text-muted)">Smart Money</span>'
-            f'<span>{a.smart_money_flow}</span></div>'
+            f'<span>{_esc(a.smart_money_flow)}</span></div>'
             f'<div style="display:flex;justify-content:space-between;'
             f'padding:var(--rx-spacing-xs) 0">'
             f'<span style="color:var(--rx-color-text-muted)">Risk</span>'
@@ -93,8 +93,8 @@ def render_compare_html(data: CompareData, include_styles: bool = True) -> str:
                 f'<div style="display:flex;justify-content:space-between;'
                 f'padding:var(--rx-spacing-xs) 0;border-bottom:1px solid '
                 f'var(--rx-color-border-subtle);font-size:var(--rx-font-size-sm)">'
-                f'<span style="color:var(--rx-color-text-muted)">{style}</span>'
-                f'<span style="font-weight:var(--rx-font-weight-semibold)">{symbol}</span>'
+                f'<span style="color:var(--rx-color-text-muted)">{_esc(style)}</span>'
+                f'<span style="font-weight:var(--rx-font-weight-semibold)">{_esc(symbol)}</span>'
                 f'</div>'
             )
         body += section("Better For", pref_html)
@@ -104,7 +104,7 @@ def render_compare_html(data: CompareData, include_styles: bool = True) -> str:
         body += (
             f'<div class="rx-alert rx-alert--info">'
             f'<span>💡</span>'
-            f'<div style="font-size:var(--rx-font-size-sm)">{data.conclusion}</div>'
+            f'<div style="font-size:var(--rx-font-size-sm)">{_esc(data.conclusion)}</div>'
             f'</div>'
         )
 

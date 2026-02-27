@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from models.widgets import NarrativePulseCard
 from widgets.html.base import (
-    CardHeader, CardMeta, WidgetCard, section, stat_row, tag, format_pct,
+    CardHeader, CardMeta, WidgetCard, section, stat_row, tag, format_pct, _esc,
 )
 from widgets.html.actions import ActionGroup, callback_action
 
@@ -25,10 +25,10 @@ def render_narrative_pulse_html(card: NarrativePulseCard, include_styles: bool =
         f'<div>'
         f'<div style="font-weight:var(--rx-font-weight-semibold)">'
         f"This Week's Catalyst</div>"
-        f'<div>&ldquo;{card.catalyst}&rdquo;</div>'
+        f'<div>\u201c{_esc(card.catalyst)}\u201d</div>'
         f'<div style="font-size:var(--rx-font-size-xs);color:var(--rx-color-text-muted);'
         f'margin-top:var(--rx-spacing-xs)">'
-        f'{card.catalyst_source} &middot; {card.catalyst_mentions} mentions</div>'
+        f'{_esc(card.catalyst_source)} \u00b7 {card.catalyst_mentions} mentions</div>'
         f'</div>'
         f'</div>'
     )
@@ -43,7 +43,7 @@ def render_narrative_pulse_html(card: NarrativePulseCard, include_styles: bool =
         movers_html += (
             f'<div style="display:flex;align-items:center;justify-content:space-between;'
             f'padding:var(--rx-spacing-xs) 0;border-bottom:1px solid var(--rx-color-border-subtle)">'
-            f'<span style="font-weight:var(--rx-font-weight-semibold)">{mover.symbol}</span>'
+            f'<span style="font-weight:var(--rx-font-weight-semibold)">{_esc(mover.symbol)}</span>'
             f'<span style="color:var(--rx-color-{variant});font-family:var(--rx-font-mono)">'
             f'{format_pct(mover.change_pct)}</span>'
             f'{tag(mover.label, label_variant)}'
@@ -58,7 +58,7 @@ def render_narrative_pulse_html(card: NarrativePulseCard, include_styles: bool =
             f'<span>💡</span>'
             f'<div>'
             f'<div style="font-weight:var(--rx-font-weight-semibold)">Pattern Detected</div>'
-            f'<div style="font-size:var(--rx-font-size-sm)">{card.pattern}</div>'
+            f'<div style="font-size:var(--rx-font-size-sm)">{_esc(card.pattern)}</div>'
             f'</div>'
             f'</div>'
         )
@@ -67,7 +67,7 @@ def render_narrative_pulse_html(card: NarrativePulseCard, include_styles: bool =
     if card.insight:
         body += (
             f'<div style="font-size:var(--rx-font-size-sm);color:var(--rx-color-text-secondary);'
-            f'padding:var(--rx-spacing-sm) 0">{card.insight}</div>'
+            f'padding:var(--rx-spacing-sm) 0">{_esc(card.insight)}</div>'
         )
 
     meta = CardMeta(confidence=card.meta.confidence, updated_ago=card.meta.updated_ago)

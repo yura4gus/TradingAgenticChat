@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from widgets.html.base import (
-    CardHeader, WidgetCard, section, tag,
+    CardHeader, WidgetCard, section, tag, _esc,
 )
 from widgets.html.actions import ActionGroup, callback_action, ActionVariant
 
@@ -40,9 +40,9 @@ def render_risk_warning_html(data: RiskWarningData, include_styles: bool = True)
         f'<div class="rx-alert rx-alert--{variant}">'
         f'<span style="font-size:var(--rx-font-size-lg)">{icon}</span>'
         f'<div>'
-        f'<div style="font-weight:var(--rx-font-weight-bold)">{data.title}</div>'
+        f'<div style="font-weight:var(--rx-font-weight-bold)">{_esc(data.title)}</div>'
         f'<div style="font-size:var(--rx-font-size-sm);margin-top:var(--rx-spacing-xs)">'
-        f'{data.description}</div>'
+        f'{_esc(data.description)}</div>'
         f'</div>'
         f'</div>'
     )
@@ -51,7 +51,7 @@ def render_risk_warning_html(data: RiskWarningData, include_styles: bool = True)
         body += (
             f'<div style="font-size:var(--rx-font-size-sm);color:var(--rx-color-text-muted);'
             f'padding:var(--rx-spacing-sm) 0">'
-            f'<strong>Trigger:</strong> {data.trigger}</div>'
+            f'<strong>Trigger:</strong> {_esc(data.trigger)}</div>'
         )
 
     # Suggested actions
@@ -64,7 +64,7 @@ def render_risk_warning_html(data: RiskWarningData, include_styles: bool = True)
                 f'border-radius:var(--rx-radius-sm);margin:var(--rx-spacing-xs) 0">'
                 f'<span style="font-weight:var(--rx-font-weight-bold);'
                 f'color:var(--rx-color-primary)">{i}</span>'
-                f'<span style="font-size:var(--rx-font-size-sm)">{action_text}</span>'
+                f'<span style="font-size:var(--rx-font-size-sm)">{_esc(action_text)}</span>'
                 f'</div>'
             )
         body += section("Suggested Actions", actions_html)

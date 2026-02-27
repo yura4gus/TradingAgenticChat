@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from models.widgets import IndicatorsCard
 from widgets.html.base import (
-    CardHeader, CardMeta, WidgetCard, section, signal_dot, tag,
+    CardHeader, CardMeta, WidgetCard, section, signal_dot, tag, _esc,
 )
 
 
@@ -80,8 +80,8 @@ def render_indicators_html(card: IndicatorsCard, include_styles: bool = True) ->
         )
         table += (
             f'<tr>'
-            f'<td style="color:var(--rx-color-text-secondary)">{ind.name}</td>'
-            f'<td>{ind.value}</td>'
+            f'<td style="color:var(--rx-color-text-secondary)">{_esc(ind.name)}</td>'
+            f'<td>{_esc(ind.value)}</td>'
             f'<td>{signal_dot(dot_class)} {tag(ind.signal, signal_variant)}</td>'
             f'</tr>'
         )

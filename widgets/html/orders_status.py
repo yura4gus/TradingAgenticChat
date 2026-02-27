@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from widgets.html.base import (
-    CardHeader, WidgetCard, section, stat_row, tag, format_usd,
+    CardHeader, WidgetCard, section, stat_row, tag, format_usd, _esc,
 )
 from widgets.html.actions import ActionGroup, callback_action, ActionVariant
 
@@ -88,7 +88,7 @@ def render_orders_status_html(data: OrdersStatusData, include_styles: bool = Tru
             side_variant = "success" if o.side == "buy" else "danger"
             table += (
                 f'<tr>'
-                f'<td>{o.order_type}</td>'
+                f'<td>{_esc(o.order_type)}</td>'
                 f'<td>{tag(o.side.upper(), side_variant)}</td>'
                 f'<td style="font-family:var(--rx-font-mono)">'
                 f'{format_usd(o.price, compact=False)}</td>'

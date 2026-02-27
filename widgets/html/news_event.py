@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from models.widgets import NewsCard, OnchainEventCard
 from widgets.html.base import (
-    CardHeader, CardMeta, WidgetCard, tag, format_usd,
+    CardHeader, CardMeta, WidgetCard, tag, format_usd, _esc,
 )
 from widgets.html.actions import ActionGroup, navigate_action, callback_action
 
@@ -26,7 +26,7 @@ def render_news_html(card: NewsCard, age: str = "", include_styles: bool = True)
     body = (
         f'<div style="font-size:var(--rx-font-size-base);'
         f'line-height:1.6;margin-bottom:var(--rx-spacing-md)">'
-        f'{card.headline}'
+        f'{_esc(card.headline)}'
         f'</div>'
     )
 
@@ -67,7 +67,7 @@ def render_onchain_event_html(card: OnchainEventCard, age: str = "",
         f'<div>'
         f'<div style="font-weight:var(--rx-font-weight-bold);font-family:var(--rx-font-mono)">'
         f'{format_usd(card.amount_usd)}</div>'
-        f'<div style="font-size:var(--rx-font-size-sm)">{card.description}</div>'
+        f'<div style="font-size:var(--rx-font-size-sm)">{_esc(card.description)}</div>'
         f'</div>'
         f'</div>'
     )
@@ -77,7 +77,7 @@ def render_onchain_event_html(card: OnchainEventCard, age: str = "",
             f'<div style="font-size:var(--rx-font-size-sm);color:var(--rx-color-text-secondary);'
             f'font-style:italic;padding:var(--rx-spacing-sm);'
             f'background:var(--rx-color-bg-section);border-radius:var(--rx-radius-sm)">'
-            f'&ldquo;{card.context}&rdquo;</div>'
+            f'\u201c{_esc(card.context)}\u201d</div>'
         )
 
     actions = ActionGroup(actions=[

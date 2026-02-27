@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from widgets.html.base import (
-    CardHeader, WidgetCard, section, tag, format_usd, format_pct,
+    CardHeader, WidgetCard, section, tag, format_usd, format_pct, _esc,
 )
 from widgets.html.actions import ActionGroup, navigate_action, callback_action
 
@@ -82,7 +82,7 @@ def render_idea_card_html(data: IdeaData, include_styles: bool = True) -> str:
             f'<div style="font-size:var(--rx-font-size-sm);color:var(--rx-color-text-secondary);'
             f'padding:var(--rx-spacing-sm);background:var(--rx-color-bg-section);'
             f'border-radius:var(--rx-radius-sm)">'
-            f'💡 {data.thesis}'
+            f'\U0001f4a1 {_esc(data.thesis)}'
             f'</div>'
         )
 

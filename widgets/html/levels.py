@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from models.widgets import LevelsCard
 from widgets.html.base import (
-    CardHeader, CardMeta, WidgetCard, section, stat_row, format_usd, format_pct, tag,
+    CardHeader, CardMeta, WidgetCard, section, stat_row, format_usd, format_pct, tag, _esc,
 )
 
 
@@ -59,7 +59,7 @@ def render_levels_html(card: LevelsCard, include_styles: bool = True) -> str:
         levels_html += (
             f'<div class="rx-level rx-level--{level.level_type}">'
             f'<span class="rx-level__price">{format_usd(level.price)}</span>'
-            f'<span class="rx-level__label">{level.label}</span>'
+            f'<span class="rx-level__label">{_esc(level.label)}</span>'
             f'{strength_tag} {source_tag} {touches_str}'
             f'</div>'
         )

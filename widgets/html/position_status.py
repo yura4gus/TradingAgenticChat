@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from models.position import Position
 from widgets.html.base import (
-    CardHeader, CardMeta, WidgetCard, section, stat_row, tag, format_usd, format_pct,
+    CardHeader, CardMeta, WidgetCard, section, stat_row, tag, format_usd, format_pct, _esc,
 )
 from widgets.html.actions import ActionGroup, callback_action, ActionVariant
 
@@ -67,7 +67,7 @@ def render_position_status_html(position: Position, include_styles: bool = True)
             }.get(order.status.value, "neutral")
             table += (
                 f'<tr>'
-                f'<td>{order.order_type}</td>'
+                f'<td>{_esc(order.order_type)}</td>'
                 f'<td style="font-family:var(--rx-font-mono)">'
                 f'{format_usd(order.price, compact=False)}</td>'
                 f'<td>{tag(order.status.value, status_variant)}</td>'
@@ -82,7 +82,7 @@ def render_position_status_html(position: Position, include_styles: bool = True)
         for w in position.risk_warnings:
             warnings_html += (
                 f'<div class="rx-alert rx-alert--warning">'
-                f'<span>⚠️</span>{w}</div>'
+                f'<span>\u26a0\ufe0f</span>{_esc(w)}</div>'
             )
         body += section("Risk Warnings", warnings_html)
 
@@ -92,7 +92,7 @@ def render_position_status_html(position: Position, include_styles: bool = True)
         for s in position.suggestions:
             sug_html += (
                 f'<div class="rx-alert rx-alert--info">'
-                f'<span>💡</span>{s}</div>'
+                f'<span>\U0001f4a1</span>{_esc(s)}</div>'
             )
         body += section("Suggestions", sug_html)
 

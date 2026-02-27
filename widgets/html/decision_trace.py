@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from widgets.html.base import (
-    CardHeader, WidgetCard, section, stat_row, tag,
+    CardHeader, WidgetCard, section, stat_row, tag, _esc,
 )
 
 
@@ -75,8 +75,8 @@ def render_decision_trace_html(data: DecisionTraceData, include_styles: bool = T
             table += (
                 f'<tr>'
                 f'<td>{tag(s.source, "neutral")}</td>'
-                f'<td>{s.indicator}</td>'
-                f'<td style="font-family:var(--rx-font-mono)">{s.value}</td>'
+                f'<td>{_esc(s.indicator)}</td>'
+                f'<td style="font-family:var(--rx-font-mono)">{_esc(s.value)}</td>'
                 f'<td>{tag(s.weight, weight_variant)}</td>'
                 f'<td>{tag(s.direction, dir_variant)}</td>'
                 f'</tr>'
@@ -92,7 +92,7 @@ def render_decision_trace_html(data: DecisionTraceData, include_styles: bool = T
                 f'<div style="font-size:var(--rx-font-size-sm);padding:var(--rx-spacing-xs) 0;'
                 f'border-bottom:1px solid var(--rx-color-border-subtle)">'
                 f'<span style="color:var(--rx-color-primary);margin-right:var(--rx-spacing-sm)">'
-                f'⭐</span>{f}</div>'
+                f'\u2b50</span>{_esc(f)}</div>'
             )
         body += section("Critical Factors", factors_html)
 
@@ -102,7 +102,7 @@ def render_decision_trace_html(data: DecisionTraceData, include_styles: bool = T
         for rf in data.risk_flags:
             flags_html += (
                 f'<div class="rx-alert rx-alert--warning">'
-                f'<span>⚠️</span>{rf}</div>'
+                f'<span>\u26a0\ufe0f</span>{_esc(rf)}</div>'
             )
         body += section("Risk Flags", flags_html)
 

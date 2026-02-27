@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from models.widgets import MarketMoodCard
 from widgets.html.base import (
-    CardHeader, CardMeta, WidgetCard, section, stat_row, format_pct,
+    CardHeader, CardMeta, WidgetCard, section, stat_row, format_pct, _esc,
 )
 
 
@@ -35,7 +35,7 @@ def render_market_mood_html(card: MarketMoodCard, include_styles: bool = True) -
         f'<span style="font-size:var(--rx-font-size-2xl);font-weight:var(--rx-font-weight-bold);'
         f'font-family:var(--rx-font-mono)">{score}</span>'
         f'<div style="font-size:var(--rx-font-size-sm);color:var(--rx-color-text-secondary);'
-        f'text-transform:uppercase;letter-spacing:0.1em">{card.mood.label}</div>'
+        f'text-transform:uppercase;letter-spacing:0.1em">{_esc(card.mood.label)}</div>'
         f'</div>'
     )
 

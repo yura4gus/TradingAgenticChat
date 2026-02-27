@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from models.widgets import TokenOnchainCard
 from widgets.html.base import (
-    CardHeader, CardMeta, WidgetCard, gauge_bar, section, split_bar, stat_row, tag,
+    CardHeader, CardMeta, WidgetCard, gauge_bar, section, split_bar, stat_row, tag, _esc,
 )
 from widgets.html.actions import ActionGroup, callback_action, navigate_action
 
@@ -57,7 +57,7 @@ def render_token_onchain_html(card: TokenOnchainCard, include_styles: bool = Tru
         flags_html += (
             f'<div class="rx-alert rx-alert--{variant}">'
             f'<span>{icon_str}</span>'
-            f'<span>{text}</span>'
+            f'<span>{_esc(text)}</span>'
             f'</div>'
         )
     body += section("Risk Flags", flags_html)

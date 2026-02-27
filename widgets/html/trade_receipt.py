@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 from widgets.html.base import (
     CardHeader, CardMeta, WidgetCard, section, stat_row, kv_grid,
-    format_usd, format_pct, tag,
+    format_usd, format_pct, tag, _esc,
 )
 
 
@@ -79,7 +79,7 @@ def render_trade_receipt_html(data: TradeReceiptData, include_styles: bool = Tru
         for c in data.review_conditions:
             cond_html += (
                 f'<div style="font-size:var(--rx-font-size-sm);padding:var(--rx-spacing-xs) 0;'
-                f'color:var(--rx-color-text-secondary)">• {c}</div>'
+                f'color:var(--rx-color-text-secondary)">\u2022 {_esc(c)}</div>'
             )
         body += section("Review Conditions", cond_html)
 

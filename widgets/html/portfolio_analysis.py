@@ -5,7 +5,7 @@ from __future__ import annotations
 from models.widgets import PortfolioAnalysisCard
 from widgets.html.base import (
     CardHeader, CardMeta, WidgetCard, gauge_bar, section, stat_row,
-    format_usd, format_pct,
+    format_usd, format_pct, _esc,
 )
 from widgets.html.actions import ActionGroup, callback_action, ActionVariant
 
@@ -47,7 +47,7 @@ def render_portfolio_analysis_html(card: PortfolioAnalysisCard,
             "✅"
         )
         variant = "warning" if icon == "⚠️" else "success"
-        risk_html += f'<div class="rx-alert rx-alert--{variant}"><span>{icon}</span>{note}</div>'
+        risk_html += f'<div class="rx-alert rx-alert--{variant}"><span>{icon}</span>{_esc(note)}</div>'
     body += section("Risk Notes", risk_html)
 
     # Rebalance suggestions
@@ -59,9 +59,9 @@ def render_portfolio_analysis_html(card: PortfolioAnalysisCard,
                 f'padding:var(--rx-spacing-xs) 0;border-bottom:1px solid '
                 f'var(--rx-color-border-subtle)">'
                 f'<span style="color:var(--rx-color-primary)">↓</span>'
-                f'<span style="font-weight:var(--rx-font-weight-medium)">{s.action}</span>'
+                f'<span style="font-weight:var(--rx-font-weight-medium)">{_esc(s.action)}</span>'
                 f'<span style="color:var(--rx-color-text-muted);font-size:var(--rx-font-size-xs)">'
-                f'→ {s.reason}</span>'
+                f'\u2192 {_esc(s.reason)}</span>'
                 f'</div>'
             )
         body += section("💡 Suggested Rebalance", reb_html)

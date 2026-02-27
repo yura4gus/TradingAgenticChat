@@ -5,7 +5,7 @@ from __future__ import annotations
 from models.widgets import BtcAnalysisCard
 from widgets.html.base import (
     CardHeader, CardMeta, WidgetCard, gauge_bar, section, stat_row,
-    format_usd, format_pct, kv_grid,
+    format_usd, format_pct, kv_grid, _esc,
 )
 
 
@@ -36,7 +36,7 @@ def render_btc_analysis_html(card: BtcAnalysisCard, include_styles: bool = True)
         levels_html += (
             f'<div class="{css_class}">'
             f'<span class="rx-level__price">{format_usd(level.price)}</span>'
-            f'<span class="rx-level__label">{level.label}</span>'
+            f'<span class="rx-level__label">{_esc(level.label)}</span>'
             f'</div>'
         )
     body += section("Key Levels", levels_html)
@@ -55,9 +55,9 @@ def render_btc_analysis_html(card: BtcAnalysisCard, include_styles: bool = True)
             f'{sc.probability_pct}%</div>'
             f'</div>'
             f'<div>'
-            f'<div style="font-weight:var(--rx-font-weight-semibold)">{sc.name}</div>'
+            f'<div style="font-weight:var(--rx-font-weight-semibold)">{_esc(sc.name)}</div>'
             f'<div style="font-size:var(--rx-font-size-sm);color:var(--rx-color-text-secondary)">'
-            f'{sc.description}</div>'
+            f'{_esc(sc.description)}</div>'
             f'</div>'
             f'</div>'
         )
