@@ -173,7 +173,7 @@ def _create_llm() -> LLMProvider:
 
 async def _send_html(html: str):
     """Send an HTML widget as a Chainlit message with unsafe_allow_html."""
-    await cl.Message(content=html).send()
+    await cl.Message(content=html, unsafe_allow_html=True).send()
 
 
 # ---------------------------------------------------------------------------
