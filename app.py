@@ -43,35 +43,33 @@ from models.user_profile import UserProfile
 from onboarding.flow import run_onboarding
 from templates.registry import TemplateRegistry
 
-# HTML widget renderers (replacing markdown)
-from widgets.html import (
-    render_market_mood_html,
-    render_whale_tracker_html,
-    render_token_onchain_html,
-    render_narrative_pulse_html,
-    render_portfolio_analysis_html,
-    render_btc_analysis_html,
-    render_quick_stats_html,
-    render_flow_pressure_html,
-    render_levels_html,
-    render_indicators_html,
-    render_setup_card_html,
-    render_position_status_html,
-    render_news_html,
-    render_onchain_event_html,
-    render_trade_receipt_html,
-    render_risk_warning_html,
-    render_compare_html,
-    render_decision_trace_html,
-    render_profile_update_html,
-    render_orders_status_html,
-    render_idea_card_html,
-    render_confirm_html,
+# Markdown widget renderers
+from widgets import (
+    render_market_mood,
+    render_whale_tracker,
+    render_token_onchain,
+    render_narrative_pulse,
+    render_portfolio_analysis,
+    render_btc_analysis,
+    render_quick_stats,
+    render_flow_pressure,
+    render_levels,
+    render_indicators,
+    render_setup_card,
+    render_position_status,
+    render_news,
+    render_onchain_event,
+    render_trade_receipt,
+    render_risk_warning,
+    render_compare,
+    render_decision_trace,
+    render_profile_update,
+    render_orders_status,
+    render_idea_card,
+    render_confirm,
+    render_onboarding_summary,
+    render_snapshot,
 )
-
-# Legacy markdown renderers (kept for backward compat)
-from widgets.onboarding_widget import render_onboarding_summary
-from widgets.snapshot_widget import render_snapshot
 
 # ---------------------------------------------------------------------------
 # Known assets (in production: from market data service)
@@ -171,9 +169,9 @@ def _create_llm() -> LLMProvider:
 # ---------------------------------------------------------------------------
 
 
-async def _send_html(html: str):
-    """Send an HTML widget as a Chainlit message with unsafe_allow_html."""
-    await cl.Message(content=html, unsafe_allow_html=True).send()
+async def _send_widget(text: str):
+    """Send a widget (markdown) as a Chainlit message."""
+    await cl.Message(content=text).send()
 
 
 # ---------------------------------------------------------------------------
@@ -232,8 +230,8 @@ async def on_chat_start():
 
     if first_time:
         # Show profile update HTML widget after first onboarding
-        profile_html = render_profile_update_html(profile)
-        await _send_html(profile_html)
+        profile_html = render_profile_update(profile)
+        await _send_widget(profile_html)
 
     # Create persona-based agent from profile
     agent = create_agent(profile, llm=llm)
@@ -361,8 +359,8 @@ async def on_message(message: cl.Message):
         return
 
     if text_lower in ("settings", "profile", "config"):
-        html = render_profile_update_html(profile)
-        await _send_html(html)
+        html = render_profile_update(profile)
+        await _send_widget(html)
         return
 
     if text_lower in ("reset profile", "re-onboard", "new profile", "reset settings"):
@@ -370,8 +368,8 @@ async def on_message(message: cl.Message):
         _update_profile(profile)
         agent = create_agent(profile, llm=cl.user_session.get("llm"))
         cl.user_session.set("trade_agent", agent)
-        profile_html = render_profile_update_html(profile)
-        await _send_html(profile_html)
+        profile_html = render_profile_update(profile)
+        await _send_widget(profile_html)
         return
 
     if text_lower in ("feed", "global", "global feed"):
@@ -475,8 +473,8 @@ async def _handle_sentiment(asset: Asset, profile: UserProfile, params: dict):
         step.output = f"Fetching sentiment for {token}..."
         card = await mcp.get_market_mood(token)
 
-    html = render_market_mood_html(card)
-    await _send_html(html)
+    html = render_market_mood(card)
+    await _send_widget(html)
 
 
 async def _handle_whale_tracker(asset: Asset, profile: UserProfile, params: dict):
@@ -485,8 +483,8 @@ async def _handle_whale_tracker(asset: Asset, profile: UserProfile, params: dict
         step.output = f"Tracking whales for {asset.symbol}..."
         card = await mcp.get_whale_tracker(asset.symbol)
 
-    html = render_whale_tracker_html(card)
-    await _send_html(html)
+    html = render_whale_tracker(card)
+    await _send_widget(html)
 
 
 async def _handle_token_safety(asset: Asset, profile: UserProfile, params: dict):
@@ -497,8 +495,8 @@ async def _handle_token_safety(asset: Asset, profile: UserProfile, params: dict)
         step.output = f"Running on-chain analysis for {token}..."
         card = await mcp.get_token_onchain(token)
 
-    html = render_token_onchain_html(card)
-    await _send_html(html)
+    html = render_token_onchain(card)
+    await _send_widget(html)
 
     if card.safety_score >= 70:
         await cl.Message(
@@ -527,7 +525,7 @@ async def _handle_daily_alpha(asset: Asset, profile: UserProfile, params: dict):
     async with cl.Step(name="Market Mood", type="tool") as step:
         step.output = "Fetching market mood..."
         mood_card = await mcp.get_market_mood(asset.symbol)
-    await _send_html(render_market_mood_html(mood_card))
+    await _send_widget(render_market_mood(mood_card))
 
     await _handle_trade_plan(asset, profile)
 
@@ -538,8 +536,8 @@ async def _handle_narrative(asset: Asset, profile: UserProfile, params: dict):
         step.output = "Scanning narratives..."
         card = await mcp.get_narrative_pulse()
 
-    html = render_narrative_pulse_html(card)
-    await _send_html(html)
+    html = render_narrative_pulse(card)
+    await _send_widget(html)
 
 
 async def _handle_portfolio_analysis(
@@ -550,8 +548,8 @@ async def _handle_portfolio_analysis(
         step.output = "Analyzing portfolio..."
         card = await mcp.get_portfolio_analysis(profile.user_id)
 
-    html = render_portfolio_analysis_html(card)
-    await _send_html(html)
+    html = render_portfolio_analysis(card)
+    await _send_widget(html)
 
     if card.rebalance_suggestions:
         await cl.Message(
@@ -581,16 +579,16 @@ async def _handle_btc_analysis(asset: Asset, profile: UserProfile, params: dict)
         step.output = "Building comprehensive analysis..."
         card = await mcp.get_btc_analysis()
 
-    html = render_btc_analysis_html(card)
-    await _send_html(html)
+    html = render_btc_analysis(card)
+    await _send_widget(html)
 
 
 async def _handle_trade_ideas(asset: Asset, profile: UserProfile = None, params: dict = None):
     """Show AI-generated trade ideas."""
     mock = MockScenarios(asset=asset.symbol if isinstance(asset, Asset) else asset)
     idea = mock.idea_data()
-    html = render_idea_card_html(idea)
-    await _send_html(html)
+    html = render_idea_card(idea)
+    await _send_widget(html)
 
     await cl.Message(
         content="Like this idea? Generate a full setup with risk management.",
@@ -607,8 +605,8 @@ async def _handle_compare(asset: Asset = None, profile: UserProfile = None, para
     """Show side-by-side asset comparison."""
     mock = MockScenarios()
     data = mock.compare_data()
-    html = render_compare_html(data)
-    await _send_html(html)
+    html = render_compare(data)
+    await _send_widget(html)
 
 
 async def _handle_risk_warning(asset, profile: UserProfile = None, params: dict = None):
@@ -616,8 +614,8 @@ async def _handle_risk_warning(asset, profile: UserProfile = None, params: dict 
     symbol = asset.symbol if isinstance(asset, Asset) else asset
     mock = MockScenarios(asset=symbol)
     warning = mock.risk_warning()
-    html = render_risk_warning_html(warning)
-    await _send_html(html)
+    html = render_risk_warning(warning)
+    await _send_widget(html)
 
 
 async def _handle_decision_trace(asset, profile: UserProfile = None, params: dict = None):
@@ -625,8 +623,8 @@ async def _handle_decision_trace(asset, profile: UserProfile = None, params: dic
     symbol = asset.symbol if isinstance(asset, Asset) else asset
     mock = MockScenarios(asset=symbol)
     trace = mock.decision_trace()
-    html = render_decision_trace_html(trace)
-    await _send_html(html)
+    html = render_decision_trace(trace)
+    await _send_widget(html)
 
 
 async def _handle_orders_status(asset, profile: UserProfile = None, params: dict = None):
@@ -634,8 +632,8 @@ async def _handle_orders_status(asset, profile: UserProfile = None, params: dict
     symbol = asset.symbol if isinstance(asset, Asset) else asset
     mock = MockScenarios(asset=symbol)
     orders = mock.orders_status()
-    html = render_orders_status_html(orders)
-    await _send_html(html)
+    html = render_orders_status(orders)
+    await _send_widget(html)
 
 
 # Template name -> handler mapping
@@ -667,36 +665,24 @@ async def _handle_dashboard(asset: Asset, profile: UserProfile):
         step.output = f"Loading dashboard for {asset.symbol}..."
         dashboard = await mcp.get_auto_widgets(asset.symbol)
 
-    # Render each widget as HTML (only first style block needed)
-    first = True
+    # Render each widget as markdown
     if "QUICK_STATS" in dashboard:
-        await _send_html(render_quick_stats_html(dashboard["QUICK_STATS"],
-                                                  include_styles=first))
-        first = False
+        await _send_widget(render_quick_stats(dashboard["QUICK_STATS"]))
 
     if "FLOW_PRESSURE" in dashboard:
-        await _send_html(render_flow_pressure_html(dashboard["FLOW_PRESSURE"],
-                                                    include_styles=first))
-        first = False
+        await _send_widget(render_flow_pressure(dashboard["FLOW_PRESSURE"]))
 
     if "MARKET_MOOD" in dashboard:
-        await _send_html(render_market_mood_html(dashboard["MARKET_MOOD"],
-                                                  include_styles=first))
-        first = False
+        await _send_widget(render_market_mood(dashboard["MARKET_MOOD"]))
 
     if "LEVELS" in dashboard:
-        await _send_html(render_levels_html(dashboard["LEVELS"],
-                                            include_styles=first))
-        first = False
+        await _send_widget(render_levels(dashboard["LEVELS"]))
 
     if "INDICATORS" in dashboard:
-        await _send_html(render_indicators_html(dashboard["INDICATORS"],
-                                                 include_styles=first))
-        first = False
+        await _send_widget(render_indicators(dashboard["INDICATORS"]))
 
     if "WHALE_ACTIVITY" in dashboard:
-        await _send_html(render_whale_tracker_html(dashboard["WHALE_ACTIVITY"],
-                                                    include_styles=first))
+        await _send_widget(render_whale_tracker(dashboard["WHALE_ACTIVITY"]))
 
     # Offer to generate setup
     agent: BaseAgent = cl.user_session.get("trade_agent")
@@ -757,14 +743,14 @@ async def _handle_trade_plan(asset: Asset, profile: UserProfile):
     _save_coin_context()
 
     # Step 1: Show Setup Card (HTML)
-    setup_html = render_setup_card_html(plan, profile)
-    await _send_html(setup_html)
+    setup_html = render_setup_card(plan, profile)
+    await _send_widget(setup_html)
 
     # Step 2: Show Confirm Dialog (HTML)
     mock = MockScenarios(asset=asset.symbol)
     confirm_data = mock.confirm_data(plan)
-    confirm_html = render_confirm_html(confirm_data)
-    await _send_html(confirm_html)
+    confirm_html = render_confirm(confirm_data)
+    await _send_widget(confirm_html)
 
     # Step 3: Chainlit action buttons for confirm/cancel
     actions = [
@@ -803,8 +789,8 @@ async def _handle_status():
         return
 
     for pos_id, position in positions.items():
-        html = render_position_status_html(position)
-        await _send_html(html)
+        html = render_position_status(position)
+        await _send_widget(html)
 
 
 async def _handle_global_feed():
@@ -817,11 +803,11 @@ async def _handle_global_feed():
         card = item["content"]
 
         if item["type"] == "ONCHAIN_EVENT":
-            html = render_onchain_event_html(card)
-            await _send_html(html)
+            html = render_onchain_event(card)
+            await _send_widget(html)
         elif item["type"] == "NEWS":
-            html = render_news_html(card)
-            await _send_html(html)
+            html = render_news(card)
+            await _send_widget(html)
         elif item["type"] == "SETUP":
             await cl.Message(
                 content=(
@@ -959,12 +945,12 @@ async def on_confirm_execute(action: cl.Action):
     mock = MockScenarios(asset=plan.asset)
     receipt = mock.trade_receipt(plan)
     receipt.position_id = position.position_id
-    receipt_html = render_trade_receipt_html(receipt)
-    await _send_html(receipt_html)
+    receipt_html = render_trade_receipt(receipt)
+    await _send_widget(receipt_html)
 
     # Step 2: Position Status (HTML)
-    pos_html = render_position_status_html(position)
-    await _send_html(pos_html)
+    pos_html = render_position_status(position)
+    await _send_widget(pos_html)
 
     # Step 3: Position management actions
     actions = [
@@ -1009,8 +995,8 @@ async def on_show_trace(action: cl.Action):
 
     mock = MockScenarios(asset=asset.symbol)
     trace = mock.decision_trace(plan)
-    html = render_decision_trace_html(trace)
-    await _send_html(html)
+    html = render_decision_trace(trace)
+    await _send_widget(html)
 
 
 @cl.action_callback("show_risk_warning")
@@ -1020,8 +1006,8 @@ async def on_show_risk_warning(action: cl.Action):
     mock = MockScenarios(asset=asset.symbol)
     warning = mock.risk_warning()
     warning.position_id = action.payload.get("value", "")
-    html = render_risk_warning_html(warning)
-    await _send_html(html)
+    html = render_risk_warning(warning)
+    await _send_widget(html)
 
 
 @cl.action_callback("cancel_plan")
@@ -1088,8 +1074,8 @@ async def on_check_position(action: cl.Action):
     positions[action_value] = position
     _save_coin_context()
 
-    html = render_position_status_html(position)
-    await _send_html(html)
+    html = render_position_status(position)
+    await _send_widget(html)
 
 
 @cl.action_callback("move_stop_be")
