@@ -167,6 +167,89 @@ src/pages/
     +Page.tsx    ← /settings
 ```
 
+## Деплой на Vercel
+
+### Быстрый старт (CLI)
+
+```bash
+# 1. Установить Vercel CLI
+npm i -g vercel
+
+# 2. Из директории frontend-vike:
+cd frontend-vike
+vercel
+
+# Vercel автоматически определит:
+#   Framework:        Vite
+#   Build Command:    npm run build
+#   Output Directory: dist/client
+```
+
+### Через GitHub (автодеплой)
+
+1. Подключить репозиторий в [Vercel Dashboard](https://vercel.com/new)
+2. **Root Directory** → `frontend-vike`
+3. **Framework Preset** → Vite
+4. **Environment Variables** → добавить:
+
+| Variable               | Value                                      | Описание                                |
+|------------------------|--------------------------------------------|-----------------------------------------|
+| `VITE_CHAINLIT_URL`    | `https://your-chainlit-backend.example.com`| URL бэкенда (WebSocket + REST)          |
+| `CHAINLIT_BACKEND_URL` | `your-chainlit-backend.example.com`        | Хост без протокола (для rewrites)       |
+
+5. Deploy!
+
+### Что происходит при деплое
+
+```
+vercel.json конфигурирует:
+├── Build: npm run build → dist/client/ (SPA статика)
+├── Rewrites:
+│   ├── /api/*       → proxy к CHAINLIT_BACKEND_URL  (REST)
+│   ├── /project/*   → proxy к CHAINLIT_BACKEND_URL  (config)
+│   └── /*           → /index.html                   (SPA fallback)
+├── Headers:
+│   ├── X-Frame-Options: SAMEORIGIN
+│   └── Cache-Control: immutable (для /assets/)
+└── Env: VITE_CHAINLIT_URL → baked в JS bundle при сборке
+```
+
+### WebSocket подключение
+
+Vercel rewrites **не поддерживают WebSocket**. `@chainlit/react-client` подключается напрямую к `VITE_CHAINLIT_URL` для WebSocket — это правильное поведение.
+
+Для этого на Chainlit-бэкенде должен быть разрешён CORS:
+
+```toml
+# .chainlit/config.toml
+[project]
+allow_origins = ["https://your-app.vercel.app"]
+```
+
+Для тестов можно использовать `allow_origins = ["*"]`.
+
+### Где деплоить Chainlit-бэкенд
+
+Chainlit — это WebSocket-сервер на Python. Варианты:
+
+| Платформа       | Подходит?  | Примечание                         |
+|-----------------|------------|------------------------------------|
+| Railway         | Отлично    | WebSocket из коробки               |
+| Render          | Отлично    | Бесплатный tier, WS поддержка      |
+| Fly.io          | Отлично    | Глобальный edge, WS нативно        |
+| AWS EC2 / ECS   | Отлично    | Полный контроль                    |
+| Vercel          | Нет        | Serverless, нет persistent WS      |
+
+### Пример: Railway деплой бэкенда
+
+```bash
+# В корне TradingAgenticChat:
+railway init
+railway up
+# → получить URL: https://tradingchat-xxx.up.railway.app
+# → вставить в Vercel env: VITE_CHAINLIT_URL и CHAINLIT_BACKEND_URL
+```
+
 ## Зависимости
 
 | Пакет                      | Назначение                              |
