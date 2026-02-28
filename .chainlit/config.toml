@@ -1,5 +1,8 @@
 [project]
 enable_telemetry = false
+# Allow cross-origin connections from Vercel (and other custom frontends).
+# Set to "*" for testing; restrict to your Vercel domain in production.
+allow_origins = ["*"]
 
 [features]
 prompt_playground = false
