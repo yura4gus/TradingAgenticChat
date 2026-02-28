@@ -15,7 +15,7 @@ $PIP install -q "$ROOT" 2>/dev/null
 
 # ── Node deps ──
 cd "$ROOT/frontend-vike"
-[ -d node_modules ] || npm install --silent
+[ -d node_modules ] || npm install
 
 # ── Start backend (background) ──
 cd "$ROOT"
