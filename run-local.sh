@@ -11,7 +11,7 @@ fi
 
 # ── Python deps ──
 PIP=$(command -v pip3 || command -v pip) || { echo "pip not found — install Python 3 first"; exit 1; }
-$PIP install -q -e "$ROOT[dev]" 2>/dev/null || $PIP install -q -e "$ROOT"
+$PIP install -q "$ROOT" 2>/dev/null
 
 # ── Node deps ──
 cd "$ROOT/frontend-vike"
