@@ -26,10 +26,18 @@ if [ -z "$PYTHON" ]; then
 fi
 echo "Using Python: $PYTHON ($($PYTHON --version))"
 
+# ── Virtual environment ──
+VENV_DIR="$ROOT/.venv"
+if [ ! -d "$VENV_DIR" ]; then
+  echo "Creating virtual environment in .venv ..."
+  $PYTHON -m venv "$VENV_DIR"
+fi
+source "$VENV_DIR/bin/activate"
+
 # ── Python deps ──
 echo "Installing Python dependencies..."
-$PYTHON -m pip install -q "$ROOT" || {
-  echo "ERROR: pip install failed. Try:  $PYTHON -m pip install \"$ROOT\""
+pip install -q "$ROOT" || {
+  echo "ERROR: pip install failed."
   exit 1
 }
 
@@ -39,7 +47,7 @@ cd "$ROOT/frontend-vike"
 
 # ── Start backend (background) ──
 cd "$ROOT"
-$PYTHON -m chainlit run app.py &
+chainlit run app.py &
 BACKEND_PID=$!
 
 # ── Start frontend ──
