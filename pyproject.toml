@@ -18,6 +18,23 @@ dev = [
     "ruff>=0.8.0",
 ]
 
+[tool.setuptools.packages.find]
+include = [
+    "agents*",
+    "context*",
+    "credits*",
+    "execution*",
+    "integrations*",
+    "llm*",
+    "mcp_bus*",
+    "mock*",
+    "models*",
+    "onboarding*",
+    "templates*",
+    "trading_chat*",
+    "widgets*",
+]
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"
