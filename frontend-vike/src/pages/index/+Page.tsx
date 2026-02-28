@@ -1,14 +1,9 @@
-import { navigate } from "vike/client/router";
-import { useEffect } from "react";
+import { ChatView } from "@/components/ChatView";
 
 /**
- * Index page — redirects to /chat.
- * In a multi-page setup you could render a landing page here.
+ * Index page — renders the chat directly.
+ * (Kept for future use if Vike routing is re-enabled.)
  */
 export default function IndexPage() {
-  useEffect(() => {
-    navigate("/chat");
-  }, []);
-
-  return null;
+  return <ChatView />;
 }

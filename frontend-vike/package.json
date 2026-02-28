@@ -2,7 +2,7 @@
   "name": "@ratexai/trading-chat-ui",
   "version": "0.1.0",
   "private": true,
-  "description": "RateXAI Trading Chat — Custom Vike React frontend for embedding into legacy apps",
+  "description": "RateXAI Trading Chat — Custom React frontend for embedding into legacy apps",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -15,9 +15,7 @@
     "@chainlit/react-client": "^0.5.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "recoil": "^0.7.7",
-    "vike": "^0.4.0",
-    "vike-react": "^0.5.0"
+    "recoil": "^0.7.7"
   },
   "devDependencies": {
     "@types/react": "^18.3.1",
