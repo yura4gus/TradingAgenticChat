@@ -1,0 +1,113 @@
+import React, { useState, useRef, useEffect, useCallback } from "react";
+
+interface ChatInputProps {
+  onSend: (content: string) => void;
+  onStop: () => void;
+  disabled: boolean;
+  loading: boolean;
+}
+
+/**
+ * ChatInput — message composer with send/stop controls.
+ *
+ * Features:
+ *   - Auto-expanding textarea (up to 6 rows)
+ *   - Enter to send, Shift+Enter for newline
+ *   - Stop button while the agent is streaming
+ */
+export function ChatInput({ onSend, onStop, disabled, loading }: ChatInputProps) {
+  const [value, setValue] = useState("");
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // Auto-resize textarea
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = Math.min(el.scrollHeight, 160) + "px";
+  }, [value]);
+
+  // Focus on mount
+  useEffect(() => {
+    textareaRef.current?.focus();
+  }, []);
+
+  const handleSubmit = useCallback(() => {
+    if (!value.trim() || disabled) return;
+    onSend(value);
+    setValue("");
+    // Reset height
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+    }
+  }, [value, disabled, onSend]);
+
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        handleSubmit();
+      }
+    },
+    [handleSubmit],
+  );
+
+  return (
+    <footer className="rx-input">
+      <div className="rx-input__row">
+        <textarea
+          ref={textareaRef}
+          className="rx-input__textarea"
+          placeholder="Ask about any token, market analysis, trade setup..."
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={handleKeyDown}
+          disabled={disabled && !loading}
+          rows={1}
+        />
+
+        {loading ? (
+          <button
+            className="rx-input__btn rx-input__btn--stop"
+            onClick={onStop}
+            title="Stop generation"
+          >
+            <StopIcon />
+          </button>
+        ) : (
+          <button
+            className="rx-input__btn rx-input__btn--send"
+            onClick={handleSubmit}
+            disabled={!value.trim() || disabled}
+            title="Send message"
+          >
+            <SendIcon />
+          </button>
+        )}
+      </div>
+
+      <div className="rx-input__hint">
+        Enter to send · Shift+Enter for newline
+      </div>
+    </footer>
+  );
+}
+
+// ─── Icons ────────────────────────────────────────────────────────────────
+
+function SendIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <line x1="22" y1="2" x2="11" y2="13" />
+      <polygon points="22 2 15 22 11 13 2 9 22 2" />
+    </svg>
+  );
+}
+
+function StopIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+      <rect x="4" y="4" width="16" height="16" rx="2" />
+    </svg>
+  );
+}
