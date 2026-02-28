@@ -73,42 +73,37 @@
   gap: var(--rx-space-md);
 }
 
-/* ─── Typing indicator ─── */
+/* ─── Thinking indicator ─── */
 
-.rx-chat__typing {
+.rx-chat__thinking {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--rx-space-sm);
   padding: var(--rx-space-sm) var(--rx-space-md);
+  color: var(--rx-color-text-secondary);
+  font-size: 13px;
 }
 
-.rx-chat__typing-dot {
-  width: 6px;
-  height: 6px;
+.rx-chat__thinking-icon {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--rx-color-border);
+  border-top-color: var(--rx-color-primary);
   border-radius: 50%;
-  background: var(--rx-color-text-muted);
-  animation: rx-typing 1.4s infinite;
+  animation: rx-spin 0.8s linear infinite;
 }
 
-.rx-chat__typing-dot:nth-child(2) {
-  animation-delay: 0.2s;
+.rx-chat__thinking-text {
+  animation: rx-pulse-text 2s ease-in-out infinite;
 }
 
-.rx-chat__typing-dot:nth-child(3) {
-  animation-delay: 0.4s;
+@keyframes rx-spin {
+  to { transform: rotate(360deg); }
 }
 
-@keyframes rx-typing {
-  0%,
-  60%,
-  100% {
-    opacity: 0.3;
-    transform: scale(1);
-  }
-  30% {
-    opacity: 1;
-    transform: scale(1.2);
-  }
+@keyframes rx-pulse-text {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
 }
 
 /* ─── Action buttons (AskActionMessage) ─── */
@@ -118,14 +113,14 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--rx-space-sm);
-  padding: var(--rx-space-sm) var(--rx-space-lg) var(--rx-space-md);
+  padding: var(--rx-space-sm) 0 var(--rx-space-md);
 }
 
 .rx-chat__action-btn {
   background: var(--rx-color-bg-card);
   border: 1px solid var(--rx-color-border);
   border-radius: 20px;
-  padding: var(--rx-space-sm) var(--rx-space-lg);
+  padding: 10px var(--rx-space-lg);
   color: var(--rx-color-text);
   font-size: 13px;
   font-family: var(--rx-font-family);
@@ -139,6 +134,10 @@
   background: var(--rx-color-info-bg);
 }
 
+.rx-chat__action-btn:active {
+  transform: scale(0.97);
+}
+
 /* ─── Message bubble ─── */
 
 .rx-bubble {
@@ -146,6 +145,12 @@
   flex-direction: column;
   gap: var(--rx-space-xs);
   max-width: 100%;
+  animation: rx-fade-in 0.2s ease-out;
+}
+
+@keyframes rx-fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .rx-bubble--user {
@@ -185,10 +190,47 @@
   color: var(--rx-color-text-muted);
 }
 
-.rx-bubble__streaming {
-  color: var(--rx-color-warning);
-  font-style: italic;
+/* ─── Streaming badge ─── */
+
+.rx-bubble__streaming-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--rx-color-primary);
+  font-size: 11px;
+  font-weight: 500;
 }
+
+.rx-bubble__streaming-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--rx-color-primary);
+  animation: rx-stream-pulse 1s ease-in-out infinite;
+}
+
+@keyframes rx-stream-pulse {
+  0%, 100% { opacity: 0.4; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1.2); }
+}
+
+/* ─── Streaming cursor ─── */
+
+.rx-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1.1em;
+  background: var(--rx-color-primary);
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  animation: rx-blink 0.8s step-end infinite;
+}
+
+@keyframes rx-blink {
+  50% { opacity: 0; }
+}
+
+/* ─── Message content ─── */
 
 .rx-bubble__content {
   max-width: 100%;
@@ -208,7 +250,6 @@
 }
 
 .rx-bubble__text {
-  white-space: pre-wrap;
   word-break: break-word;
   line-height: 1.6;
 }
@@ -242,6 +283,243 @@
 
 .rx-bubble__element {
   margin-top: var(--rx-space-sm);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * Markdown content styling (.rx-markdown)
+ *
+ * Targets elements rendered by react-markdown inside message bubbles.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+.rx-markdown {
+  line-height: 1.7;
+  color: var(--rx-color-text);
+}
+
+/* ─── Paragraphs ─── */
+.rx-markdown p {
+  margin: 0 0 0.5em;
+}
+
+.rx-markdown p:last-child {
+  margin-bottom: 0;
+}
+
+/* ─── Headings ─── */
+.rx-markdown h1,
+.rx-markdown h2,
+.rx-markdown h3,
+.rx-markdown h4 {
+  color: var(--rx-color-text);
+  font-weight: 600;
+  margin: 1em 0 0.5em;
+  line-height: 1.3;
+}
+
+.rx-markdown h1:first-child,
+.rx-markdown h2:first-child,
+.rx-markdown h3:first-child {
+  margin-top: 0;
+}
+
+.rx-markdown h1 { font-size: 1.4em; }
+.rx-markdown h2 { font-size: 1.2em; }
+.rx-markdown h3 { font-size: 1.05em; }
+.rx-markdown h4 { font-size: 1em; color: var(--rx-color-text-secondary); }
+
+/* ─── Bold & italic ─── */
+.rx-markdown strong {
+  color: var(--rx-color-text);
+  font-weight: 600;
+}
+
+.rx-markdown em {
+  color: var(--rx-color-text-secondary);
+  font-style: italic;
+}
+
+/* ─── Links ─── */
+.rx-markdown a {
+  color: var(--rx-color-primary);
+  text-decoration: none;
+}
+
+.rx-markdown a:hover {
+  text-decoration: underline;
+  color: var(--rx-color-primary-hover);
+}
+
+/* ─── Lists ─── */
+.rx-markdown ul,
+.rx-markdown ol {
+  margin: 0.4em 0;
+  padding-left: 1.5em;
+}
+
+.rx-markdown li {
+  margin: 0.2em 0;
+}
+
+.rx-markdown li::marker {
+  color: var(--rx-color-text-muted);
+}
+
+/* ─── Task lists (GFM) ─── */
+.rx-markdown li > input[type="checkbox"] {
+  margin-right: 0.5em;
+  accent-color: var(--rx-color-primary);
+}
+
+/* ─── Blockquotes ─── */
+.rx-markdown blockquote {
+  border-left: 3px solid var(--rx-color-primary);
+  padding: var(--rx-space-xs) var(--rx-space-md);
+  margin: 0.5em 0;
+  color: var(--rx-color-text-secondary);
+  background: rgba(88, 166, 255, 0.05);
+  border-radius: 0 var(--rx-radius) var(--rx-radius) 0;
+}
+
+.rx-markdown blockquote p {
+  margin: 0;
+}
+
+/* ─── Inline code ─── */
+.rx-markdown code:not(pre code) {
+  font-family: var(--rx-font-mono);
+  font-size: 0.85em;
+  padding: 2px 6px;
+  background: var(--rx-color-bg-section);
+  border: 1px solid var(--rx-color-border-subtle);
+  border-radius: 4px;
+  color: var(--rx-color-primary);
+}
+
+/* ─── Code blocks ─── */
+.rx-markdown pre {
+  margin: 0.5em 0;
+  border-radius: var(--rx-radius);
+  overflow: hidden;
+}
+
+.rx-markdown pre code {
+  display: block;
+  font-family: var(--rx-font-mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  padding: var(--rx-space-md);
+  background: #0d1117;
+  border: 1px solid var(--rx-color-border-subtle);
+  border-radius: var(--rx-radius);
+  overflow-x: auto;
+  color: var(--rx-color-text);
+}
+
+/* ─── Tables (GFM) ─── */
+.rx-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.5em 0;
+  font-size: 13px;
+}
+
+.rx-markdown thead th {
+  text-align: left;
+  padding: var(--rx-space-sm) var(--rx-space-md);
+  border-bottom: 2px solid var(--rx-color-border);
+  color: var(--rx-color-text-secondary);
+  font-weight: 600;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.rx-markdown tbody td {
+  padding: var(--rx-space-sm) var(--rx-space-md);
+  border-bottom: 1px solid var(--rx-color-border-subtle);
+  color: var(--rx-color-text);
+}
+
+.rx-markdown tbody tr:hover {
+  background: var(--rx-color-bg-card-hover);
+}
+
+.rx-markdown tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* ─── Horizontal rule ─── */
+.rx-markdown hr {
+  border: none;
+  border-top: 1px solid var(--rx-color-border-subtle);
+  margin: 1em 0;
+}
+
+/* ─── Strikethrough (GFM) ─── */
+.rx-markdown del {
+  color: var(--rx-color-text-muted);
+  text-decoration: line-through;
+}
+
+/* ─── Images in markdown ─── */
+.rx-markdown img {
+  max-width: 100%;
+  border-radius: var(--rx-radius);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * Syntax highlighting (rehype-highlight / highlight.js GitHub Dark theme)
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+.hljs-comment,
+.hljs-quote { color: #8b949e; font-style: italic; }
+.hljs-keyword,
+.hljs-selector-tag { color: #ff7b72; }
+.hljs-string,
+.hljs-addition { color: #a5d6ff; }
+.hljs-number,
+.hljs-literal { color: #79c0ff; }
+.hljs-built_in,
+.hljs-type { color: #ffa657; }
+.hljs-function,
+.hljs-title { color: #d2a8ff; }
+.hljs-attr,
+.hljs-variable { color: #79c0ff; }
+.hljs-deletion { color: #ffa198; background: rgba(248,81,73,.1); }
+.hljs-addition { background: rgba(63,185,80,.1); }
+.hljs-symbol { color: #79c0ff; }
+.hljs-meta { color: #8b949e; }
+.hljs-name,
+.hljs-selector-id,
+.hljs-selector-class { color: #7ee787; }
+
+/* ─── Error boundary ─── */
+
+.rx-error-boundary {
+  display: flex;
+  align-items: center;
+  gap: var(--rx-space-sm);
+  padding: var(--rx-space-sm) var(--rx-space-md);
+  background: var(--rx-color-danger-bg);
+  border: 1px solid rgba(248, 81, 73, 0.3);
+  border-radius: var(--rx-radius);
+  color: var(--rx-color-danger);
+  font-size: 13px;
+}
+
+.rx-error-boundary__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--rx-color-danger);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
 }
 
 /* ─── Input bar ─── */
@@ -389,4 +667,29 @@
   border-color: var(--rx-color-primary);
   color: var(--rx-color-primary);
   background: var(--rx-color-info-bg);
+}
+
+/* ─── Responsive ─── */
+
+@media (max-width: 640px) {
+  .rx-chat__messages {
+    padding: var(--rx-space-md);
+  }
+
+  .rx-bubble--user .rx-bubble__content {
+    max-width: 90%;
+  }
+
+  .rx-markdown table {
+    font-size: 12px;
+  }
+
+  .rx-markdown thead th,
+  .rx-markdown tbody td {
+    padding: var(--rx-space-xs) var(--rx-space-sm);
+  }
+
+  .rx-input {
+    padding: var(--rx-space-sm) var(--rx-space-md);
+  }
 }

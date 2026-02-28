@@ -9,6 +9,7 @@ import {
 } from "@chainlit/react-client";
 import { useRecoilValue } from "recoil";
 import { MessageBubble } from "./MessageBubble";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { ChatInput } from "./ChatInput";
 import { ConnectionStatus } from "./ConnectionStatus";
 import { WelcomeScreen } from "./WelcomeScreen";
@@ -119,20 +120,20 @@ export function ChatView() {
           <WelcomeScreen onSuggestion={handleSend} />
         ) : (
           flatMessages.map((msg) => (
-            <MessageBubble
-              key={msg.id}
-              message={msg}
-              elements={elements}
-            />
+            <ErrorBoundary key={msg.id}>
+              <MessageBubble
+                message={msg}
+                elements={elements}
+              />
+            </ErrorBoundary>
           ))
         )}
 
-        {/* Streaming indicator */}
-        {loading && (
-          <div className="rx-chat__typing">
-            <span className="rx-chat__typing-dot" />
-            <span className="rx-chat__typing-dot" />
-            <span className="rx-chat__typing-dot" />
+        {/* Thinking indicator — shown when AI is processing */}
+        {loading && !flatMessages.some((m) => m.streaming) && (
+          <div className="rx-chat__thinking">
+            <span className="rx-chat__thinking-icon" />
+            <span className="rx-chat__thinking-text">Thinking...</span>
           </div>
         )}
 

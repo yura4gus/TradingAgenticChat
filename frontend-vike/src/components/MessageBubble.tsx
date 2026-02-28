@@ -1,4 +1,7 @@
 import React, { useMemo } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import rehypeHighlight from "rehype-highlight";
 import { WidgetRenderer } from "./WidgetRenderer";
 
 interface MessageBubbleProps {
@@ -17,8 +20,9 @@ interface MessageBubbleProps {
  * MessageBubble — renders a single chat message.
  *
  * Detects HTML widget content (starts with <div class="rx-) and renders
- * it via WidgetRenderer. Plain text is rendered as-is with basic
- * markdown-like formatting.
+ * it via WidgetRenderer. Text content is rendered through react-markdown
+ * with GFM support (tables, strikethrough, task lists) and syntax
+ * highlighting for code blocks.
  */
 export function MessageBubble({ message, elements }: MessageBubbleProps) {
   const isUser = message.type === "user_message";
@@ -48,12 +52,15 @@ export function MessageBubble({ message, elements }: MessageBubbleProps) {
       {/* Avatar + name */}
       <div className="rx-bubble__meta">
         <span className="rx-bubble__avatar">
-          {isUser ? "👤" : "🤖"}
+          {isUser ? "\u{1F464}" : "\u{1F916}"}
         </span>
         <span className="rx-bubble__name">{message.name}</span>
         {time && <span className="rx-bubble__time">{time}</span>}
         {message.streaming && (
-          <span className="rx-bubble__streaming">streaming...</span>
+          <span className="rx-bubble__streaming-badge">
+            <span className="rx-bubble__streaming-dot" />
+            Generating
+          </span>
         )}
       </div>
 
@@ -62,7 +69,15 @@ export function MessageBubble({ message, elements }: MessageBubbleProps) {
         {isHtml ? (
           <WidgetRenderer html={message.output} />
         ) : (
-          <div className="rx-bubble__text">{message.output}</div>
+          <div className="rx-bubble__text rx-markdown">
+            <ReactMarkdown
+              remarkPlugins={[remarkGfm]}
+              rehypePlugins={[rehypeHighlight]}
+            >
+              {message.output}
+            </ReactMarkdown>
+            {message.streaming && <span className="rx-cursor" />}
+          </div>
         )}
 
         {/* Attached elements (images, files, etc.) */}
@@ -85,7 +100,7 @@ export function MessageBubble({ message, elements }: MessageBubbleProps) {
                 rel="noopener noreferrer"
                 className="rx-bubble__file"
               >
-                📎 {el.name}
+                {el.name}
               </a>
             )}
           </div>
