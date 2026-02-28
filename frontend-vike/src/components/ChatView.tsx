@@ -4,9 +4,9 @@ import {
   useChatMessages,
   useChatInteract,
   useChatData,
+  tokenCountState,
 } from "@chainlit/react-client";
 import { useRecoilValue } from "recoil";
-import { state } from "@chainlit/react-client";
 import { MessageBubble } from "./MessageBubble";
 import { ChatInput } from "./ChatInput";
 import { ConnectionStatus } from "./ConnectionStatus";
@@ -23,7 +23,7 @@ export function ChatView() {
   const { messages, firstInteraction } = useChatMessages();
   const { sendMessage, stopTask } = useChatInteract();
   const { loading, connected, disabled, askUser, elements } = useChatData();
-  const tokenCount = useRecoilValue(state.tokenCountState);
+  const tokenCount = useRecoilValue(tokenCountState);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const [hasConnected, setHasConnected] = useState(false);
