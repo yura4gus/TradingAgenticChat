@@ -1,4 +1,5 @@
-import React, { useRef, useEffect } from "react";
+import React, { useRef, useEffect, useMemo } from "react";
+import DOMPurify from "dompurify";
 import { useWidgetAction, type ActionHandler } from "@/hooks/useWidgetAction";
 import { useChatInteract } from "@chainlit/react-client";
 
@@ -90,11 +91,26 @@ export function WidgetRenderer({ html, onAction, className = "" }: WidgetRendere
       );
   }, [html]);
 
+  const sanitizedHtml = useMemo(
+    () =>
+      DOMPurify.sanitize(html, {
+        ADD_ATTR: [
+          "data-action",
+          "data-asset",
+          "data-confirm",
+          "data-payload",
+          "data-toggle-id",
+          "data-message",
+        ],
+      }),
+    [html],
+  );
+
   return (
     <div
       ref={containerRef}
       className={`rx-widget-container ${className}`.trim()}
-      dangerouslySetInnerHTML={{ __html: html }}
+      dangerouslySetInnerHTML={{ __html: sanitizedHtml }}
     />
   );
 }
