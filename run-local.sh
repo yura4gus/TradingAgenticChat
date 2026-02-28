@@ -9,8 +9,22 @@ if [ ! -f "$ROOT/.env" ]; then
   echo "Created .env from template (edit API keys if needed)"
 fi
 
-# ── Python interpreter ──
-PYTHON=$(command -v python3 || command -v python) || { echo "Python 3 not found — install it first"; exit 1; }
+# ── Python interpreter (need 3.11+) ──
+PYTHON=""
+for candidate in python3.13 python3.12 python3.11 python3 python; do
+  PY=$(command -v "$candidate" 2>/dev/null) || continue
+  # Check version >= 3.11
+  if "$PY" -c "import sys; exit(0 if sys.version_info >= (3,11) else 1)" 2>/dev/null; then
+    PYTHON="$PY"
+    break
+  fi
+done
+if [ -z "$PYTHON" ]; then
+  echo "ERROR: Python 3.11+ not found."
+  echo "Install it:  brew install python@3.12"
+  exit 1
+fi
+echo "Using Python: $PYTHON ($($PYTHON --version))"
 
 # ── Python deps ──
 echo "Installing Python dependencies..."
