@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@chainlit/react-client": "^0.5.0",
+    "@chainlit/react-client": "latest",
     "react": "^18.3.0",
     "react-dom": "^18.3.0"
   },

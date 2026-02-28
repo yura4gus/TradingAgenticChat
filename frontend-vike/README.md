@@ -49,7 +49,34 @@ npm run dev
 # → http://localhost:5175/chat
 ```
 
+> Если вы уже находитесь в `frontend-vike`, **не выполняйте** `cd frontend-vike` повторно.
+> Быстрая альтернатива из корня репозитория:
+>
+> ```bash
+> npm --prefix frontend-vike install
+> npm --prefix frontend-vike run dev
+> ```
+
 Vite dev-сервер проксирует `/ws` и `/api` на `localhost:8000` (Chainlit).
+
+## Troubleshooting локального запуска
+
+### `npm ERR! ETARGET ... @chainlit/react-client@^0.5.0`
+
+Это означает, что у вас локально старая версия `package.json`.
+
+1. Убедитесь, что в `frontend-vike/package.json` указан `"@chainlit/react-client": "latest"`.
+2. Подтяните свежие изменения из репозитория (`git pull`).
+3. Переустановите зависимости:
+
+```bash
+rm -rf frontend-vike/node_modules frontend-vike/package-lock.json
+npm --prefix frontend-vike install
+```
+
+### `sh: vite: command not found`
+
+Обычно это следствие неуспешного `npm install`. После успешной установки зависимостей команда `npm run dev` будет находить `vite` из локального `node_modules/.bin`.
 
 ## Сборка
 
