@@ -111,25 +111,32 @@
   }
 }
 
-/* ─── Ask-user overlay ─── */
+/* ─── Action buttons (AskActionMessage) ─── */
 
-.rx-chat__ask-overlay {
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.5);
+.rx-chat__actions {
+  flex-shrink: 0;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 10;
+  flex-wrap: wrap;
+  gap: var(--rx-space-sm);
+  padding: var(--rx-space-sm) var(--rx-space-lg) var(--rx-space-md);
 }
 
-.rx-chat__ask-card {
+.rx-chat__action-btn {
   background: var(--rx-color-bg-card);
   border: 1px solid var(--rx-color-border);
-  border-radius: var(--rx-radius-lg);
-  padding: var(--rx-space-lg);
-  max-width: 400px;
+  border-radius: 20px;
+  padding: var(--rx-space-sm) var(--rx-space-lg);
   color: var(--rx-color-text);
+  font-size: 13px;
+  font-family: var(--rx-font-family);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.rx-chat__action-btn:hover {
+  border-color: var(--rx-color-primary);
+  color: var(--rx-color-primary);
+  background: var(--rx-color-info-bg);
 }
 
 /* ─── Message bubble ─── */

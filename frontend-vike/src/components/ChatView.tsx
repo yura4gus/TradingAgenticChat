@@ -22,7 +22,7 @@ export function ChatView() {
   const { connect, disconnect, session } = useChatSession();
   const { messages, firstInteraction } = useChatMessages();
   const { sendMessage, stopTask } = useChatInteract();
-  const { loading, connected, disabled, askUser, elements } = useChatData();
+  const { loading, connected, disabled, askUser, elements, actions } = useChatData();
   const tokenCount = useRecoilValue(tokenCountState);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -111,12 +111,19 @@ export function ChatView() {
         <div ref={messagesEndRef} />
       </main>
 
-      {/* Ask-user overlay (when the agent requests user input via cl.AskUserMessage) */}
-      {askUser && (
-        <div className="rx-chat__ask-overlay">
-          <div className="rx-chat__ask-card">
-            <p>{(askUser as any).content || "The agent is waiting for your response..."}</p>
-          </div>
+      {/* Action buttons (when the agent requests user choice via cl.AskActionMessage) */}
+      {askUser && askUser.spec.type === "action" && actions.length > 0 && (
+        <div className="rx-chat__actions">
+          {actions.map((action) => (
+            <button
+              key={action.id}
+              className="rx-chat__action-btn"
+              title={action.tooltip}
+              onClick={() => action.onClick()}
+            >
+              {action.label}
+            </button>
+          ))}
         </div>
       )}
 
