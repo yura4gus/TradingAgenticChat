@@ -9,9 +9,15 @@ if [ ! -f "$ROOT/.env" ]; then
   echo "Created .env from template (edit API keys if needed)"
 fi
 
+# ── Python interpreter ──
+PYTHON=$(command -v python3 || command -v python) || { echo "Python 3 not found — install it first"; exit 1; }
+
 # ── Python deps ──
-PIP=$(command -v pip3 || command -v pip) || { echo "pip not found — install Python 3 first"; exit 1; }
-$PIP install -q "$ROOT" 2>/dev/null
+echo "Installing Python dependencies..."
+$PYTHON -m pip install -q "$ROOT" || {
+  echo "ERROR: pip install failed. Try:  $PYTHON -m pip install \"$ROOT\""
+  exit 1
+}
 
 # ── Node deps ──
 cd "$ROOT/frontend-vike"
@@ -19,7 +25,7 @@ cd "$ROOT/frontend-vike"
 
 # ── Start backend (background) ──
 cd "$ROOT"
-chainlit run app.py &
+$PYTHON -m chainlit run app.py &
 BACKEND_PID=$!
 
 # ── Start frontend ──
