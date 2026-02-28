@@ -5,6 +5,7 @@ import {
   useChatInteract,
   useChatData,
   tokenCountState,
+  IAction,
 } from "@chainlit/react-client";
 import { useRecoilValue } from "recoil";
 import { MessageBubble } from "./MessageBubble";
@@ -34,7 +35,6 @@ export function ChatView() {
     setHasConnected(true);
 
     connect({
-      // Pass empty user env; auth can be added by the integrating app
       userEnv: {},
     });
 
@@ -43,15 +43,40 @@ export function ChatView() {
     };
   }, [connect, disconnect, hasConnected]);
 
-  // Auto-scroll to bottom when new messages arrive
+  // Auto-scroll to bottom when new messages or actions arrive
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [messages, actions, askUser]);
 
-  // Send a user message
+  // Handle action button click — call askUser.callback with the action
+  const handleAction = useCallback(
+    (action: IAction) => {
+      if (askUser?.callback) {
+        askUser.callback(action);
+      }
+    },
+    [askUser],
+  );
+
+  // Send a user message (also handles text-type ask responses)
   const handleSend = useCallback(
     (content: string) => {
-      if (!content.trim() || disabled) return;
+      if (!content.trim()) return;
+
+      // If the agent is waiting for text input, respond via askUser callback
+      if (askUser && askUser.spec.type === "text") {
+        askUser.callback({
+          id: crypto.randomUUID(),
+          name: "User",
+          type: "user_message" as const,
+          output: content.trim(),
+          createdAt: new Date().toISOString(),
+        });
+        return;
+      }
+
+      // Normal message send
+      if (disabled) return;
       const message = {
         id: crypto.randomUUID(),
         name: "User",
@@ -61,7 +86,7 @@ export function ChatView() {
       };
       sendMessage(message, []);
     },
-    [sendMessage, disabled],
+    [sendMessage, disabled, askUser],
   );
 
   // Stop streaming
@@ -72,13 +97,16 @@ export function ChatView() {
   // Flatten nested steps into a linear message list for display
   const flatMessages = flattenMessages(messages);
 
+  // Allow typing when agent is waiting for text input
+  const inputDisabled = askUser?.spec.type === "text" ? false : disabled;
+
   return (
     <div className="rx-chat">
       {/* Header */}
       <header className="rx-chat__header">
         <div className="rx-chat__header-left">
           <h1 className="rx-chat__title">RateXAI Trading Chat</h1>
-          <ConnectionStatus connected={connected} />
+          <ConnectionStatus connected={!!connected} />
         </div>
         {tokenCount > 0 && (
           <span className="rx-chat__tokens">{tokenCount} tokens</span>
@@ -108,30 +136,30 @@ export function ChatView() {
           </div>
         )}
 
+        {/* Action buttons inline at the bottom of the message area */}
+        {askUser && askUser.spec.type === "action" && actions.length > 0 && (
+          <div className="rx-chat__actions">
+            {actions.map((action) => (
+              <button
+                key={action.id}
+                className="rx-chat__action-btn"
+                title={action.tooltip}
+                onClick={() => handleAction(action)}
+              >
+                {action.label}
+              </button>
+            ))}
+          </div>
+        )}
+
         <div ref={messagesEndRef} />
       </main>
-
-      {/* Action buttons (when the agent requests user choice via cl.AskActionMessage) */}
-      {askUser && askUser.spec.type === "action" && actions.length > 0 && (
-        <div className="rx-chat__actions">
-          {actions.map((action) => (
-            <button
-              key={action.id}
-              className="rx-chat__action-btn"
-              title={action.tooltip}
-              onClick={() => action.onClick()}
-            >
-              {action.label}
-            </button>
-          ))}
-        </div>
-      )}
 
       {/* Input bar */}
       <ChatInput
         onSend={handleSend}
         onStop={handleStop}
-        disabled={disabled}
+        disabled={inputDisabled}
         loading={loading}
       />
     </div>
