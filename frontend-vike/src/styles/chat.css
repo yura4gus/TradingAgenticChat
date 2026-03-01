@@ -140,6 +140,11 @@
   transform: scale(0.97);
 }
 
+/* Inline actions within a message bubble (Quick Actions, etc.) */
+.rx-chat__actions--inline {
+  padding: var(--rx-space-sm) 0 0;
+}
+
 /* ─── Message bubble ─── */
 
 .rx-bubble {

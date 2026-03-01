@@ -3,6 +3,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import { WidgetRenderer } from "./WidgetRenderer";
+import type { IAction } from "@chainlit/react-client";
 
 interface MessageBubbleProps {
   message: {
@@ -12,34 +13,56 @@ interface MessageBubbleProps {
     output: string;
     createdAt: string;
     streaming?: boolean;
+    /** Pre-extracted widget HTML from CustomElement */
+    widgetHtml?: string;
   };
   elements?: any[];
+  /** Actions attached to this message (non-askUser regular actions) */
+  messageActions?: IAction[];
+  /** Handler for message-attached action clicks */
+  onActionClick?: (action: IAction) => void;
   onReply?: (text: string) => void;
 }
 
 /**
  * MessageBubble — renders a single chat message.
  *
- * Detects HTML widget content (starts with <div class="rx-) and renders
- * it via WidgetRenderer. Text content is rendered through react-markdown
- * with GFM support (tables, strikethrough, task lists) and syntax
- * highlighting for code blocks.
+ * Rendering priority:
+ *   1. widgetHtml (from CustomElement) → WidgetRenderer
+ *   2. output contains HTML widget → WidgetRenderer
+ *   3. plain text / markdown → ReactMarkdown
+ *
+ * Also renders message-attached action buttons (Quick Actions, etc.)
  */
-export function MessageBubble({ message, elements, onReply }: MessageBubbleProps) {
+export function MessageBubble({
+  message,
+  elements,
+  messageActions,
+  onActionClick,
+  onReply,
+}: MessageBubbleProps) {
   const isUser = message.type === "user_message";
-  const isHtml = hasHtmlWidget(message.output);
   const [copied, setCopied] = useState(false);
 
+  // Determine what to render
+  const widgetHtml = message.widgetHtml;
+  const isOutputHtml = !widgetHtml && hasHtmlWidget(message.output);
+  const hasTextContent = message.output.trim().length > 0;
+
   const handleCopy = useCallback(() => {
-    navigator.clipboard.writeText(message.output).then(() => {
+    const text = message.output || "";
+    navigator.clipboard.writeText(text).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     });
   }, [message.output]);
 
-  // Find elements attached to this message
+  // Find non-widget elements attached to this message (images, files, etc.)
   const messageElements = useMemo(
-    () => (elements ?? []).filter((el: any) => el.forId === message.id),
+    () =>
+      (elements ?? []).filter(
+        (el: any) => el.forId === message.id && el.type !== "custom",
+      ),
     [elements, message.id],
   );
 
@@ -75,9 +98,16 @@ export function MessageBubble({ message, elements, onReply }: MessageBubbleProps
 
       {/* Message content */}
       <div className="rx-bubble__content">
-        {isHtml ? (
+        {/* 1. Widget from CustomElement */}
+        {widgetHtml && <WidgetRenderer html={widgetHtml} />}
+
+        {/* 2. Widget HTML in output */}
+        {!widgetHtml && isOutputHtml && (
           <WidgetRenderer html={message.output} />
-        ) : (
+        )}
+
+        {/* 3. Markdown/text output (show alongside widget if message has both) */}
+        {!widgetHtml && !isOutputHtml && hasTextContent && (
           <div className="rx-bubble__text rx-markdown">
             <ReactMarkdown
               remarkPlugins={[remarkGfm]}
@@ -89,8 +119,36 @@ export function MessageBubble({ message, elements, onReply }: MessageBubbleProps
           </div>
         )}
 
-        {/* Message actions (copy, reply) — visible on hover */}
-        {!message.streaming && message.output && (
+        {/* If widget + text content exist together, show text too */}
+        {(widgetHtml || isOutputHtml) && hasTextContent && !isOutputHtml && (
+          <div className="rx-bubble__text rx-markdown">
+            <ReactMarkdown
+              remarkPlugins={[remarkGfm]}
+              rehypePlugins={[rehypeHighlight]}
+            >
+              {message.output}
+            </ReactMarkdown>
+          </div>
+        )}
+
+        {/* Message-attached action buttons (Quick Actions, etc.) */}
+        {messageActions && messageActions.length > 0 && (
+          <div className="rx-chat__actions rx-chat__actions--inline">
+            {messageActions.map((action) => (
+              <button
+                key={action.id}
+                className="rx-chat__action-btn"
+                title={action.tooltip}
+                onClick={() => onActionClick?.(action)}
+              >
+                {action.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Copy / reply actions */}
+        {!message.streaming && (hasTextContent || widgetHtml) && (
           <div className="rx-bubble__actions">
             <button
               className="rx-bubble__action-btn"

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from "react";
+import React, { useEffect, useRef, useState, useCallback, useContext, useMemo } from "react";
 import {
   useChatSession,
   useChatMessages,
@@ -6,6 +6,7 @@ import {
   useChatData,
   tokenCountState,
   IAction,
+  ChainlitContext,
 } from "@chainlit/react-client";
 import { useRecoilValue } from "recoil";
 import { MessageBubble } from "./MessageBubble";
@@ -23,6 +24,7 @@ import { Sidebar } from "./Sidebar";
  * streamed HTML widgets), and provides a message input.
  */
 export function ChatView() {
+  const apiClient = useContext(ChainlitContext);
   const { connect, disconnect, sessionId } = useChatSession();
   const { messages, firstInteraction } = useChatMessages();
   const { sendMessage, stopTask } = useChatInteract();
@@ -53,14 +55,24 @@ export function ChatView() {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, actions, askUser]);
 
-  // Handle action button click — call askUser.callback with the action
-  const handleAction = useCallback(
+  // Handle askUser action button click
+  const handleAskAction = useCallback(
     (action: IAction) => {
       if (askUser?.callback) {
         askUser.callback(action);
       }
     },
     [askUser],
+  );
+
+  // Handle regular message-attached action click (via API callAction)
+  const handleMessageAction = useCallback(
+    (action: IAction) => {
+      if (apiClient && sessionId) {
+        apiClient.callAction(action, sessionId);
+      }
+    },
+    [apiClient, sessionId],
   );
 
   // Send a user message (also handles text-type ask responses)
@@ -108,8 +120,23 @@ export function ChatView() {
     stopTask();
   }, [stopTask]);
 
-  // Flatten nested steps into a linear message list for display
-  const flatMessages = flattenMessages(messages);
+  // Flatten nested steps into a linear message list for display.
+  // Pass elements so we can detect widget messages with empty output.
+  const flatMessages = useMemo(
+    () => flattenMessages(messages, elements),
+    [messages, elements],
+  );
+
+  // Build a map of message ID → associated actions for rendering inline
+  const actionsByMessageId = useMemo(() => {
+    const map: Record<string, IAction[]> = {};
+    for (const action of actions) {
+      if (action.forId) {
+        (map[action.forId] ??= []).push(action);
+      }
+    }
+    return map;
+  }, [actions]);
 
   // Allow typing when agent is waiting for text input
   const inputDisabled = askUser?.spec.type === "text" ? false : disabled;
@@ -160,6 +187,8 @@ export function ChatView() {
                 <MessageBubble
                   message={msg}
                   elements={elements}
+                  messageActions={actionsByMessageId[msg.id]}
+                  onActionClick={handleMessageAction}
                 />
               </ErrorBoundary>
             ))
@@ -173,7 +202,7 @@ export function ChatView() {
             </div>
           )}
 
-          {/* Action buttons inline at the bottom of the message area */}
+          {/* AskUser action buttons — shown when agent awaits user choice */}
           {askUser && askUser.spec.type === "action" && actions.length > 0 && (
             <div className="rx-chat__actions">
               {actions.map((action) => (
@@ -181,7 +210,7 @@ export function ChatView() {
                   key={action.id}
                   className="rx-chat__action-btn"
                   title={action.tooltip}
-                  onClick={() => handleAction(action)}
+                  onClick={() => handleAskAction(action)}
                 >
                   {action.label}
                 </button>
@@ -206,29 +235,48 @@ export function ChatView() {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────
 
-interface FlatMessage {
+export interface FlatMessage {
   id: string;
   name: string;
   type: string;
   output: string;
   createdAt: string;
   streaming?: boolean;
+  /** HTML extracted from WidgetCard CustomElement (if any) */
+  widgetHtml?: string;
 }
 
 /**
  * Recursively flatten the Chainlit step tree into a display-ready list.
- * Keeps only message-type steps that have actual content to show.
+ *
+ * Widget messages arrive with content="" and their HTML in a CustomElement
+ * (name="WidgetCard", props.html). We detect these via the elements array
+ * and carry the widget HTML in `widgetHtml` so MessageBubble can render it.
  */
-function flattenMessages(steps: any[]): FlatMessage[] {
+function flattenMessages(steps: any[], elements: any[]): FlatMessage[] {
   const result: FlatMessage[] = [];
+
+  // Build a set of step IDs that have WidgetCard elements
+  const widgetHtmlByStepId = new Map<string, string>();
+  for (const el of elements) {
+    if (el.type === "custom" && el.name === "WidgetCard" && el.forId) {
+      const html = (el as any).props?.html;
+      if (html) {
+        // A message can have multiple widgets — concatenate them
+        const existing = widgetHtmlByStepId.get(el.forId) ?? "";
+        widgetHtmlByStepId.set(el.forId, existing + html);
+      }
+    }
+  }
 
   for (const step of steps) {
     const output = step.output ?? "";
     const hasContent = output.trim().length > 0;
+    const widgetHtml = widgetHtmlByStepId.get(step.id);
+    const hasWidget = !!widgetHtml;
 
-    // Include user messages (even if empty — they typed something)
-    // Include assistant/tool messages only if they have content
     if (step.type === "user_message") {
+      // Always include user messages
       result.push({
         id: step.id,
         name: step.name || "You",
@@ -237,7 +285,8 @@ function flattenMessages(steps: any[]): FlatMessage[] {
         createdAt: step.createdAt ?? new Date().toISOString(),
         streaming: step.streaming,
       });
-    } else if (hasContent) {
+    } else if (hasContent || hasWidget) {
+      // Include assistant messages that have text content or widget elements
       result.push({
         id: step.id,
         name: step.name || "AI",
@@ -245,12 +294,13 @@ function flattenMessages(steps: any[]): FlatMessage[] {
         output,
         createdAt: step.createdAt ?? new Date().toISOString(),
         streaming: step.streaming,
+        widgetHtml,
       });
     }
 
     // Recurse into nested steps
     if (step.steps?.length) {
-      result.push(...flattenMessages(step.steps));
+      result.push(...flattenMessages(step.steps, elements));
     }
   }
 
