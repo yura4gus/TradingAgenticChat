@@ -1,11 +1,13 @@
 import React, { useState, useMemo } from "react";
 
-interface ChatSession {
+const SESSIONS_KEY = "rx-chat-sessions";
+
+interface SavedSession {
   id: string;
+  asset: string;
   title: string;
   lastMessage: string;
   timestamp: string;
-  asset?: string;
 }
 
 interface SidebarMessage {
@@ -23,13 +25,14 @@ interface SidebarProps {
   currentSessionId?: string;
   onSelectSession: (id: string) => void;
   messages?: SidebarMessage[];
+  activeAsset?: string;
 }
 
 /**
- * Sidebar — left panel with chat history, new chat button, and session list.
+ * Sidebar — left panel with chat history.
  *
- * Derives the current session from live messages and also loads any
- * saved sessions from localStorage.
+ * Shows the current active session (derived from live messages)
+ * plus saved sessions from localStorage.
  */
 export function Sidebar({
   isOpen,
@@ -38,58 +41,55 @@ export function Sidebar({
   currentSessionId,
   onSelectSession,
   messages = [],
+  activeAsset,
 }: SidebarProps) {
   const [search, setSearch] = useState("");
 
-  // Derive a current session entry from the live messages
   const sessions = useMemo(() => {
     const saved = loadSessions();
 
-    // Build a "current session" from live messages if any exist
+    // Build current session entry from live messages
     if (messages.length > 0) {
       const firstUser = messages.find((m) => m.type === "user_message");
       const lastMsg = [...messages].reverse().find((m) => m.output?.trim());
+      const asset = activeAsset || "ETH";
       const title = firstUser
         ? truncate(firstUser.output, 40)
-        : "New Chat";
-      const asset = extractAsset(firstUser?.output ?? "");
+        : `${asset} Chat`;
 
-      const current: ChatSession = {
+      const current: SavedSession = {
         id: currentSessionId ?? "current",
+        asset,
         title,
         lastMessage: lastMsg ? truncate(lastMsg.output, 60) : "",
         timestamp: messages[messages.length - 1]?.createdAt ?? new Date().toISOString(),
-        asset: asset || undefined,
       };
 
-      // Replace any existing entry with same ID, or prepend
       const rest = saved.filter((s) => s.id !== current.id);
       return [current, ...rest];
     }
 
     return saved;
-  }, [messages, currentSessionId]);
+  }, [messages, currentSessionId, activeAsset]);
 
   const filtered = search
     ? sessions.filter(
         (s) =>
           s.title.toLowerCase().includes(search.toLowerCase()) ||
-          s.lastMessage.toLowerCase().includes(search.toLowerCase()),
+          s.lastMessage.toLowerCase().includes(search.toLowerCase()) ||
+          s.asset.toLowerCase().includes(search.toLowerCase()),
       )
     : sessions;
 
-  // Group sessions by date
   const groups = groupByDate(filtered);
 
   return (
     <>
-      {/* Mobile overlay */}
       {isOpen && (
         <div className="rx-sidebar-overlay" onClick={onToggle} />
       )}
 
       <aside className={`rx-sidebar ${isOpen ? "rx-sidebar--open" : ""}`}>
-        {/* Header */}
         <div className="rx-sidebar__header">
           <span className="rx-sidebar__logo">RateX<span>AI</span></span>
           <button
@@ -101,13 +101,11 @@ export function Sidebar({
           </button>
         </div>
 
-        {/* New chat */}
         <button className="rx-sidebar__new-chat" onClick={onNewChat}>
           <PlusIcon />
           New Chat
         </button>
 
-        {/* Search */}
         <div className="rx-sidebar__search">
           <SearchIcon />
           <input
@@ -119,7 +117,6 @@ export function Sidebar({
           />
         </div>
 
-        {/* Chat list */}
         <nav className="rx-sidebar__list">
           {groups.length === 0 && (
             <div className="rx-sidebar__empty">
@@ -140,9 +137,7 @@ export function Sidebar({
                   title={session.lastMessage}
                 >
                   <div className="rx-sidebar__item-title">
-                    {session.asset && (
-                      <span className="rx-sidebar__item-asset">{session.asset}</span>
-                    )}
+                    <span className="rx-sidebar__item-asset">{session.asset}</span>
                     {session.title}
                   </div>
                   <div className="rx-sidebar__item-preview">{session.lastMessage}</div>
@@ -164,15 +159,9 @@ function truncate(text: string, max: number): string {
   return clean.length > max ? clean.slice(0, max) + "..." : clean;
 }
 
-/** Extract a token/asset symbol from the user message (e.g. BTC, ETH, SOL). */
-function extractAsset(text: string): string | null {
-  const match = text.match(/\b(BTC|ETH|SOL|DOGE|XRP|ADA|AVAX|DOT|MATIC|LINK|UNI|AAVE)\b/i);
-  return match ? match[1].toUpperCase() : null;
-}
-
-function loadSessions(): ChatSession[] {
+function loadSessions(): SavedSession[] {
   try {
-    const raw = localStorage.getItem("rx-chat-sessions");
+    const raw = localStorage.getItem(SESSIONS_KEY);
     if (raw) return JSON.parse(raw);
   } catch {
     // ignore
@@ -182,16 +171,16 @@ function loadSessions(): ChatSession[] {
 
 interface DateGroup {
   label: string;
-  sessions: ChatSession[];
+  sessions: SavedSession[];
 }
 
-function groupByDate(sessions: ChatSession[]): DateGroup[] {
+function groupByDate(sessions: SavedSession[]): DateGroup[] {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const yesterday = new Date(today.getTime() - 86400000);
   const weekAgo = new Date(today.getTime() - 7 * 86400000);
 
-  const groups: Record<string, ChatSession[]> = {};
+  const groups: Record<string, SavedSession[]> = {};
 
   for (const s of sessions) {
     const d = new Date(s.timestamp);
