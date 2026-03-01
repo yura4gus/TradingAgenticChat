@@ -4,6 +4,7 @@ import { ChainlitProvider } from "@/lib/ChainlitProvider";
 import { ChatView } from "@/components/ChatView";
 import "@/styles/global.css";
 import "@/styles/chat.css";
+import "@/styles/sidebar.css";
 import "@/styles/widgets.css";
 
 /**

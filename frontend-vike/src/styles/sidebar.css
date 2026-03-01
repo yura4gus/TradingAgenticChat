@@ -1,0 +1,310 @@
+/*
+ * RateXAI Trading Chat — Sidebar & Navigation Styles
+ */
+
+/* ─── Sidebar ─── */
+
+.rx-sidebar {
+  width: 0;
+  min-width: 0;
+  height: 100%;
+  background: var(--rx-color-bg-card);
+  border-right: 1px solid var(--rx-color-border-subtle);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition: width 0.25s ease, min-width 0.25s ease;
+  flex-shrink: 0;
+}
+
+.rx-sidebar--open {
+  width: 280px;
+  min-width: 280px;
+}
+
+/* Mobile overlay */
+.rx-sidebar-overlay {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .rx-sidebar--open {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 100;
+    width: 280px;
+    min-width: 280px;
+  }
+
+  .rx-sidebar-overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    z-index: 99;
+  }
+}
+
+/* ─── Sidebar header ─── */
+
+.rx-sidebar__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--rx-space-md);
+  border-bottom: 1px solid var(--rx-color-border-subtle);
+  flex-shrink: 0;
+}
+
+.rx-sidebar__logo {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--rx-color-text);
+  white-space: nowrap;
+}
+
+.rx-sidebar__logo span {
+  color: var(--rx-color-primary);
+}
+
+.rx-sidebar__close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: var(--rx-radius);
+  background: transparent;
+  color: var(--rx-color-text-muted);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.rx-sidebar__close:hover {
+  background: var(--rx-color-bg-section);
+  color: var(--rx-color-text);
+}
+
+/* ─── New chat button ─── */
+
+.rx-sidebar__new-chat {
+  display: flex;
+  align-items: center;
+  gap: var(--rx-space-sm);
+  margin: var(--rx-space-sm) var(--rx-space-md);
+  padding: 10px var(--rx-space-md);
+  background: transparent;
+  border: 1px dashed var(--rx-color-border);
+  border-radius: var(--rx-radius);
+  color: var(--rx-color-text-secondary);
+  font-size: 13px;
+  font-family: var(--rx-font-family);
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+
+.rx-sidebar__new-chat:hover {
+  border-color: var(--rx-color-primary);
+  color: var(--rx-color-primary);
+  background: var(--rx-color-info-bg);
+}
+
+/* ─── Search ─── */
+
+.rx-sidebar__search {
+  display: flex;
+  align-items: center;
+  gap: var(--rx-space-sm);
+  margin: 0 var(--rx-space-md) var(--rx-space-sm);
+  padding: var(--rx-space-xs) var(--rx-space-sm);
+  background: var(--rx-color-bg);
+  border: 1px solid var(--rx-color-border-subtle);
+  border-radius: var(--rx-radius);
+  color: var(--rx-color-text-muted);
+}
+
+.rx-sidebar__search-input {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--rx-color-text);
+  font-size: 12px;
+  font-family: var(--rx-font-family);
+}
+
+.rx-sidebar__search-input::placeholder {
+  color: var(--rx-color-text-muted);
+}
+
+/* ─── Chat list ─── */
+
+.rx-sidebar__list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 var(--rx-space-sm);
+}
+
+.rx-sidebar__empty {
+  text-align: center;
+  color: var(--rx-color-text-muted);
+  font-size: 13px;
+  padding: var(--rx-space-xl) var(--rx-space-md);
+}
+
+.rx-sidebar__group {
+  margin-bottom: var(--rx-space-sm);
+}
+
+.rx-sidebar__group-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--rx-color-text-muted);
+  padding: var(--rx-space-sm) var(--rx-space-sm) var(--rx-space-xs);
+}
+
+.rx-sidebar__item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: var(--rx-space-sm);
+  margin-bottom: 2px;
+  background: transparent;
+  border: none;
+  border-radius: var(--rx-radius);
+  color: var(--rx-color-text);
+  font-family: var(--rx-font-family);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.rx-sidebar__item:hover {
+  background: var(--rx-color-bg-section);
+}
+
+.rx-sidebar__item--active {
+  background: var(--rx-color-info-bg);
+}
+
+.rx-sidebar__item-title {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  gap: var(--rx-space-xs);
+}
+
+.rx-sidebar__item-asset {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--rx-color-warning-bg);
+  color: var(--rx-color-warning);
+  flex-shrink: 0;
+}
+
+.rx-sidebar__item-preview {
+  font-size: 12px;
+  color: var(--rx-color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+
+/* ─── Token tabs ─── */
+
+.rx-tokens {
+  display: flex;
+  gap: 2px;
+  background: var(--rx-color-bg);
+  border-radius: var(--rx-radius);
+  padding: 2px;
+}
+
+.rx-tokens__tab {
+  padding: 4px 12px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--rx-color-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: var(--rx-font-mono);
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+
+.rx-tokens__tab:hover {
+  color: var(--rx-color-text);
+  background: var(--rx-color-bg-section);
+}
+
+.rx-tokens__tab--active {
+  color: var(--rx-color-primary);
+  background: var(--rx-color-info-bg);
+}
+
+/* ─── Menu button (sidebar toggle) ─── */
+
+.rx-chat__menu-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: var(--rx-radius);
+  background: transparent;
+  color: var(--rx-color-text-secondary);
+  cursor: pointer;
+  transition: all 0.15s;
+  flex-shrink: 0;
+}
+
+.rx-chat__menu-btn:hover {
+  background: var(--rx-color-bg-section);
+  color: var(--rx-color-text);
+}
+
+/* ─── Message actions (copy, reply) ─── */
+
+.rx-bubble__actions {
+  display: none;
+  gap: 2px;
+  margin-top: var(--rx-space-xs);
+}
+
+.rx-bubble:hover .rx-bubble__actions {
+  display: flex;
+}
+
+.rx-bubble__action-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 6px;
+  background: var(--rx-color-bg-section);
+  color: var(--rx-color-text-muted);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.rx-bubble__action-btn:hover {
+  background: var(--rx-color-bg-card-hover);
+  color: var(--rx-color-text);
+}
