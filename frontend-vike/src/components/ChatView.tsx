@@ -211,23 +211,34 @@ export function ChatView() {
 
   const handleStop = useCallback(() => { stopTask(); }, [stopTask]);
 
-  // Deduplicate Quick Actions by name — only keep the latest instance of each
-  const { quickActions, askActions } = useMemo(() => {
+  // Classify actions into ask-related (onboarding buttons etc.) vs quick actions.
+  //
+  // IAction.forId is a required (non-optional) string in @chainlit/react-client,
+  // so the old `!action.forId` filter never matched.  Instead we match actions
+  // to the active ask by comparing forId to askUser.spec.step_id.
+  const { quickActions, askActionButtons } = useMemo(() => {
+    const askStepId = askUser?.spec?.type === "action" ? askUser.spec.step_id : undefined;
+
     const quick: IAction[] = [];
-    const ask: IAction[] = [];
+    const askBtns: IAction[] = [];
+
+    const askKeys = (askUser?.spec as any)?.keys as string[] | undefined;
+
     for (const action of actions) {
-      if (action.forId) {
+      if (askStepId && (action.forId === askStepId || askKeys?.includes(action.name))) {
+        askBtns.push(action);
+      } else if (action.forId) {
         quick.push(action);
-      } else {
-        ask.push(action);
       }
     }
+
+    // Deduplicate quick actions by name — keep the latest instance
     const seen = new Map<string, IAction>();
     for (const a of quick) {
       seen.set(a.name, a);
     }
-    return { quickActions: Array.from(seen.values()), askActions: ask };
-  }, [actions]);
+    return { quickActions: Array.from(seen.values()), askActionButtons: askBtns };
+  }, [actions, askUser]);
 
   const inputDisabled = askUser?.spec.type === "text" ? false : disabled;
 
@@ -291,9 +302,9 @@ export function ChatView() {
             </div>
           )}
 
-          {askUser && askUser.spec.type === "action" && askActions.length > 0 && (
+          {askUser && askUser.spec.type === "action" && askActionButtons.length > 0 && (
             <div className="rx-chat__actions">
-              {askActions.map((action) => (
+              {askActionButtons.map((action) => (
                 <button
                   key={action.id}
                   className="rx-chat__action-btn"
