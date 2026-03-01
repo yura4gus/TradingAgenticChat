@@ -5,10 +5,17 @@ import {
   useChatInteract,
   useChatData,
   tokenCountState,
+  messagesState,
+  elementState,
+  actionState,
+  firstUserInteraction,
+  loadingState,
+  sideViewState,
+  tasklistState,
   IAction,
   ChainlitContext,
 } from "@chainlit/react-client";
-import { useRecoilValue } from "recoil";
+import { useRecoilValue, useSetRecoilState } from "recoil";
 import { MessageBubble } from "./MessageBubble";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { ChatInput } from "./ChatInput";
@@ -30,16 +37,31 @@ interface SavedSession {
  * ChatView — full-screen chat interface with sidebar.
  *
  * Each token tab (BTC/ETH/SOL) maps to a Chainlit "chat profile".
- * Switching tokens calls clear() (which resets all Chainlit state
- * and disconnects), then reconnects with the new profile.
+ * Switching tokens resets the client-side state and calls connect()
+ * which creates a fresh socket with the new chatProfile.
+ *
+ * We do NOT use clear() because it emits "clear_session" to the
+ * backend which can prevent on_chat_start from firing on reconnect.
+ * Instead we reset the Recoil atoms directly and let connect()
+ * handle socket lifecycle.
  */
 export function ChatView() {
   const apiClient = useContext(ChainlitContext);
   const { connect, disconnect, sessionId, chatProfile, setChatProfile } = useChatSession();
   const { messages, firstInteraction } = useChatMessages();
-  const { sendMessage, stopTask, clear } = useChatInteract();
+  const { sendMessage, stopTask } = useChatInteract();
   const { loading, connected, disabled, askUser, elements, actions } = useChatData();
   const tokenCount = useRecoilValue(tokenCountState);
+
+  // Direct Recoil setters for manual state reset (avoids clear() side effects)
+  const setMessages = useSetRecoilState(messagesState);
+  const setElements = useSetRecoilState(elementState);
+  const setActions = useSetRecoilState(actionState);
+  const setTokenCount = useSetRecoilState(tokenCountState);
+  const setFirstInteraction = useSetRecoilState(firstUserInteraction);
+  const setLoading = useSetRecoilState(loadingState);
+  const setSideView = useSetRecoilState(sideViewState);
+  const setTasklist = useSetRecoilState(tasklistState);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const [hasConnected, setHasConnected] = useState(false);
@@ -48,7 +70,20 @@ export function ChatView() {
   // Active token derived from chatProfile
   const activeToken = chatProfile || undefined;
 
-  // Connect on mount (and after clear+reconnect)
+  // Reset only client-side UI state (messages, elements, actions, etc.)
+  // Does NOT touch the socket or emit anything to the backend.
+  const resetClientState = useCallback(() => {
+    setMessages([]);
+    setElements([]);
+    setActions([]);
+    setTokenCount(0);
+    setFirstInteraction(undefined);
+    setLoading(false);
+    setSideView(undefined);
+    setTasklist([]);
+  }, [setMessages, setElements, setActions, setTokenCount, setFirstInteraction, setLoading, setSideView, setTasklist]);
+
+  // Connect on mount
   useEffect(() => {
     if (hasConnected) return;
     setHasConnected(true);
@@ -105,34 +140,45 @@ export function ChatView() {
 
     try {
       const saved: SavedSession[] = JSON.parse(localStorage.getItem(SESSIONS_KEY) || "[]");
-      // Replace existing or prepend
       const rest = saved.filter((s) => s.id !== session.id);
-      const updated = [session, ...rest].slice(0, 50); // keep max 50
+      const updated = [session, ...rest].slice(0, 50);
       localStorage.setItem(SESSIONS_KEY, JSON.stringify(updated));
     } catch {
       // ignore
     }
   }, [flatMessages, chatProfile, sessionId]);
 
-  // Switch to a different token = full session reset + new connection
+  // Switch to a different token = reset UI + new socket connection
   const handleTokenSelect = useCallback(
     (symbol: string) => {
       if (symbol === chatProfile) return;
 
-      // Save current session to history
+      // Save current session to sidebar history
       saveCurrentSession();
 
-      // Set new profile, then clear + reconnect
+      // 1. Set new profile (updates Recoil atom read by connect())
       setChatProfile(symbol);
-      clear(); // resets messages, elements, actions, disconnects socket
 
-      // Reconnect on next tick after Recoil state update
+      // 2. Reset client-side state (messages, elements, actions, etc.)
+      resetClientState();
+
+      // 3. Reconnect with new profile after Recoil propagates
+      //    connect() handles closing the old socket automatically
       setTimeout(() => {
-        setHasConnected(false);
-      }, 100);
+        connect({ userEnv: {} });
+      }, 50);
     },
-    [chatProfile, setChatProfile, clear, saveCurrentSession],
+    [chatProfile, setChatProfile, resetClientState, saveCurrentSession, connect],
   );
+
+  // New chat = reset + reconnect (same profile)
+  const handleNewChat = useCallback(() => {
+    saveCurrentSession();
+    resetClientState();
+    setTimeout(() => {
+      connect({ userEnv: {} });
+    }, 50);
+  }, [saveCurrentSession, resetClientState, connect]);
 
   // Send a user message (also handles text-type ask responses)
   const handleSend = useCallback(
@@ -176,7 +222,6 @@ export function ChatView() {
         ask.push(action);
       }
     }
-    // Deduplicate: keep last occurrence of each action name
     const seen = new Map<string, IAction>();
     for (const a of quick) {
       seen.set(a.name, a);
@@ -191,11 +236,7 @@ export function ChatView() {
       <Sidebar
         isOpen={sidebarOpen}
         onToggle={() => setSidebarOpen(!sidebarOpen)}
-        onNewChat={() => {
-          saveCurrentSession();
-          clear();
-          setTimeout(() => setHasConnected(false), 100);
-        }}
+        onNewChat={handleNewChat}
         onSelectSession={() => {}}
         currentSessionId={sessionId}
         messages={flatMessages}
