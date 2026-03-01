@@ -94,6 +94,7 @@ export function WidgetRenderer({ html, onAction, className = "" }: WidgetRendere
   const sanitizedHtml = useMemo(
     () =>
       DOMPurify.sanitize(html, {
+        ADD_TAGS: ["style"],
         ADD_ATTR: [
           "data-action",
           "data-asset",
@@ -101,7 +102,11 @@ export function WidgetRenderer({ html, onAction, className = "" }: WidgetRendere
           "data-payload",
           "data-toggle-id",
           "data-message",
+          "data-widget",
+          "data-plan-id",
+          "data-side",
         ],
+        FORCE_BODY: true,
       }),
     [html],
   );
