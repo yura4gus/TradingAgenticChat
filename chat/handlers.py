@@ -336,9 +336,20 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile):
 
     trade_agent: BaseAgent = cl.user_session.get("trade_agent")
 
-    async with cl.Step(name=trade_agent.persona_name, type="llm") as step:
-        step.output = f"{trade_agent.persona_name} analyzing snapshot..."
-        plan = await trade_agent.generate_plan(snapshot, profile)
+    try:
+        async with cl.Step(name=trade_agent.persona_name, type="llm") as step:
+            step.output = f"{trade_agent.persona_name} analyzing snapshot..."
+            plan = await trade_agent.generate_plan(snapshot, profile)
+    except RuntimeError as exc:
+        await cl.Message(
+            content=f"**Agent error:** {exc}",
+        ).send()
+        return
+    except Exception as exc:
+        await cl.Message(
+            content=f"**Agent error:** Failed to generate trade plan — {type(exc).__name__}: {exc}",
+        ).send()
+        return
 
     cl.user_session.set("pending_plan", plan)
     save_coin_context()

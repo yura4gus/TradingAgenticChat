@@ -75,12 +75,21 @@ class ClaudeProvider(LLMProvider):
         if not client:
             raise RuntimeError("anthropic package not installed")
 
-        response = await client.messages.create(
-            model=self.model_id,
-            max_tokens=max_tokens,
-            system=system,
-            messages=[{"role": "user", "content": user_message}],
-        )
+        try:
+            response = await client.messages.create(
+                model=self.model_id,
+                max_tokens=max_tokens,
+                system=system,
+                messages=[{"role": "user", "content": user_message}],
+            )
+        except Exception as exc:
+            exc_name = type(exc).__name__
+            if "AuthenticationError" in exc_name or "401" in str(exc):
+                raise RuntimeError(
+                    "Anthropic API key is invalid or expired. "
+                    "Please check your ANTHROPIC_API_KEY in .env and restart."
+                ) from exc
+            raise
 
         text = response.content[0].text
         usage = {

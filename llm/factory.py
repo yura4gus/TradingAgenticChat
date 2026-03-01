@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import logging
+
 from llm.provider import ClaudeProvider, DemoProvider, LLMProvider, QwenProvider
+
+logger = logging.getLogger(__name__)
 
 
 def create_llm_provider(
@@ -44,7 +48,13 @@ def create_llm_provider(
 
     # Auto: try Claude → Qwen → Demo
     if anthropic_api_key:
-        return ClaudeProvider(api_key=anthropic_api_key, model=claude_model)
+        if anthropic_api_key.startswith("sk-ant-...") or len(anthropic_api_key) < 20:
+            logger.warning(
+                "ANTHROPIC_API_KEY looks like a placeholder — "
+                "falling back to next available provider"
+            )
+        else:
+            return ClaudeProvider(api_key=anthropic_api_key, model=claude_model)
 
     if qwen_base_url:
         return QwenProvider(
