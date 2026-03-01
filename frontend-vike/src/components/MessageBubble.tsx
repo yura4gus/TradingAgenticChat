@@ -17,8 +17,6 @@ interface MessageBubbleProps {
     widgetHtml?: string;
   };
   elements?: any[];
-  /** Actions attached to this message (non-askUser regular actions) */
-  messageActions?: IAction[];
   /** Handler for message-attached action clicks */
   onActionClick?: (action: IAction) => void;
   onReply?: (text: string) => void;
@@ -31,13 +29,10 @@ interface MessageBubbleProps {
  *   1. widgetHtml (from CustomElement) → WidgetRenderer
  *   2. output contains HTML widget → WidgetRenderer
  *   3. plain text / markdown → ReactMarkdown
- *
- * Also renders message-attached action buttons (Quick Actions, etc.)
  */
 export function MessageBubble({
   message,
   elements,
-  messageActions,
   onActionClick,
   onReply,
 }: MessageBubbleProps) {
@@ -128,22 +123,6 @@ export function MessageBubble({
             >
               {message.output}
             </ReactMarkdown>
-          </div>
-        )}
-
-        {/* Message-attached action buttons (Quick Actions, etc.) */}
-        {messageActions && messageActions.length > 0 && (
-          <div className="rx-chat__actions rx-chat__actions--inline">
-            {messageActions.map((action) => (
-              <button
-                key={action.id}
-                className="rx-chat__action-btn"
-                title={action.tooltip}
-                onClick={() => onActionClick?.(action)}
-              >
-                {action.label}
-              </button>
-            ))}
           </div>
         )}
 
