@@ -13,9 +13,11 @@ import { ErrorBoundary } from "./ErrorBoundary";
 import { ChatInput } from "./ChatInput";
 import { ConnectionStatus } from "./ConnectionStatus";
 import { WelcomeScreen } from "./WelcomeScreen";
+import { TokenTabs } from "./TokenTabs";
+import { Sidebar } from "./Sidebar";
 
 /**
- * ChatView — full-screen chat interface.
+ * ChatView — full-screen chat interface with sidebar.
  *
  * Connects to Chainlit via WebSocket, renders messages (including
  * streamed HTML widgets), and provides a message input.
@@ -29,6 +31,8 @@ export function ChatView() {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const [hasConnected, setHasConnected] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [activeToken, setActiveToken] = useState<string | undefined>();
 
   // Connect on mount
   useEffect(() => {
@@ -90,6 +94,15 @@ export function ChatView() {
     [sendMessage, disabled, askUser],
   );
 
+  // Token tab selection sends an analysis request
+  const handleTokenSelect = useCallback(
+    (symbol: string) => {
+      setActiveToken(symbol);
+      handleSend(`Analyze ${symbol}`);
+    },
+    [handleSend],
+  );
+
   // Stop streaming
   const handleStop = useCallback(() => {
     stopTask();
@@ -102,67 +115,89 @@ export function ChatView() {
   const inputDisabled = askUser?.spec.type === "text" ? false : disabled;
 
   return (
-    <div className="rx-chat">
-      {/* Header */}
-      <header className="rx-chat__header">
-        <div className="rx-chat__header-left">
-          <h1 className="rx-chat__title">RateXAI Trading Chat</h1>
-          <ConnectionStatus connected={!!connected} />
-        </div>
-        {tokenCount > 0 && (
-          <span className="rx-chat__tokens">{tokenCount} tokens</span>
-        )}
-      </header>
-
-      {/* Message area */}
-      <main className="rx-chat__messages">
-        {flatMessages.length === 0 && !loading ? (
-          <WelcomeScreen onSuggestion={handleSend} />
-        ) : (
-          flatMessages.map((msg) => (
-            <ErrorBoundary key={msg.id}>
-              <MessageBubble
-                message={msg}
-                elements={elements}
-              />
-            </ErrorBoundary>
-          ))
-        )}
-
-        {/* Thinking indicator — shown when AI is processing */}
-        {loading && !flatMessages.some((m) => m.streaming) && (
-          <div className="rx-chat__thinking">
-            <span className="rx-chat__thinking-icon" />
-            <span className="rx-chat__thinking-text">Thinking...</span>
-          </div>
-        )}
-
-        {/* Action buttons inline at the bottom of the message area */}
-        {askUser && askUser.spec.type === "action" && actions.length > 0 && (
-          <div className="rx-chat__actions">
-            {actions.map((action) => (
-              <button
-                key={action.id}
-                className="rx-chat__action-btn"
-                title={action.tooltip}
-                onClick={() => handleAction(action)}
-              >
-                {action.label}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div ref={messagesEndRef} />
-      </main>
-
-      {/* Input bar */}
-      <ChatInput
-        onSend={handleSend}
-        onStop={handleStop}
-        disabled={inputDisabled}
-        loading={loading}
+    <div className="rx-layout">
+      {/* Sidebar */}
+      <Sidebar
+        isOpen={sidebarOpen}
+        onToggle={() => setSidebarOpen(!sidebarOpen)}
+        onNewChat={() => window.location.reload()}
+        onSelectSession={() => {}}
       />
+
+      {/* Main chat area */}
+      <div className="rx-chat">
+        {/* Header */}
+        <header className="rx-chat__header">
+          <div className="rx-chat__header-left">
+            <button
+              className="rx-chat__menu-btn"
+              onClick={() => setSidebarOpen(!sidebarOpen)}
+              title="Toggle sidebar"
+            >
+              <MenuIcon />
+            </button>
+            <h1 className="rx-chat__title">RateXAI</h1>
+            <ConnectionStatus connected={!!connected} />
+          </div>
+
+          {/* Token tabs */}
+          <TokenTabs activeToken={activeToken} onSelect={handleTokenSelect} />
+
+          {tokenCount > 0 && (
+            <span className="rx-chat__tokens">{tokenCount} tokens</span>
+          )}
+        </header>
+
+        {/* Message area */}
+        <main className="rx-chat__messages">
+          {flatMessages.length === 0 && !loading ? (
+            <WelcomeScreen onSuggestion={handleSend} />
+          ) : (
+            flatMessages.map((msg) => (
+              <ErrorBoundary key={msg.id}>
+                <MessageBubble
+                  message={msg}
+                  elements={elements}
+                />
+              </ErrorBoundary>
+            ))
+          )}
+
+          {/* Thinking indicator — shown when AI is processing */}
+          {loading && !flatMessages.some((m) => m.streaming) && (
+            <div className="rx-chat__thinking">
+              <span className="rx-chat__thinking-icon" />
+              <span className="rx-chat__thinking-text">Thinking...</span>
+            </div>
+          )}
+
+          {/* Action buttons inline at the bottom of the message area */}
+          {askUser && askUser.spec.type === "action" && actions.length > 0 && (
+            <div className="rx-chat__actions">
+              {actions.map((action) => (
+                <button
+                  key={action.id}
+                  className="rx-chat__action-btn"
+                  title={action.tooltip}
+                  onClick={() => handleAction(action)}
+                >
+                  {action.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div ref={messagesEndRef} />
+        </main>
+
+        {/* Input bar */}
+        <ChatInput
+          onSend={handleSend}
+          onStop={handleStop}
+          disabled={inputDisabled}
+          loading={loading}
+        />
+      </div>
     </div>
   );
 }
@@ -209,4 +244,16 @@ function flattenMessages(steps: any[]): FlatMessage[] {
   }
 
   return result;
+}
+
+// ─── Icons ────────────────────────────────────────────────────────────────
+
+function MenuIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <line x1="3" y1="12" x2="21" y2="12" />
+      <line x1="3" y1="6" x2="21" y2="6" />
+      <line x1="3" y1="18" x2="21" y2="18" />
+    </svg>
+  );
 }
