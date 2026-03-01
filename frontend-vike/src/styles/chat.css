@@ -529,6 +529,41 @@
   flex-shrink: 0;
 }
 
+/* ─── Sticky Quick Actions bar ─── */
+
+.rx-quick-actions {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: var(--rx-space-sm) var(--rx-space-lg);
+  border-top: 1px solid var(--rx-color-border-subtle);
+  background: var(--rx-color-bg);
+}
+
+.rx-quick-actions__btn {
+  background: var(--rx-color-bg-card);
+  border: 1px solid var(--rx-color-border);
+  border-radius: 16px;
+  padding: 6px 14px;
+  color: var(--rx-color-text);
+  font-size: 12px;
+  font-family: var(--rx-font-family);
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+
+.rx-quick-actions__btn:hover {
+  border-color: var(--rx-color-primary);
+  color: var(--rx-color-primary);
+  background: var(--rx-color-info-bg);
+}
+
+.rx-quick-actions__btn:active {
+  transform: scale(0.97);
+}
+
 /* ─── Input bar ─── */
 
 .rx-input {

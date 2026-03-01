@@ -13,7 +13,6 @@ import { MessageBubble } from "./MessageBubble";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { ChatInput } from "./ChatInput";
 import { ConnectionStatus } from "./ConnectionStatus";
-import { WelcomeScreen } from "./WelcomeScreen";
 import { TokenTabs } from "./TokenTabs";
 import { Sidebar } from "./Sidebar";
 
@@ -22,10 +21,13 @@ import { Sidebar } from "./Sidebar";
  *
  * Connects to Chainlit via WebSocket, renders messages (including
  * streamed HTML widgets), and provides a message input.
+ *
+ * Each token tab (BTC/ETH/SOL) maps to a Chainlit "chat profile",
+ * which starts a separate session with a different asset context.
  */
 export function ChatView() {
   const apiClient = useContext(ChainlitContext);
-  const { connect, disconnect, sessionId } = useChatSession();
+  const { connect, disconnect, sessionId, chatProfile, setChatProfile } = useChatSession();
   const { messages, firstInteraction } = useChatMessages();
   const { sendMessage, stopTask } = useChatInteract();
   const { loading, connected, disabled, askUser, elements, actions } = useChatData();
@@ -34,20 +36,16 @@ export function ChatView() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const [hasConnected, setHasConnected] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [activeToken, setActiveToken] = useState<string | undefined>();
+
+  // Track the active token from chatProfile (or default to undefined until first message)
+  const activeToken = chatProfile || undefined;
 
   // Connect on mount
   useEffect(() => {
     if (hasConnected) return;
     setHasConnected(true);
-
-    connect({
-      userEnv: {},
-    });
-
-    return () => {
-      disconnect();
-    };
+    connect({ userEnv: {} });
+    return () => { disconnect(); };
   }, [connect, disconnect, hasConnected]);
 
   // Auto-scroll to bottom when new messages or actions arrive
@@ -73,6 +71,20 @@ export function ChatView() {
       }
     },
     [apiClient, sessionId],
+  );
+
+  // Switch to a different token = switch Chainlit chat profile = new session
+  const handleTokenSelect = useCallback(
+    (symbol: string) => {
+      if (symbol === chatProfile) return; // already on this token
+      setChatProfile(symbol);
+      disconnect();
+      // Reconnect after Recoil state update
+      setTimeout(() => {
+        setHasConnected(false);
+      }, 50);
+    },
+    [chatProfile, setChatProfile, disconnect],
   );
 
   // Send a user message (also handles text-type ask responses)
@@ -106,36 +118,31 @@ export function ChatView() {
     [sendMessage, disabled, askUser],
   );
 
-  // Token tab selection sends an analysis request
-  const handleTokenSelect = useCallback(
-    (symbol: string) => {
-      setActiveToken(symbol);
-      handleSend(`Analyze ${symbol}`);
-    },
-    [handleSend],
-  );
-
   // Stop streaming
   const handleStop = useCallback(() => {
     stopTask();
   }, [stopTask]);
 
   // Flatten nested steps into a linear message list for display.
-  // Pass elements so we can detect widget messages with empty output.
   const flatMessages = useMemo(
     () => flattenMessages(messages, elements),
     [messages, elements],
   );
 
-  // Build a map of message ID → associated actions for rendering inline
-  const actionsByMessageId = useMemo(() => {
-    const map: Record<string, IAction[]> = {};
+  // Separate actions into two groups:
+  // 1. Quick Actions (attached to a message, with forId) — shown in sticky bar
+  // 2. AskUser actions (no forId, part of ask flow) — shown at bottom of chat
+  const { quickActions, askActions } = useMemo(() => {
+    const quick: IAction[] = [];
+    const ask: IAction[] = [];
     for (const action of actions) {
       if (action.forId) {
-        (map[action.forId] ??= []).push(action);
+        quick.push(action);
+      } else {
+        ask.push(action);
       }
     }
-    return map;
+    return { quickActions: quick, askActions: ask };
   }, [actions]);
 
   // Allow typing when agent is waiting for text input
@@ -169,7 +176,7 @@ export function ChatView() {
             <ConnectionStatus connected={!!connected} />
           </div>
 
-          {/* Token tabs */}
+          {/* Token tabs — each tab = separate chat session */}
           <TokenTabs activeToken={activeToken} onSelect={handleTokenSelect} />
 
           {tokenCount > 0 && (
@@ -179,23 +186,25 @@ export function ChatView() {
 
         {/* Message area */}
         <main className="rx-chat__messages">
-          {flatMessages.length === 0 && !loading ? (
-            <WelcomeScreen onSuggestion={handleSend} />
-          ) : (
-            flatMessages.map((msg) => (
-              <ErrorBoundary key={msg.id}>
-                <MessageBubble
-                  message={msg}
-                  elements={elements}
-                  messageActions={actionsByMessageId[msg.id]}
-                  onActionClick={handleMessageAction}
-                />
-              </ErrorBoundary>
-            ))
+          {flatMessages.length === 0 && loading && (
+            <div className="rx-chat__thinking">
+              <span className="rx-chat__thinking-icon" />
+              <span className="rx-chat__thinking-text">Connecting...</span>
+            </div>
           )}
 
+          {flatMessages.map((msg) => (
+            <ErrorBoundary key={msg.id}>
+              <MessageBubble
+                message={msg}
+                elements={elements}
+                onActionClick={handleMessageAction}
+              />
+            </ErrorBoundary>
+          ))}
+
           {/* Thinking indicator — shown when AI is processing */}
-          {loading && !flatMessages.some((m) => m.streaming) && (
+          {loading && flatMessages.length > 0 && !flatMessages.some((m) => m.streaming) && (
             <div className="rx-chat__thinking">
               <span className="rx-chat__thinking-icon" />
               <span className="rx-chat__thinking-text">Thinking...</span>
@@ -203,9 +212,9 @@ export function ChatView() {
           )}
 
           {/* AskUser action buttons — shown when agent awaits user choice */}
-          {askUser && askUser.spec.type === "action" && actions.length > 0 && (
+          {askUser && askUser.spec.type === "action" && askActions.length > 0 && (
             <div className="rx-chat__actions">
-              {actions.map((action) => (
+              {askActions.map((action) => (
                 <button
                   key={action.id}
                   className="rx-chat__action-btn"
@@ -220,6 +229,22 @@ export function ChatView() {
 
           <div ref={messagesEndRef} />
         </main>
+
+        {/* Sticky Quick Actions bar — always visible above input */}
+        {quickActions.length > 0 && (
+          <div className="rx-quick-actions">
+            {quickActions.map((action) => (
+              <button
+                key={action.id}
+                className="rx-quick-actions__btn"
+                title={action.tooltip}
+                onClick={() => handleMessageAction(action)}
+              >
+                {action.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Input bar */}
         <ChatInput
@@ -262,7 +287,6 @@ function flattenMessages(steps: any[], elements: any[]): FlatMessage[] {
     if (el.type === "custom" && el.name === "WidgetCard" && el.forId) {
       const html = (el as any).props?.html;
       if (html) {
-        // A message can have multiple widgets — concatenate them
         const existing = widgetHtmlByStepId.get(el.forId) ?? "";
         widgetHtmlByStepId.set(el.forId, existing + html);
       }
@@ -276,7 +300,6 @@ function flattenMessages(steps: any[], elements: any[]): FlatMessage[] {
     const hasWidget = !!widgetHtml;
 
     if (step.type === "user_message") {
-      // Always include user messages
       result.push({
         id: step.id,
         name: step.name || "You",
@@ -286,7 +309,6 @@ function flattenMessages(steps: any[], elements: any[]): FlatMessage[] {
         streaming: step.streaming,
       });
     } else if (hasContent || hasWidget) {
-      // Include assistant messages that have text content or widget elements
       result.push({
         id: step.id,
         name: step.name || "AI",
@@ -298,7 +320,6 @@ function flattenMessages(steps: any[], elements: any[]): FlatMessage[] {
       });
     }
 
-    // Recurse into nested steps
     if (step.steps?.length) {
       result.push(...flattenMessages(step.steps, elements));
     }
