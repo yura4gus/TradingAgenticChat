@@ -27,6 +27,17 @@ AI-powered trading control plane built on Chainlit. Provides agentic crypto trad
 └──────────────────────┘   └───────────────────────────┘
 ```
 
+### Chat Layer Modules
+
+The chat orchestration layer (`app.py` + `chat/` package) is split into focused modules:
+
+| Module | Responsibility |
+|---|---|
+| `app.py` | Thin bootstrap: Chainlit lifecycle hooks, chat profiles, message routing |
+| `chat/session_state.py` | Global state: known assets, singletons, save/restore per-coin context, profile management |
+| `chat/handlers.py` | All business-logic handlers: dashboard, analyze, trade plan, feed, NLP, widget dispatch |
+| `chat/actions.py` | All `@cl.action_callback` handlers: confirm/cancel, position management, template executor |
+
 ### V7.0 Core Flow
 
 ```
@@ -49,11 +60,18 @@ Select Token → Auto-Widgets Dashboard → Setup Card → Confirm → Execute
 
 ```
 TradingAgenticChat/
-├── app.py                      # Main Chainlit application (V7.0)
+├── app.py                      # Chainlit bootstrap (lifecycle, profiles, routing)
+├── Makefile                    # Dev commands: lint, test, check, fix, run
 ├── pyproject.toml              # Project config & dependencies
 ├── .env.example                # Environment variable template
 ├── chainlit.md                 # Chainlit welcome markdown
 ├── .chainlit/config.toml       # Chainlit UI configuration
+│
+├── chat/                       # Chat orchestration package
+│   ├── __init__.py
+│   ├── session_state.py        # Global state, save/restore context, profile
+│   ├── handlers.py             # Widget/template handlers (dashboard, analyze, etc.)
+│   └── actions.py              # @cl.action_callback handlers + template executor
 │
 ├── agents/                     # Trading agent personas
 │   ├── base.py                 # BaseAgent ABC with LLM integration
@@ -149,9 +167,15 @@ TradingAgenticChat/
 │   ├── config.py               # TradingChatConfig
 │   └── types.py                # Re-exported types
 │
-├── frontend/                   # Frontend assets
+├── frontend-vike/              # Frontend (ACTIVE) — Vike SSR + React + Chainlit client
+│   ├── src/components/         # ChatView, Sidebar, TokenTabs, MessageBubble, etc.
+│   ├── src/styles/             # RX design system CSS
+│   └── vercel.json             # Vercel deployment config
 │
-└── tests/                      # Test suite
+├── frontend/                   # Frontend (LEGACY) — original Chainlit React client
+│
+└── tests/                      # Test suite (291 tests)
+    ├── test_smoke.py           # Module import + singleton smoke tests
     ├── test_agents.py
     ├── test_auto_config.py
     ├── test_credits.py
@@ -189,18 +213,36 @@ TradingAgenticChat/
 git clone <repo-url>
 cd TradingAgenticChat
 
-# Install dependencies
-pip install -e ".[dev]"
+# Install with dev dependencies
+make dev           # or: pip install -e ".[dev]"
 
 # Configure environment
 cp .env.example .env
 # Edit .env with your API keys
 
+# Run quality checks
+make check         # lint + tests
+
 # Run the application
-chainlit run app.py
+make run           # or: chainlit run app.py -w
 ```
 
 The application starts at `http://localhost:8000` with a dark-themed trading terminal UI.
+
+### Makefile Commands
+
+| Command | Description |
+|---|---|
+| `make help` | Show all available commands |
+| `make dev` | Install with dev dependencies |
+| `make lint` | Run ruff linter |
+| `make fix` | Auto-fix lint violations |
+| `make format` | Format code with ruff |
+| `make test` | Run pytest |
+| `make check` | Run lint + tests (CI gate) |
+| `make run` | Start Chainlit app with hot reload |
+| `make frontend` | Build frontend-vike |
+| `make frontend-dev` | Start frontend dev server |
 
 ## Environment Variables
 
@@ -440,16 +482,20 @@ All integrations implement `BaseIntegration` with health checks, connection life
 ## Testing
 
 ```bash
-# Run all tests
-python -m pytest tests/ -v
+# Run all tests (291 tests)
+make test          # or: python -m pytest -q
 
 # Run specific test modules
 python -m pytest tests/test_agents.py -v
 python -m pytest tests/test_credits.py -v
-python -m pytest tests/test_widgets.py -v
+python -m pytest tests/test_smoke.py -v
+
+# Lint + tests together (CI gate)
+make check
 ```
 
 Test coverage includes:
+- **Smoke tests** — Module imports, singletons, template handler registration, model construction
 - Agent persona creation and trade plan generation
 - Auto-config generation from onboarding inputs
 - Credit economy (spending, access control, tiers)
@@ -463,6 +509,8 @@ Test coverage includes:
 - Template matching (keyword + regex patterns)
 - V7.0 dashboard widget rendering
 
+> **Note:** Tests that require Chainlit (e.g. chat/ module imports) are gracefully skipped when the package is not installed.
+
 ## Development
 
 ### Code Style
@@ -472,12 +520,18 @@ Test coverage includes:
 - **Tests:** pytest with `asyncio_mode = "auto"`
 
 ```bash
-# Lint
-ruff check .
-
-# Format
-ruff format .
+make lint      # check for lint violations
+make fix       # auto-fix lint violations
+make format    # format code
+make check     # lint + tests (full CI gate)
 ```
+
+### Frontend Status
+
+| Path | Status | Stack | Notes |
+|---|---|---|---|
+| `frontend-vike/` | **Active** | Vike SSR + React + Chainlit React Client | Deployed via Vercel, uses `@chainlit/react-client` |
+| `frontend/` | **Legacy** | React + Vite + Chainlit React Client | Original implementation, not actively maintained |
 
 ### Key Design Principles
 
