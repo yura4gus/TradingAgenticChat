@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useMemo } from "react";
 
 interface ChatSession {
   id: string;
@@ -8,16 +8,28 @@ interface ChatSession {
   asset?: string;
 }
 
+interface SidebarMessage {
+  id: string;
+  name: string;
+  type: string;
+  output: string;
+  createdAt: string;
+}
+
 interface SidebarProps {
   isOpen: boolean;
   onToggle: () => void;
   onNewChat: () => void;
   currentSessionId?: string;
   onSelectSession: (id: string) => void;
+  messages?: SidebarMessage[];
 }
 
 /**
  * Sidebar — left panel with chat history, new chat button, and session list.
+ *
+ * Derives the current session from live messages and also loads any
+ * saved sessions from localStorage.
  */
 export function Sidebar({
   isOpen,
@@ -25,9 +37,38 @@ export function Sidebar({
   onNewChat,
   currentSessionId,
   onSelectSession,
+  messages = [],
 }: SidebarProps) {
-  const [sessions] = useState<ChatSession[]>(() => loadSessions());
   const [search, setSearch] = useState("");
+
+  // Derive a current session entry from the live messages
+  const sessions = useMemo(() => {
+    const saved = loadSessions();
+
+    // Build a "current session" from live messages if any exist
+    if (messages.length > 0) {
+      const firstUser = messages.find((m) => m.type === "user_message");
+      const lastMsg = [...messages].reverse().find((m) => m.output?.trim());
+      const title = firstUser
+        ? truncate(firstUser.output, 40)
+        : "New Chat";
+      const asset = extractAsset(firstUser?.output ?? "");
+
+      const current: ChatSession = {
+        id: currentSessionId ?? "current",
+        title,
+        lastMessage: lastMsg ? truncate(lastMsg.output, 60) : "",
+        timestamp: messages[messages.length - 1]?.createdAt ?? new Date().toISOString(),
+        asset: asset || undefined,
+      };
+
+      // Replace any existing entry with same ID, or prepend
+      const rest = saved.filter((s) => s.id !== current.id);
+      return [current, ...rest];
+    }
+
+    return saved;
+  }, [messages, currentSessionId]);
 
   const filtered = search
     ? sessions.filter(
@@ -93,7 +134,7 @@ export function Sidebar({
                 <button
                   key={session.id}
                   className={`rx-sidebar__item ${
-                    session.id === currentSessionId ? "rx-sidebar__item--active" : ""
+                    session.id === (currentSessionId ?? "current") ? "rx-sidebar__item--active" : ""
                   }`}
                   onClick={() => onSelectSession(session.id)}
                   title={session.lastMessage}
@@ -117,8 +158,25 @@ export function Sidebar({
 
 // ─── Helpers ──────────────────────────────────────────────────────────────
 
+function truncate(text: string, max: number): string {
+  if (!text) return "";
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length > max ? clean.slice(0, max) + "..." : clean;
+}
+
+/** Extract a token/asset symbol from the user message (e.g. BTC, ETH, SOL). */
+function extractAsset(text: string): string | null {
+  const match = text.match(/\b(BTC|ETH|SOL|DOGE|XRP|ADA|AVAX|DOT|MATIC|LINK|UNI|AAVE)\b/i);
+  return match ? match[1].toUpperCase() : null;
+}
+
 function loadSessions(): ChatSession[] {
-  // Placeholder — in production this would come from Chainlit API or localStorage
+  try {
+    const raw = localStorage.getItem("rx-chat-sessions");
+    if (raw) return JSON.parse(raw);
+  } catch {
+    // ignore
+  }
   return [];
 }
 

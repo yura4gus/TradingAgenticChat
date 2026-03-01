@@ -143,15 +143,19 @@ export function MessageBubble({ message, elements, onReply }: MessageBubbleProps
 
 /**
  * Check if the output string contains an HTML widget card.
- * Our Python backend wraps widgets in <div class="rx-card ...">
+ * The Python backend sends widgets as HTML with:
+ *   - <div class="rx-card ..."> wrapper
+ *   - Sometimes prefixed with <style> blocks
+ *   - Any content with rx-card or rx-widget classes
  */
 function hasHtmlWidget(output: string): boolean {
   if (!output) return false;
   const trimmed = output.trimStart();
-  return (
-    trimmed.startsWith("<div") &&
-    (trimmed.includes("rx-card") || trimmed.includes("rx-widget"))
-  );
+  // Detect HTML that contains widget classes (may start with <style>, <div>, etc.)
+  if (trimmed.includes("rx-card") || trimmed.includes("rx-widget")) return true;
+  // Detect any output that starts with an HTML tag and contains structured HTML
+  if (trimmed.startsWith("<") && (trimmed.includes("class=") || trimmed.includes("style="))) return true;
+  return false;
 }
 
 // ─── Icons ────────────────────────────────────────────────────────────────

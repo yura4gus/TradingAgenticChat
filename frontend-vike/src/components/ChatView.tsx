@@ -23,7 +23,7 @@ import { Sidebar } from "./Sidebar";
  * streamed HTML widgets), and provides a message input.
  */
 export function ChatView() {
-  const { connect, disconnect, session } = useChatSession();
+  const { connect, disconnect, sessionId } = useChatSession();
   const { messages, firstInteraction } = useChatMessages();
   const { sendMessage, stopTask } = useChatInteract();
   const { loading, connected, disabled, askUser, elements, actions } = useChatData();
@@ -122,6 +122,8 @@ export function ChatView() {
         onToggle={() => setSidebarOpen(!sidebarOpen)}
         onNewChat={() => window.location.reload()}
         onSelectSession={() => {}}
+        currentSessionId={sessionId}
+        messages={flatMessages}
       />
 
       {/* Main chat area */}
@@ -215,23 +217,32 @@ interface FlatMessage {
 
 /**
  * Recursively flatten the Chainlit step tree into a display-ready list.
- * Keeps only message-type steps (user_message, assistant_message, tool responses, etc.)
+ * Keeps only message-type steps that have actual content to show.
  */
 function flattenMessages(steps: any[]): FlatMessage[] {
   const result: FlatMessage[] = [];
 
   for (const step of steps) {
-    if (
-      step.type === "user_message" ||
-      step.type === "assistant_message" ||
-      step.type === "tool" ||
-      step.output
-    ) {
+    const output = step.output ?? "";
+    const hasContent = output.trim().length > 0;
+
+    // Include user messages (even if empty — they typed something)
+    // Include assistant/tool messages only if they have content
+    if (step.type === "user_message") {
       result.push({
         id: step.id,
-        name: step.name || (step.type === "user_message" ? "You" : "AI"),
+        name: step.name || "You",
         type: step.type,
-        output: step.output ?? "",
+        output,
+        createdAt: step.createdAt ?? new Date().toISOString(),
+        streaming: step.streaming,
+      });
+    } else if (hasContent) {
+      result.push({
+        id: step.id,
+        name: step.name || "AI",
+        type: step.type,
+        output,
         createdAt: step.createdAt ?? new Date().toISOString(),
         streaming: step.streaming,
       });
