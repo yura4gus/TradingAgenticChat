@@ -21,6 +21,7 @@ dev = [
 [tool.setuptools.packages.find]
 include = [
     "agents*",
+    "chat*",
     "context*",
     "credits*",
     "execution*",
