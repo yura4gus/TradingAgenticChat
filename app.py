@@ -44,7 +44,7 @@ from chat.session_state import (
 )
 from models.asset import Asset
 from models.user_profile import UserProfile
-from onboarding.flow import run_onboarding
+from onboarding.flow import create_default_profile, run_onboarding
 from widgets.html import render_profile_update_html
 
 # ---------------------------------------------------------------------------
@@ -92,18 +92,14 @@ async def on_chat_start():
     # Restore per-coin context (positions, snapshots, pending plans)
     restore_coin_context(asset_symbol)
 
-    # Onboarding: run once, reuse across all tabs
+    # Profile: reuse across all tabs, create default on first load
     profile = get_global_profile()
     first_time = not profile
 
     if first_time:
-        profile = await run_onboarding()
+        profile = create_default_profile()
 
     update_profile(profile)
-
-    if first_time:
-        profile_html = render_profile_update_html(profile)
-        await send_widget(profile_html, "PROFILE_UPDATE")
 
     # Create persona-based agent from profile
     init_agent(profile)
