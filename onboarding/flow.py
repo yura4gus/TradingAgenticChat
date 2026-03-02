@@ -19,12 +19,44 @@ import chainlit as cl
 from models.user_profile import (
     ExperienceLevel,
     RiskProfile,
+    TradingGoal,
     TradingStyle,
     UserGoal,
     UserProfile,
 )
 from onboarding.auto_config import build_auto_config, build_hotkeys, build_rm_defaults
 from widgets.onboarding_widget import render_onboarding_summary
+
+
+def create_default_profile() -> UserProfile:
+    """Create a sensible default profile without any interactive steps.
+
+    Used for instant start — user can customize later via "reset profile".
+    Defaults: Balanced risk, Intraday style, Opportunities + Protect goals.
+    """
+    style = TradingStyle.INTRADAY
+    risk_profile = RiskProfile.BALANCED
+    goals = [UserGoal.OPPORTUNITIES, UserGoal.PROTECT]
+
+    rm_defaults = build_rm_defaults(style, risk_profile)
+    risk_config, analysis_config, widget_config = build_auto_config(
+        TradingGoal.TRADING, style, risk_profile
+    )
+    hotkeys = build_hotkeys(style)
+
+    return UserProfile(
+        user_id=str(uuid.uuid4()),
+        created_at=datetime.now(timezone.utc).isoformat(),
+        risk_profile=risk_profile,
+        style=style,
+        goals=goals,
+        experience_level=ExperienceLevel.INTERMEDIATE,
+        rm_defaults=rm_defaults,
+        risk_config=risk_config,
+        analysis_config=analysis_config,
+        widget_config=widget_config,
+        hotkeys=hotkeys,
+    )
 
 
 async def run_onboarding() -> UserProfile:

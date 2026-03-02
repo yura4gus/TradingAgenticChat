@@ -9,6 +9,30 @@ from llm.provider import ClaudeProvider, DemoProvider, LLMProvider, QwenProvider
 logger = logging.getLogger(__name__)
 
 
+def _is_placeholder_key(key: str) -> bool:
+    """Check if an API key looks like a placeholder."""
+    return (
+        not key
+        or len(key) < 20
+        or key.startswith("sk-ant-...")
+        or key in ("your-key-here", "YOUR_API_KEY")
+    )
+
+
+def _qwen_reachable(base_url: str, timeout: float = 2.0) -> bool:
+    """Quick synchronous check whether the Qwen endpoint is reachable."""
+    try:
+        import urllib.request
+        import urllib.error
+
+        url = base_url.rstrip("/") + "/models"
+        req = urllib.request.Request(url, method="GET")
+        urllib.request.urlopen(req, timeout=timeout)
+        return True
+    except Exception:
+        return False
+
+
 def create_llm_provider(
     provider_name: str = "auto",
     anthropic_api_key: str = "",
@@ -47,22 +71,29 @@ def create_llm_provider(
         return DemoProvider()
 
     # Auto: try Claude → Qwen → Demo
-    if anthropic_api_key:
-        if anthropic_api_key.startswith("sk-ant-...") or len(anthropic_api_key) < 20:
-            logger.warning(
-                "ANTHROPIC_API_KEY looks like a placeholder — "
-                "falling back to next available provider"
-            )
-        else:
-            return ClaudeProvider(api_key=anthropic_api_key, model=claude_model)
+    if anthropic_api_key and not _is_placeholder_key(anthropic_api_key):
+        return ClaudeProvider(api_key=anthropic_api_key, model=claude_model)
 
-    if qwen_base_url:
-        return QwenProvider(
-            api_key=qwen_api_key,
-            base_url=qwen_base_url,
-            model=qwen_model,
+    if _is_placeholder_key(anthropic_api_key):
+        logger.warning(
+            "ANTHROPIC_API_KEY looks like a placeholder — "
+            "falling back to next available provider"
         )
 
+    if qwen_base_url:
+        if _qwen_reachable(qwen_base_url):
+            logger.info("Qwen endpoint reachable at %s", qwen_base_url)
+            return QwenProvider(
+                api_key=qwen_api_key,
+                base_url=qwen_base_url,
+                model=qwen_model,
+            )
+        logger.warning(
+            "Qwen endpoint at %s is not reachable — falling back to demo mode",
+            qwen_base_url,
+        )
+
+    logger.info("Using DemoProvider (rule-based fallback, no API keys needed)")
     return DemoProvider()
 
 

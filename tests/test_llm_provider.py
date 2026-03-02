@@ -88,18 +88,27 @@ def test_qwen_provider_not_available_without_url():
 # ---------------------------------------------------------------------------
 
 def test_factory_auto_claude():
-    """Auto mode with Claude key → ClaudeProvider."""
-    p = create_llm_provider(provider_name="auto", anthropic_api_key="sk-test")
+    """Auto mode with valid Claude key → ClaudeProvider."""
+    p = create_llm_provider(
+        provider_name="auto",
+        anthropic_api_key="sk-ant-api03-real-key-that-is-long-enough-for-validation",
+    )
     assert isinstance(p, ClaudeProvider)
 
 
-def test_factory_auto_qwen():
-    """Auto mode without Claude key but with Qwen URL → QwenProvider."""
+def test_factory_auto_placeholder():
+    """Auto mode with placeholder Claude key → falls through to DemoProvider."""
+    p = create_llm_provider(provider_name="auto", anthropic_api_key="sk-ant-...")
+    assert isinstance(p, DemoProvider)
+
+
+def test_factory_auto_qwen_unreachable():
+    """Auto mode with unreachable Qwen URL → falls through to DemoProvider."""
     p = create_llm_provider(
         provider_name="auto",
-        qwen_base_url="http://localhost:11434/v1",
+        qwen_base_url="http://localhost:19999/v1",
     )
-    assert isinstance(p, QwenProvider)
+    assert isinstance(p, DemoProvider)
 
 
 def test_factory_auto_demo():
@@ -109,7 +118,10 @@ def test_factory_auto_demo():
 
 
 def test_factory_explicit_claude():
-    p = create_llm_provider(provider_name="claude", anthropic_api_key="sk-test")
+    p = create_llm_provider(
+        provider_name="claude",
+        anthropic_api_key="sk-ant-api03-real-key-that-is-long-enough-for-validation",
+    )
     assert isinstance(p, ClaudeProvider)
 
 
