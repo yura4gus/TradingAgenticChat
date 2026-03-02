@@ -230,10 +230,10 @@ export function ChatView() {
       }
     }
 
-    // Deduplicate quick actions by name — keep the latest instance
+    // Deduplicate quick actions by id — keep unique instances
     const seen = new Map<string, IAction>();
     for (const a of quick) {
-      seen.set(a.name, a);
+      seen.set(a.id, a);
     }
     return { quickActions: Array.from(seen.values()), askActionButtons: askBtns };
   }, [actions, askUser]);
