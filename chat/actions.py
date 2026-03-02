@@ -47,8 +47,7 @@ async def on_show_dashboard(action: cl.Action):
         await handle_dashboard(asset, profile)
 
 
-@cl.action_callback("quick_action")
-async def on_quick_action(action: cl.Action):
+async def _handle_quick_action(action: cl.Action):
     """Handle quick action button clicks from welcome state."""
     profile: UserProfile = cl.user_session.get("profile")
     asset: Asset = cl.user_session.get("asset")
@@ -56,6 +55,42 @@ async def on_quick_action(action: cl.Action):
     template = template_registry.get(action.payload.get("value", ""))
     if template:
         await _execute_template(template, {}, asset, profile)
+
+
+# Register all quick action variants (each has a unique name for frontend dedup)
+@cl.action_callback("quick_action")
+async def on_quick_action(action: cl.Action):
+    await _handle_quick_action(action)
+
+
+@cl.action_callback("qa_sentiment")
+async def on_qa_sentiment(action: cl.Action):
+    await _handle_quick_action(action)
+
+
+@cl.action_callback("qa_whale_tracker")
+async def on_qa_whale_tracker(action: cl.Action):
+    await _handle_quick_action(action)
+
+
+@cl.action_callback("qa_daily_alpha")
+async def on_qa_daily_alpha(action: cl.Action):
+    await _handle_quick_action(action)
+
+
+@cl.action_callback("qa_btc_analysis")
+async def on_qa_btc_analysis(action: cl.Action):
+    await _handle_quick_action(action)
+
+
+@cl.action_callback("qa_trade_ideas")
+async def on_qa_trade_ideas(action: cl.Action):
+    await _handle_quick_action(action)
+
+
+@cl.action_callback("qa_compare")
+async def on_qa_compare(action: cl.Action):
+    await _handle_quick_action(action)
 
 
 # ---------------------------------------------------------------------------

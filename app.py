@@ -121,29 +121,28 @@ async def _show_welcome(asset: Asset, profile: UserProfile):
             f"## {asset.name} ({asset.pair})\n\n"
             f"Agent: **{persona}** ({agent.horizon if agent else ''})\n"
             f"Model: **{provider}** ({model})\n"
-            f"Credits: {credits_status}\n\n"
-            "**Quick Actions:**"
+            f"Credits: {credits_status}"
         ),
         actions=[
             cl.Action(name="show_dashboard", label="Dashboard",
                       payload={"value": asset.symbol},
                       tooltip="Auto-widget dashboard for this token"),
-            cl.Action(name="quick_action", label="Market Mood (1cr)",
+            cl.Action(name="qa_sentiment", label="Market Mood (1cr)",
                       payload={"value": "sentiment"},
                       tooltip="Current market sentiment"),
-            cl.Action(name="quick_action", label="Whale Moves (2cr)",
+            cl.Action(name="qa_whale_tracker", label="Whale Moves (2cr)",
                       payload={"value": "whale_tracker"},
                       tooltip="Whale activity and flows"),
-            cl.Action(name="quick_action", label="Trade Setup (2cr)",
+            cl.Action(name="qa_daily_alpha", label="Trade Setup (2cr)",
                       payload={"value": "daily_alpha"},
                       tooltip="AI-generated trade setups"),
-            cl.Action(name="quick_action", label="Full Analysis (5cr)",
+            cl.Action(name="qa_btc_analysis", label="Full Analysis (5cr)",
                       payload={"value": "btc_analysis"},
                       tooltip="Comprehensive analysis report"),
-            cl.Action(name="quick_action", label="Trade Ideas (1cr)",
+            cl.Action(name="qa_trade_ideas", label="Trade Ideas (1cr)",
                       payload={"value": "trade_ideas"},
                       tooltip="AI-generated trade ideas"),
-            cl.Action(name="quick_action", label="Compare (2cr)",
+            cl.Action(name="qa_compare", label="Compare (2cr)",
                       payload={"value": "compare"},
                       tooltip="Side-by-side asset comparison"),
         ],
