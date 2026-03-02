@@ -87,7 +87,7 @@ export function ChatView() {
   useEffect(() => {
     if (hasConnected) return;
     setHasConnected(true);
-    connect({ userEnv: {} });
+    connect({ transports: ["websocket"], userEnv: {} });
   }, [connect, hasConnected]);
 
   // Clean disconnect on unmount
@@ -165,7 +165,7 @@ export function ChatView() {
       // 3. Reconnect with new profile after Recoil propagates
       //    connect() handles closing the old socket automatically
       setTimeout(() => {
-        connect({ userEnv: {} });
+        connect({ transports: ["websocket"], userEnv: {} });
       }, 50);
     },
     [chatProfile, setChatProfile, resetClientState, saveCurrentSession, connect],
@@ -176,7 +176,7 @@ export function ChatView() {
     saveCurrentSession();
     resetClientState();
     setTimeout(() => {
-      connect({ userEnv: {} });
+      connect({ transports: ["websocket"], userEnv: {} });
     }, 50);
   }, [saveCurrentSession, resetClientState, connect]);
 
