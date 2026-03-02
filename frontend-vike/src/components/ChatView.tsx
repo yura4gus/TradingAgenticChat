@@ -64,7 +64,6 @@ export function ChatView() {
   const setTasklist = useSetRecoilState(tasklistState);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const [hasConnected, setHasConnected] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   // Active token derived from chatProfile
@@ -83,15 +82,14 @@ export function ChatView() {
     setTasklist([]);
   }, [setMessages, setElements, setActions, setTokenCount, setFirstInteraction, setLoading, setSideView, setTasklist]);
 
-  // Connect on mount
+  // Connect on mount, disconnect on unmount.
+  // Merged into one effect so React 18 StrictMode re-mount works correctly:
+  // mount → connect, cleanup → disconnect, re-mount → connect again.
   useEffect(() => {
-    if (hasConnected) return;
-    setHasConnected(true);
     connect({ transports: ["websocket"], userEnv: {} });
-  }, [connect, hasConnected]);
-
-  // Clean disconnect on unmount
-  useEffect(() => () => { disconnect(); }, [disconnect]);
+    return () => { disconnect(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Auto-scroll to bottom
   useEffect(() => {
