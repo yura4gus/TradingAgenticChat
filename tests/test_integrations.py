@@ -50,10 +50,10 @@ async def test_mcp_server_types():
 
 @pytest.mark.asyncio
 async def test_mcp_server_stub_call():
+    # Without a base_url, call() returns None (no service to reach)
     client = MCPServerClient(server_type=MCPServerType.ONCHAIN)
     result = await client.call("get_whale_txs", {"asset": "BTC"})
-    assert result["status"] == "stub"
-    assert result["server"] == "onchain"
+    assert result is None
 
 
 def test_create_mcp_servers():

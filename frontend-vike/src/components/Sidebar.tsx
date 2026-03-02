@@ -26,6 +26,7 @@ interface SidebarProps {
   onSelectSession: (id: string) => void;
   messages?: SidebarMessage[];
   activeAsset?: string;
+  filterByAsset?: boolean;
 }
 
 /**
@@ -42,6 +43,7 @@ export function Sidebar({
   onSelectSession,
   messages = [],
   activeAsset,
+  filterByAsset = false,
 }: SidebarProps) {
   const [search, setSearch] = useState("");
 
@@ -72,14 +74,19 @@ export function Sidebar({
     return saved;
   }, [messages, currentSessionId, activeAsset]);
 
+  // Filter by active coin when filterByAsset is enabled
+  const assetFiltered = filterByAsset && activeAsset
+    ? sessions.filter((s) => s.asset === activeAsset)
+    : sessions;
+
   const filtered = search
-    ? sessions.filter(
+    ? assetFiltered.filter(
         (s) =>
           s.title.toLowerCase().includes(search.toLowerCase()) ||
           s.lastMessage.toLowerCase().includes(search.toLowerCase()) ||
           s.asset.toLowerCase().includes(search.toLowerCase()),
       )
-    : sessions;
+    : assetFiltered;
 
   const groups = groupByDate(filtered);
 

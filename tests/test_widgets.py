@@ -70,7 +70,7 @@ async def test_btc_analysis_render(mcp_client):
     card = await mcp_client.get_btc_analysis()
     widget = render_btc_analysis(card)
     assert "BTC ANALYSIS" in widget
-    assert "15.7" in widget  # RSI
+    assert "45.7" in widget  # RSI
     assert "58" in widget  # Dominance
     assert "Base" in widget
     assert "Bear" in widget

@@ -104,8 +104,18 @@ async def on_chat_start():
     # Create persona-based agent from profile
     init_agent(profile)
 
-    # Show welcome state with quick actions
-    await _show_welcome(asset, profile)
+    # Check if this is a tab switch back to a previously visited coin
+    user_env = cl.user_session.get("user_env") or {}
+    is_resuming = user_env.get("resuming_coin") == "true"
+
+    if is_resuming:
+        # Brief status — frontend already has cached messages for this coin
+        await cl.Message(
+            content=f"Switched to **{asset.name} ({asset.pair})**"
+        ).send()
+    else:
+        # Full welcome state with quick actions
+        await _show_welcome(asset, profile)
 
 
 async def _show_welcome(asset: Asset, profile: UserProfile):
