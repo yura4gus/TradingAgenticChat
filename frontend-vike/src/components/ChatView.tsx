@@ -66,6 +66,10 @@ export function ChatView() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
+  // Per-coin message cache — survives tab switches, stores full message
+  // state for each coin so switching back restores the conversation.
+  const coinCacheRef = useRef<Map<string, { messages: any[]; elements: any[]; actions: IAction[] }>>(new Map());
+
   // Active token derived from chatProfile
   const activeToken = chatProfile || undefined;
 
@@ -146,7 +150,7 @@ export function ChatView() {
     }
   }, [flatMessages, chatProfile, sessionId]);
 
-  // Switch to a different token = reset UI + new socket connection
+  // Switch to a different token = cache current messages, restore target's, reconnect
   const handleTokenSelect = useCallback(
     (symbol: string) => {
       if (symbol === chatProfile) return;
@@ -154,19 +158,46 @@ export function ChatView() {
       // Save current session to sidebar history
       saveCurrentSession();
 
+      // Cache current coin's full message state
+      const currentCoin = chatProfile || "ETH";
+      coinCacheRef.current.set(currentCoin, {
+        messages: [...messages],
+        elements: [...elements],
+        actions: [...actions],
+      });
+
       // 1. Set new profile (updates Recoil atom read by connect())
       setChatProfile(symbol);
 
-      // 2. Reset client-side state (messages, elements, actions, etc.)
-      resetClientState();
+      // 2. Check if we have cached messages for the target coin
+      const cached = coinCacheRef.current.get(symbol);
+      if (cached && cached.messages.length > 0) {
+        // Restore cached state into Recoil atoms
+        setMessages(cached.messages);
+        setElements(cached.elements as any);
+        setActions(cached.actions);
+        setTokenCount(0);
+        setFirstInteraction(undefined);
+        setLoading(false);
+        setSideView(undefined);
+        setTasklist([]);
+      } else {
+        // No cached session — start fresh
+        resetClientState();
+      }
 
       // 3. Reconnect with new profile after Recoil propagates
-      //    connect() handles closing the old socket automatically
+      const resuming = cached && cached.messages.length > 0;
       setTimeout(() => {
-        connect({ transports: ["websocket"], userEnv: {} });
+        connect({
+          transports: ["websocket"],
+          userEnv: resuming ? { resuming_coin: "true" } : {},
+        });
       }, 50);
     },
-    [chatProfile, setChatProfile, resetClientState, saveCurrentSession, connect],
+    [chatProfile, setChatProfile, resetClientState, saveCurrentSession, connect,
+     messages, elements, actions, setMessages, setElements, setActions,
+     setTokenCount, setFirstInteraction, setLoading, setSideView, setTasklist],
   );
 
   // New chat = reset + reconnect (same profile)
@@ -250,6 +281,7 @@ export function ChatView() {
         currentSessionId={sessionId}
         messages={flatMessages}
         activeAsset={chatProfile}
+        filterByAsset={true}
       />
 
       <div className="rx-chat">

@@ -1,12 +1,16 @@
 """MCP Orchestrator — single context bus for all widget data.
 
 Aggregates data from all providers and builds typed card objects.
-In production: parallel async calls to MCP endpoints.
-Stub implementation returns realistic demo data.
+Tries RateXAI MCP servers first (localhost services); falls back to
+built-in demo data when the service is unreachable.
 """
 
 from __future__ import annotations
 
+import logging
+import os
+
+from integrations.mcp_servers import MCPServerClient, MCPServerType, create_mcp_servers
 from models.widgets import (
     BtcAnalysisCard,
     CardMeta,
@@ -41,12 +45,43 @@ from models.widgets import (
 )
 
 
+logger = logging.getLogger(__name__)
+
+
 class MCPOrchestrator:
-    """Orchestrates MCP calls for all widget types."""
+    """Orchestrates MCP calls for all widget types.
+
+    Initialises MCP server clients from environment variables.  Each
+    widget method tries the real RateXAI service first and falls back to
+    built-in demo data when the service is unreachable.
+    """
+
+    def __init__(self) -> None:
+        endpoints = {
+            "market": os.environ.get("MARKET_DATA_URL", ""),
+            "onchain": os.environ.get("ONCHAIN_DATA_URL", ""),
+            "social": os.environ.get("NEWS_DATA_URL", ""),
+            "indicators": os.environ.get("MARKET_DATA_URL", ""),
+            "trading": os.environ.get("FINANCIAL_LAYER_URL", ""),
+        }
+        self._servers = create_mcp_servers(endpoints)
+
+    def _server(self, stype: MCPServerType) -> MCPServerClient:
+        return self._servers[stype]
 
     async def get_market_mood(self, asset: str) -> MarketMoodCard:
         """Build a MARKET_MOOD card for the given asset."""
-        # Demo data — in production: parallel fetches from sentiment/funding/liquidation APIs
+        # Try RateXAI social server first
+        real = await self._server(MCPServerType.SOCIAL).call(
+            "get_market_mood", {"asset": asset},
+        )
+        if real and isinstance(real, dict) and "mood" in real:
+            try:
+                return MarketMoodCard(**real)
+            except Exception:
+                logger.debug("Failed to parse real market mood for %s", asset)
+
+        # Fallback: demo data
         moods = {
             "BTC": (45, "Cautious", "neutral_face"),
             "ETH": (62, "Optimistic", "slightly_smiling_face"),
@@ -87,6 +122,47 @@ class MCPOrchestrator:
 
     async def get_whale_tracker(self, asset: str) -> WhaleTrackerCard:
         """Build a WHALE_TRACKER card."""
+        # Try RateXAI onchain server first
+        real = await self._server(MCPServerType.ONCHAIN).call(
+            "get_whale_tracker", {"asset": asset},
+        )
+        if real and isinstance(real, dict) and "inflow_24h" in real:
+            try:
+                return WhaleTrackerCard(**real)
+            except Exception:
+                logger.debug("Failed to parse real whale data for %s", asset)
+
+        # Fallback: demo data
+        whale_flows = {
+            "BTC": {"inflow": 85_000_000, "outflow": -62_000_000, "net": 23_000_000},
+            "ETH": {"inflow": 12_400_000, "outflow": -8_200_000, "net": 4_200_000},
+            "SOL": {"inflow": 28_000_000, "outflow": -15_000_000, "net": 13_000_000},
+            "BNB": {"inflow": 5_600_000, "outflow": -7_200_000, "net": -1_600_000},
+            "ARB": {"inflow": 1_200_000, "outflow": -800_000, "net": 400_000},
+        }
+        flows = whale_flows.get(asset.upper(), {"inflow": 1_000_000, "outflow": -500_000, "net": 500_000})
+
+        whale_txs = {
+            "BTC": [
+                WhaleTransaction(address_short="bc1q...m4k", destination="Coinbase", amount_usd=12_500_000, signal="Sell signal", signal_icon="warning"),
+                WhaleTransaction(address_short="bc1q...p7r", destination="Cold wallet", amount_usd=45_000_000, signal="Accumulation", signal_icon="check"),
+                WhaleTransaction(address_short="3J98...xQF", destination="Unknown", amount_usd=8_200_000, signal="Watch", signal_icon="question"),
+            ],
+            "ETH": [
+                WhaleTransaction(address_short="0x7a3...f2d", destination="Binance", amount_usd=4_200_000, signal="Sell signal", signal_icon="warning"),
+                WhaleTransaction(address_short="0x9c1...a8b", destination="Cold wallet", amount_usd=8_100_000, signal="Accumulation", signal_icon="check"),
+                WhaleTransaction(address_short="0x2d4...e7c", destination="Unknown", amount_usd=2_800_000, signal="Watch", signal_icon="question"),
+            ],
+            "SOL": [
+                WhaleTransaction(address_short="DRpb...v4K", destination="Raydium", amount_usd=6_500_000, signal="DeFi move", signal_icon="check"),
+                WhaleTransaction(address_short="5eyq...n8M", destination="Binance", amount_usd=3_200_000, signal="Sell signal", signal_icon="warning"),
+                WhaleTransaction(address_short="HN7c...bQP", destination="Cold wallet", amount_usd=18_000_000, signal="Accumulation", signal_icon="check"),
+            ],
+        }
+        txs = whale_txs.get(asset.upper(), [
+            WhaleTransaction(address_short="0x???...???", destination="Exchange", amount_usd=1_000_000, signal="Watch", signal_icon="question"),
+        ])
+
         return WhaleTrackerCard(
             asset=asset,
             supply_distribution=[
@@ -95,32 +171,10 @@ class MCPOrchestrator:
                 SupplyTier(label="Fish", emoji="fish", range_label="10K-100K", pct=11.2),
                 SupplyTier(label="Shrimp", emoji="shrimp", range_label="<10K", pct=5.2),
             ],
-            inflow_24h=12_400_000,
-            outflow_24h=-8_200_000,
-            net_flow_24h=4_200_000,
-            notable_txs=[
-                WhaleTransaction(
-                    address_short="0x7a3...f2d",
-                    destination="Binance",
-                    amount_usd=4_200_000,
-                    signal="Sell signal",
-                    signal_icon="warning",
-                ),
-                WhaleTransaction(
-                    address_short="0x9c1...a8b",
-                    destination="Cold wallet",
-                    amount_usd=8_100_000,
-                    signal="Accumulation",
-                    signal_icon="check",
-                ),
-                WhaleTransaction(
-                    address_short="0x2d4...e7c",
-                    destination="Unknown",
-                    amount_usd=2_800_000,
-                    signal="Watch",
-                    signal_icon="question",
-                ),
-            ],
+            inflow_24h=flows["inflow"],
+            outflow_24h=flows["outflow"],
+            net_flow_24h=flows["net"],
+            notable_txs=txs,
             meta=CardMeta(confidence=85, updated_ago="5m ago"),
         )
 
@@ -200,44 +254,136 @@ class MCPOrchestrator:
             meta=CardMeta(confidence=80, updated_ago="just now"),
         )
 
-    async def get_btc_analysis(self) -> BtcAnalysisCard:
-        """Build a comprehensive BTC_ANALYSIS card."""
+    async def get_btc_analysis(self, asset: str = "BTC") -> BtcAnalysisCard:
+        """Build a comprehensive analysis card for any asset."""
+        asset_data = {
+            "BTC": {
+                "price": 68_000, "sentiment": 4.5, "dominance": 58, "rsi": 45.7,
+                "mood": 45, "mood_label": "Cautious",
+                "levels": [
+                    KeyLevel(price=80_107, label="Fibo 50% (major)", level_type="resistance"),
+                    KeyLevel(price=75_917, label="Fibo 61.8%", level_type="resistance"),
+                    KeyLevel(price=70_000, label="Psychological", level_type="resistance"),
+                    KeyLevel(price=68_000, label="Current price", level_type="current"),
+                    KeyLevel(price=66_072, label="Daily pivot", level_type="support"),
+                    KeyLevel(price=61_500, label="Recent low cluster", level_type="support"),
+                    KeyLevel(price=52_500, label="Channel bottom", level_type="support"),
+                ],
+                "scenarios": [
+                    Scenario(name="Base", probability_pct=60, emoji="chart_with_upwards_trend", description="Range $60-72K, volatile"),
+                    Scenario(name="Bear", probability_pct=25, emoji="chart_with_downwards_trend", description="Break $60K -> $50-55K target"),
+                    Scenario(name="Bull", probability_pct=15, emoji="rocket", description="Bounce -> $76-80K test"),
+                ],
+            },
+            "ETH": {
+                "price": 3_250, "sentiment": 5.2, "dominance": 18, "rsi": 58.3,
+                "mood": 62, "mood_label": "Optimistic",
+                "levels": [
+                    KeyLevel(price=3_800, label="ATH zone", level_type="resistance"),
+                    KeyLevel(price=3_600, label="Structure high", level_type="resistance"),
+                    KeyLevel(price=3_400, label="Local resistance", level_type="resistance"),
+                    KeyLevel(price=3_250, label="Current price", level_type="current"),
+                    KeyLevel(price=3_100, label="Strong support", level_type="support"),
+                    KeyLevel(price=2_950, label="Fibo 38.2%", level_type="support"),
+                    KeyLevel(price=2_800, label="Channel bottom", level_type="support"),
+                ],
+                "scenarios": [
+                    Scenario(name="Base", probability_pct=55, emoji="chart_with_upwards_trend", description="Range $3.1-3.5K, bullish bias"),
+                    Scenario(name="Bull", probability_pct=30, emoji="rocket", description="Break $3.6K -> $3.8K test"),
+                    Scenario(name="Bear", probability_pct=15, emoji="chart_with_downwards_trend", description="Lose $3.1K -> $2.8K target"),
+                ],
+            },
+            "SOL": {
+                "price": 142, "sentiment": 6.1, "dominance": 3.5, "rsi": 62.1,
+                "mood": 68, "mood_label": "Bullish",
+                "levels": [
+                    KeyLevel(price=180, label="ATH zone", level_type="resistance"),
+                    KeyLevel(price=165, label="Fibo 61.8%", level_type="resistance"),
+                    KeyLevel(price=150, label="Psychological", level_type="resistance"),
+                    KeyLevel(price=142, label="Current price", level_type="current"),
+                    KeyLevel(price=135, label="Local support", level_type="support"),
+                    KeyLevel(price=125, label="Strong support", level_type="support"),
+                    KeyLevel(price=110, label="Channel bottom", level_type="support"),
+                ],
+                "scenarios": [
+                    Scenario(name="Bull", probability_pct=45, emoji="rocket", description="Break $150 -> $165-180 target"),
+                    Scenario(name="Base", probability_pct=40, emoji="chart_with_upwards_trend", description="Range $135-155, accumulation"),
+                    Scenario(name="Bear", probability_pct=15, emoji="chart_with_downwards_trend", description="Lose $135 -> $110 target"),
+                ],
+            },
+            "BNB": {
+                "price": 620, "sentiment": 3.8, "dominance": 4.2, "rsi": 45.1,
+                "mood": 40, "mood_label": "Cautious",
+                "levels": [
+                    KeyLevel(price=720, label="ATH zone", level_type="resistance"),
+                    KeyLevel(price=680, label="Structure high", level_type="resistance"),
+                    KeyLevel(price=650, label="Local resistance", level_type="resistance"),
+                    KeyLevel(price=620, label="Current price", level_type="current"),
+                    KeyLevel(price=600, label="Psychological", level_type="support"),
+                    KeyLevel(price=580, label="Strong support", level_type="support"),
+                    KeyLevel(price=550, label="Channel bottom", level_type="support"),
+                ],
+                "scenarios": [
+                    Scenario(name="Base", probability_pct=55, emoji="chart_with_upwards_trend", description="Range $580-650, choppy"),
+                    Scenario(name="Bear", probability_pct=30, emoji="chart_with_downwards_trend", description="Lose $580 -> $550 target"),
+                    Scenario(name="Bull", probability_pct=15, emoji="rocket", description="Break $650 -> $680-720 test"),
+                ],
+            },
+        }
+
+        d = asset_data.get(asset.upper(), {
+            "price": 100, "sentiment": 5, "dominance": 1, "rsi": 50,
+            "mood": 50, "mood_label": "Neutral",
+            "levels": [
+                KeyLevel(price=105, label="R1", level_type="resistance"),
+                KeyLevel(price=100, label="Current", level_type="current"),
+                KeyLevel(price=95, label="S1", level_type="support"),
+            ],
+            "scenarios": [
+                Scenario(name="Base", probability_pct=60, emoji="chart_with_upwards_trend", description="Range-bound"),
+                Scenario(name="Bear", probability_pct=20, emoji="chart_with_downwards_trend", description="Breakdown risk"),
+                Scenario(name="Bull", probability_pct=20, emoji="rocket", description="Breakout potential"),
+            ],
+        })
+
         return BtcAnalysisCard(
-            asset="BTC",
-            current_price=68_000,
-            sentiment_score=4.5,
-            dominance_pct=58,
-            rsi_daily=15.7,
-            mood_score=45,
-            mood_label="Cautious",
-            key_levels=[
-                KeyLevel(price=80_107, label="Fibo 50% (major)", level_type="resistance"),
-                KeyLevel(price=75_917, label="Fibo 61.8%", level_type="resistance"),
-                KeyLevel(price=70_000, label="Psychological", level_type="resistance"),
-                KeyLevel(price=68_000, label="Current price", level_type="current"),
-                KeyLevel(price=66_072, label="Daily pivot", level_type="support"),
-                KeyLevel(price=61_500, label="Recent low cluster", level_type="support"),
-                KeyLevel(price=52_500, label="Channel bottom (extreme)", level_type="support"),
-            ],
-            scenarios=[
-                Scenario(
-                    name="Base", probability_pct=60, emoji="chart_with_upwards_trend",
-                    description="Range $60-72K, volatile",
-                ),
-                Scenario(
-                    name="Bear", probability_pct=25, emoji="chart_with_downwards_trend",
-                    description="Break $60K -> $50-55K target",
-                ),
-                Scenario(
-                    name="Bull", probability_pct=15, emoji="rocket",
-                    description="Bounce -> $76-80K test",
-                ),
-            ],
+            asset=asset,
+            current_price=d["price"],
+            sentiment_score=d["sentiment"],
+            dominance_pct=d["dominance"],
+            rsi_daily=d["rsi"],
+            mood_score=d["mood"],
+            mood_label=d["mood_label"],
+            key_levels=d["levels"],
+            scenarios=d["scenarios"],
             meta=CardMeta(confidence=65, updated_ago="15m ago"),
         )
 
     async def get_quick_stats(self, asset: str) -> QuickStatsCard:
         """Build a QUICK_STATS card for the given asset."""
+        # Try RateXAI market server first
+        real = await self._server(MCPServerType.MARKET).call(
+            "get_quick_stats", {"asset": asset},
+        )
+        if real and isinstance(real, dict) and "price" in real:
+            try:
+                return QuickStatsCard(
+                    asset=asset,
+                    price=real["price"],
+                    change_24h_pct=real.get("change_24h_pct", 0),
+                    volume_24h=real.get("volume_24h", 0),
+                    market_cap=real.get("market_cap", 0),
+                    ath=real.get("ath", 0),
+                    ath_change_pct=real.get("ath_change_pct", 0),
+                    rank=real.get("rank", 0),
+                    circulating_supply=real.get("circulating_supply", 0),
+                    fdv=real.get("fdv", 0),
+                    meta=CardMeta(confidence=95, updated_ago="live"),
+                )
+            except Exception:
+                logger.debug("Failed to parse real quick stats for %s", asset)
+
+        # Fallback: demo data
         stats = {
             "BTC": {"price": 68_000, "change": 2.4, "vol": 32_500_000_000, "mc": 1_340_000_000_000,
                      "ath": 73_750, "ath_chg": -7.8, "rank": 1, "supply": 19_600_000, "fdv": 1_428_000_000_000},
@@ -245,6 +391,10 @@ class MCPOrchestrator:
                      "ath": 4_878, "ath_chg": -33.4, "rank": 2, "supply": 120_200_000, "fdv": 390_000_000_000},
             "SOL": {"price": 142, "change": 5.2, "vol": 3_800_000_000, "mc": 62_000_000_000,
                      "ath": 260, "ath_chg": -45.4, "rank": 5, "supply": 436_000_000, "fdv": 82_000_000_000},
+            "BNB": {"price": 620, "change": -0.8, "vol": 1_800_000_000, "mc": 95_000_000_000,
+                     "ath": 720, "ath_chg": -13.9, "rank": 4, "supply": 153_000_000, "fdv": 95_000_000_000},
+            "ARB": {"price": 1.20, "change": 3.1, "vol": 450_000_000, "mc": 3_800_000_000,
+                     "ath": 2.40, "ath_chg": -50.0, "rank": 42, "supply": 3_170_000_000, "fdv": 12_000_000_000},
         }
         s = stats.get(asset.upper(), {
             "price": 100, "change": 0, "vol": 1_000_000, "mc": 100_000_000,
@@ -267,27 +417,88 @@ class MCPOrchestrator:
 
     async def get_flow_pressure(self, asset: str) -> FlowPressureCard:
         """Build a FLOW_PRESSURE card."""
+        # Try RateXAI market server first
+        real = await self._server(MCPServerType.MARKET).call(
+            "get_flow_pressure", {"asset": asset},
+        )
+        if real and isinstance(real, dict) and "overall_bias" in real:
+            try:
+                return FlowPressureCard(**real)
+            except Exception:
+                logger.debug("Failed to parse real flow pressure for %s", asset)
+
+        # Fallback: demo data
+        flow_data = {
+            "BTC": {
+                "bias": "bearish", "strength": 42,
+                "flows": [
+                    FlowPressureEntry(timeframe="5m", buy_volume=8_000_000, sell_volume=12_000_000, net_flow=-4_000_000, buy_pct=40, sell_pct=60),
+                    FlowPressureEntry(timeframe="1h", buy_volume=85_000_000, sell_volume=95_000_000, net_flow=-10_000_000, buy_pct=47, sell_pct=53),
+                    FlowPressureEntry(timeframe="4h", buy_volume=320_000_000, sell_volume=380_000_000, net_flow=-60_000_000, buy_pct=46, sell_pct=54),
+                    FlowPressureEntry(timeframe="24h", buy_volume=1_500_000_000, sell_volume=1_650_000_000, net_flow=-150_000_000, buy_pct=48, sell_pct=52),
+                ],
+                "large_buy": 38, "large_sell": 52,
+            },
+            "ETH": {
+                "bias": "bullish", "strength": 65,
+                "flows": [
+                    FlowPressureEntry(timeframe="5m", buy_volume=2_400_000, sell_volume=1_800_000, net_flow=600_000, buy_pct=57, sell_pct=43),
+                    FlowPressureEntry(timeframe="1h", buy_volume=18_000_000, sell_volume=14_500_000, net_flow=3_500_000, buy_pct=55, sell_pct=45),
+                    FlowPressureEntry(timeframe="4h", buy_volume=65_000_000, sell_volume=52_000_000, net_flow=13_000_000, buy_pct=56, sell_pct=44),
+                    FlowPressureEntry(timeframe="24h", buy_volume=320_000_000, sell_volume=280_000_000, net_flow=40_000_000, buy_pct=53, sell_pct=47),
+                ],
+                "large_buy": 47, "large_sell": 31,
+            },
+            "SOL": {
+                "bias": "bullish", "strength": 72,
+                "flows": [
+                    FlowPressureEntry(timeframe="5m", buy_volume=1_800_000, sell_volume=1_100_000, net_flow=700_000, buy_pct=62, sell_pct=38),
+                    FlowPressureEntry(timeframe="1h", buy_volume=12_000_000, sell_volume=8_500_000, net_flow=3_500_000, buy_pct=59, sell_pct=41),
+                    FlowPressureEntry(timeframe="4h", buy_volume=42_000_000, sell_volume=28_000_000, net_flow=14_000_000, buy_pct=60, sell_pct=40),
+                    FlowPressureEntry(timeframe="24h", buy_volume=180_000_000, sell_volume=140_000_000, net_flow=40_000_000, buy_pct=56, sell_pct=44),
+                ],
+                "large_buy": 55, "large_sell": 22,
+            },
+            "BNB": {
+                "bias": "neutral", "strength": 50,
+                "flows": [
+                    FlowPressureEntry(timeframe="5m", buy_volume=800_000, sell_volume=820_000, net_flow=-20_000, buy_pct=49, sell_pct=51),
+                    FlowPressureEntry(timeframe="1h", buy_volume=5_500_000, sell_volume=5_800_000, net_flow=-300_000, buy_pct=49, sell_pct=51),
+                    FlowPressureEntry(timeframe="4h", buy_volume=22_000_000, sell_volume=21_000_000, net_flow=1_000_000, buy_pct=51, sell_pct=49),
+                    FlowPressureEntry(timeframe="24h", buy_volume=95_000_000, sell_volume=98_000_000, net_flow=-3_000_000, buy_pct=49, sell_pct=51),
+                ],
+                "large_buy": 28, "large_sell": 30,
+            },
+        }
+        d = flow_data.get(asset.upper(), {
+            "bias": "neutral", "strength": 50,
+            "flows": [FlowPressureEntry(timeframe="24h", buy_volume=1_000_000, sell_volume=1_000_000, net_flow=0, buy_pct=50, sell_pct=50)],
+            "large_buy": 10, "large_sell": 10,
+        })
+
         return FlowPressureCard(
             asset=asset,
-            overall_bias="bullish",
-            bias_strength=65,
-            flows=[
-                FlowPressureEntry(timeframe="5m", buy_volume=2_400_000, sell_volume=1_800_000,
-                                  net_flow=600_000, buy_pct=57, sell_pct=43),
-                FlowPressureEntry(timeframe="1h", buy_volume=18_000_000, sell_volume=14_500_000,
-                                  net_flow=3_500_000, buy_pct=55, sell_pct=45),
-                FlowPressureEntry(timeframe="4h", buy_volume=65_000_000, sell_volume=52_000_000,
-                                  net_flow=13_000_000, buy_pct=56, sell_pct=44),
-                FlowPressureEntry(timeframe="24h", buy_volume=320_000_000, sell_volume=280_000_000,
-                                  net_flow=40_000_000, buy_pct=53, sell_pct=47),
-            ],
-            large_orders_buy=47,
-            large_orders_sell=31,
+            overall_bias=d["bias"],
+            bias_strength=d["strength"],
+            flows=d["flows"],
+            large_orders_buy=d["large_buy"],
+            large_orders_sell=d["large_sell"],
             meta=CardMeta(confidence=78, updated_ago="live"),
         )
 
     async def get_levels(self, asset: str) -> LevelsCard:
         """Build a LEVELS card with key support/resistance."""
+        # Try RateXAI market server first
+        real = await self._server(MCPServerType.MARKET).call(
+            "get_levels", {"asset": asset},
+        )
+        if real and isinstance(real, dict) and "levels" in real:
+            try:
+                return LevelsCard(**real)
+            except Exception:
+                logger.debug("Failed to parse real levels for %s", asset)
+
+        # Fallback: demo data
         prices = {"BTC": 68_000, "ETH": 3_250, "SOL": 142}
         price = prices.get(asset.upper(), 100)
 
@@ -340,26 +551,79 @@ class MCPOrchestrator:
 
     async def get_indicators(self, asset: str, timeframe: str = "1h") -> IndicatorsCard:
         """Build an INDICATORS card with technical summary."""
+        # Try RateXAI indicators server first
+        real = await self._server(MCPServerType.INDICATORS).call(
+            "get_indicators", {"asset": asset, "timeframe": timeframe},
+        )
+        if real and isinstance(real, dict) and "overall_signal" in real:
+            try:
+                return IndicatorsCard(**real)
+            except Exception:
+                logger.debug("Failed to parse real indicators for %s", asset)
+
+        # Fallback: demo data
+        indicator_sets = {
+            "BTC": {
+                "overall": "neutral", "buy": 4, "sell": 5, "neutral": 3,
+                "rsi": "45.7", "macd": "Bearish divergence", "ema20": "Below", "ema50": "Below",
+                "ema200": "Above", "stoch": "38", "bb": "Contracting", "adx": "22",
+                "obv": "Declining", "vwap": "Above price", "atr": "$1,800", "cci": "-32",
+            },
+            "ETH": {
+                "overall": "buy", "buy": 7, "sell": 3, "neutral": 2,
+                "rsi": "58.3", "macd": "Bullish cross", "ema20": "Above", "ema50": "Above",
+                "ema200": "Above", "stoch": "72", "bb": "Expanding", "adx": "28",
+                "obv": "Rising", "vwap": "Below price", "atr": "$85", "cci": "+45",
+            },
+            "SOL": {
+                "overall": "strong_buy", "buy": 8, "sell": 2, "neutral": 2,
+                "rsi": "62.1", "macd": "Bullish momentum", "ema20": "Above", "ema50": "Above",
+                "ema200": "Above", "stoch": "68", "bb": "Expanding", "adx": "32",
+                "obv": "Rising strongly", "vwap": "Below price", "atr": "$8.5", "cci": "+78",
+            },
+            "BNB": {
+                "overall": "neutral", "buy": 4, "sell": 4, "neutral": 4,
+                "rsi": "45.1", "macd": "Neutral", "ema20": "At price", "ema50": "Below",
+                "ema200": "Above", "stoch": "42", "bb": "Flat", "adx": "18",
+                "obv": "Flat", "vwap": "At price", "atr": "$15", "cci": "-8",
+            },
+        }
+        s = indicator_sets.get(asset.upper(), {
+            "overall": "neutral", "buy": 4, "sell": 4, "neutral": 4,
+            "rsi": "50.0", "macd": "Neutral", "ema20": "At price", "ema50": "At price",
+            "ema200": "Below", "stoch": "50", "bb": "Flat", "adx": "15",
+            "obv": "Flat", "vwap": "At price", "atr": "$5", "cci": "0",
+        })
+
+        sig_map = {
+            "Above": "bullish", "Below": "bearish", "At price": "neutral",
+            "Rising": "bullish", "Rising strongly": "bullish", "Declining": "bearish", "Flat": "neutral",
+            "Expanding": "bullish", "Contracting": "bearish",
+        }
+
+        def _sig(val: str) -> str:
+            return sig_map.get(val, "neutral")
+
         return IndicatorsCard(
             asset=asset,
             timeframe=timeframe,
-            overall_signal="buy",
-            buy_count=7,
-            sell_count=3,
-            neutral_count=2,
+            overall_signal=s["overall"],
+            buy_count=s["buy"],
+            sell_count=s["sell"],
+            neutral_count=s["neutral"],
             indicators=[
-                IndicatorValue(name="RSI(14)", value="58.3", signal="neutral", timeframe=timeframe),
-                IndicatorValue(name="MACD", value="Bullish cross", signal="bullish", timeframe=timeframe),
-                IndicatorValue(name="EMA(20)", value="Above", signal="bullish", timeframe=timeframe),
-                IndicatorValue(name="EMA(50)", value="Above", signal="bullish", timeframe=timeframe),
-                IndicatorValue(name="EMA(200)", value="Above", signal="bullish", timeframe=timeframe),
-                IndicatorValue(name="Stoch RSI", value="72", signal="neutral", timeframe=timeframe),
-                IndicatorValue(name="BB Width", value="Expanding", signal="bullish", timeframe=timeframe),
-                IndicatorValue(name="ADX", value="28", signal="bullish", timeframe=timeframe),
-                IndicatorValue(name="OBV", value="Rising", signal="bullish", timeframe=timeframe),
-                IndicatorValue(name="VWAP", value="Below price", signal="bearish", timeframe=timeframe),
-                IndicatorValue(name="ATR(14)", value="$85", signal="neutral", timeframe=timeframe),
-                IndicatorValue(name="CCI", value="+45", signal="bearish", timeframe=timeframe),
+                IndicatorValue(name="RSI(14)", value=s["rsi"], signal="neutral" if 40 <= float(s["rsi"]) <= 60 else ("bullish" if float(s["rsi"]) > 60 else "bearish"), timeframe=timeframe),
+                IndicatorValue(name="MACD", value=s["macd"], signal="bullish" if "Bullish" in s["macd"] else ("bearish" if "Bearish" in s["macd"] else "neutral"), timeframe=timeframe),
+                IndicatorValue(name="EMA(20)", value=s["ema20"], signal=_sig(s["ema20"]), timeframe=timeframe),
+                IndicatorValue(name="EMA(50)", value=s["ema50"], signal=_sig(s["ema50"]), timeframe=timeframe),
+                IndicatorValue(name="EMA(200)", value=s["ema200"], signal=_sig(s["ema200"]), timeframe=timeframe),
+                IndicatorValue(name="Stoch RSI", value=s["stoch"], signal="neutral", timeframe=timeframe),
+                IndicatorValue(name="BB Width", value=s["bb"], signal=_sig(s["bb"]), timeframe=timeframe),
+                IndicatorValue(name="ADX", value=s["adx"], signal="bullish" if int(s["adx"]) > 25 else "neutral", timeframe=timeframe),
+                IndicatorValue(name="OBV", value=s["obv"], signal=_sig(s["obv"]), timeframe=timeframe),
+                IndicatorValue(name="VWAP", value=s["vwap"], signal="bullish" if s["vwap"] == "Below price" else ("bearish" if s["vwap"] == "Above price" else "neutral"), timeframe=timeframe),
+                IndicatorValue(name="ATR(14)", value=s["atr"], signal="neutral", timeframe=timeframe),
+                IndicatorValue(name="CCI", value=s["cci"], signal="bearish" if s["cci"].startswith("-") else ("bullish" if s["cci"].startswith("+") else "neutral"), timeframe=timeframe),
             ],
             meta=CardMeta(confidence=75, updated_ago="live"),
         )

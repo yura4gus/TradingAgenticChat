@@ -187,13 +187,14 @@ async def handle_rebalance(asset: Asset, profile: UserProfile, params: dict):
 
 
 async def handle_btc_analysis(asset: Asset, profile: UserProfile, params: dict):
-    """Template: comprehensive BTC analysis."""
-    async with cl.Step(name="BTC Analysis", type="tool") as step:
-        step.output = "Building comprehensive analysis..."
-        card = await mcp.get_btc_analysis()
+    """Template: comprehensive asset analysis."""
+    symbol = asset.symbol if isinstance(asset, Asset) else asset
+    async with cl.Step(name=f"{symbol} Analysis", type="tool") as step:
+        step.output = f"Building comprehensive analysis for {symbol}..."
+        card = await mcp.get_btc_analysis(symbol)
 
     html = render_btc_analysis_html(card)
-    await send_widget(html, "BTC_ANALYSIS")
+    await send_widget(html, "BTC_ANALYSIS", symbol)
 
 
 async def handle_trade_ideas(asset: Asset, profile: UserProfile = None, params: dict = None):

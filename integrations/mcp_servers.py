@@ -10,10 +10,15 @@ Phase 4 defines 5 MCP server types:
 
 from __future__ import annotations
 
+import logging
 from enum import Enum
 from typing import Any
 
+import httpx
+
 from integrations.base import BaseIntegration, IntegrationHealth, IntegrationStatus
+
+logger = logging.getLogger(__name__)
 
 
 class MCPServerType(str, Enum):
@@ -43,17 +48,40 @@ class MCPServerClient(BaseIntegration):
     ):
         self.server_type = server_type
         self.name = f"mcp_{server_type.value}"
-        self.base_url = base_url
+        self.base_url = base_url.rstrip("/") if base_url else ""
         self.api_key = api_key
         self._connected = False
+        self._client: httpx.AsyncClient | None = None
+
+    def _get_client(self) -> httpx.AsyncClient:
+        if self._client is None:
+            headers: dict[str, str] = {"Accept": "application/json"}
+            if self.api_key:
+                headers["Authorization"] = f"Bearer {self.api_key}"
+            self._client = httpx.AsyncClient(
+                base_url=self.base_url,
+                timeout=5.0,
+                headers=headers,
+            )
+        return self._client
 
     async def connect(self) -> bool:
-        if self.base_url:
-            self._connected = True
+        if not self.base_url:
+            return False
+        try:
+            client = self._get_client()
+            resp = await client.get("/health")
+            self._connected = resp.status_code < 500
+        except Exception:
+            # Service not reachable — that's OK, we fall back to mock
+            self._connected = False
         return self._connected
 
     async def disconnect(self) -> None:
         self._connected = False
+        if self._client:
+            await self._client.aclose()
+            self._client = None
 
     async def health_check(self) -> IntegrationHealth:
         return IntegrationHealth(
@@ -63,25 +91,36 @@ class MCPServerClient(BaseIntegration):
         )
 
     async def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
-        """Call an MCP server method.
+        """Call an MCP server method via JSON-RPC over HTTP.
 
-        In production: sends JSON-RPC request to the MCP server endpoint.
-
-        Args:
-            method: MCP method name (e.g., "get_whale_txs", "get_price").
-            params: Method parameters.
-
-        Returns:
-            MCP response data.
+        Makes a POST request to the server's base URL with a JSON-RPC
+        style payload.  Returns the ``result`` field from the response,
+        or ``None`` if the service is unreachable / returns an error.
         """
-        # Stub: in production, makes HTTP/WebSocket call to MCP server
-        return {
-            "server": self.server_type.value,
+        if not self.base_url:
+            return None
+
+        payload = {
+            "jsonrpc": "2.0",
             "method": method,
             "params": params or {},
-            "status": "stub",
-            "message": f"MCP {self.server_type.value} server not configured",
+            "id": 1,
         }
+
+        try:
+            client = self._get_client()
+            resp = await client.post("/rpc", json=payload)
+            resp.raise_for_status()
+            data = resp.json()
+            if "error" in data:
+                logger.warning("MCP %s.%s error: %s", self.server_type.value, method, data["error"])
+                return None
+            self._connected = True
+            return data.get("result")
+        except Exception as exc:
+            logger.debug("MCP %s.%s unreachable: %s", self.server_type.value, method, exc)
+            self._connected = False
+            return None
 
     async def subscribe(self, channel: str, callback: Any = None) -> str:
         """Subscribe to a real-time data channel.
