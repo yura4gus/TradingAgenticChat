@@ -37,13 +37,23 @@ interface SavedSession {
  * ChatView — full-screen chat interface with sidebar.
  *
  * Each token tab (BTC/ETH/SOL) maps to a Chainlit "chat profile".
- * Switching tokens resets the client-side state and calls connect()
- * which creates a fresh socket with the new chatProfile.
+ * Switching tokens disconnects immediately, caches/restores per-coin
+ * messages locally, and reconnects with the new chatProfile.
+ *
+ * Key design decisions to prevent message duplication:
+ *   1. disconnect() is called IMMEDIATELY on tab switch to prevent
+ *      stale messages from the old socket arriving during the gap.
+ *   2. connect() is called via a ref (connectFnRef) to always use the
+ *      latest debounced instance, preventing stale closure captures.
+ *   3. A switchCountRef guards against outdated setTimeout callbacks
+ *      that might fire after the user has already switched again.
+ *   4. Previous debounced connect calls are cancelled when the connect
+ *      function changes (new Recoil render), preventing double-connect.
+ *   5. Backend sends NO messages when resuming_coin=true — the frontend
+ *      cache already has the full conversation.
  *
  * We do NOT use clear() because it emits "clear_session" to the
  * backend which can prevent on_chat_start from firing on reconnect.
- * Instead we reset the Recoil atoms directly and let connect()
- * handle socket lifecycle.
  */
 export function ChatView() {
   const apiClient = useContext(ChainlitContext);
@@ -70,8 +80,28 @@ export function ChatView() {
   // state for each coin so switching back restores the conversation.
   const coinCacheRef = useRef<Map<string, { messages: any[]; elements: any[]; actions: IAction[] }>>(new Map());
 
+  // --- Switch lifecycle refs ---
+  // Cancel pending setTimeout from a previous tab switch
+  const connectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Monotonic counter: guards against stale setTimeout callbacks
+  const switchCountRef = useRef(0);
+  // Always holds the latest `connect` function (avoids stale closure captures)
+  const connectFnRef = useRef(connect);
+
   // Active token derived from chatProfile
   const activeToken = chatProfile || undefined;
+
+  // Keep connectFnRef in sync with the latest connect function.
+  // Also cancel any pending debounce from the PREVIOUS connect instance
+  // to prevent a stale connect from firing after the user has already
+  // switched to a different coin.
+  useEffect(() => {
+    const prev = connectFnRef.current;
+    connectFnRef.current = connect;
+    if (prev !== connect) {
+      (prev as any).cancel?.();
+    }
+  }, [connect]);
 
   // Reset only client-side UI state (messages, elements, actions, etc.)
   // Does NOT touch the socket or emit anything to the backend.
@@ -91,7 +121,12 @@ export function ChatView() {
   // mount → connect, cleanup → disconnect, re-mount → connect again.
   useEffect(() => {
     connect({ transports: ["websocket"], userEnv: {} });
-    return () => { disconnect(); };
+    return () => {
+      disconnect();
+      if (connectTimeoutRef.current) {
+        clearTimeout(connectTimeoutRef.current);
+      }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -150,10 +185,24 @@ export function ChatView() {
     }
   }, [flatMessages, chatProfile, sessionId]);
 
-  // Switch to a different token = cache current messages, restore target's, reconnect
+  // Switch to a different token = cache current messages, restore target's, reconnect.
+  //
+  // The flow is carefully ordered to prevent message duplication:
+  //   1. Cancel any pending connect from a previous switch
+  //   2. Disconnect old socket IMMEDIATELY (prevents stale messages)
+  //   3. Cache current coin's messages & restore target coin's
+  //   4. Reconnect after a short delay (lets Recoil propagate chatProfile)
+  //   5. Backend sends NO messages when resuming (frontend has cache)
   const handleTokenSelect = useCallback(
     (symbol: string) => {
       if (symbol === chatProfile) return;
+
+      // Cancel pending connect from a previous switch
+      if (connectTimeoutRef.current) {
+        clearTimeout(connectTimeoutRef.current);
+        connectTimeoutRef.current = null;
+      }
+      const currentSwitch = ++switchCountRef.current;
 
       // Save current session to sidebar history
       saveCurrentSession();
@@ -165,6 +214,12 @@ export function ChatView() {
         elements: [...elements],
         actions: [...actions],
       });
+
+      // Disconnect old socket IMMEDIATELY to prevent stale messages
+      // from being appended to Recoil state during the switch gap.
+      // The Chainlit session (by sessionId) persists server-side, so
+      // on_chat_start will still have access to the previous coin's data.
+      disconnect();
 
       // 1. Set new profile (updates Recoil atom read by connect())
       setChatProfile(symbol);
@@ -186,28 +241,41 @@ export function ChatView() {
         resetClientState();
       }
 
-      // 3. Reconnect with new profile after Recoil propagates
+      // 3. Reconnect with new profile after Recoil propagates.
+      // Uses connectFnRef to always call the latest debounced connect
+      // (avoids stale closure captures from old renders).
+      // switchCountRef guard drops the call if the user switched again.
       const resuming = cached && cached.messages.length > 0;
-      setTimeout(() => {
-        connect({
+      connectTimeoutRef.current = setTimeout(() => {
+        if (switchCountRef.current !== currentSwitch) return;
+        connectFnRef.current({
           transports: ["websocket"],
           userEnv: resuming ? { resuming_coin: "true" } : {},
         });
-      }, 50);
+      }, 100);
     },
-    [chatProfile, setChatProfile, resetClientState, saveCurrentSession, connect,
+    [chatProfile, setChatProfile, resetClientState, saveCurrentSession, disconnect,
      messages, elements, actions, setMessages, setElements, setActions,
      setTokenCount, setFirstInteraction, setLoading, setSideView, setTasklist],
   );
 
   // New chat = reset + reconnect (same profile)
   const handleNewChat = useCallback(() => {
+    if (connectTimeoutRef.current) {
+      clearTimeout(connectTimeoutRef.current);
+      connectTimeoutRef.current = null;
+    }
+    ++switchCountRef.current;
     saveCurrentSession();
+    // Clear cache for current coin so next visit starts fresh
+    const currentCoin = chatProfile || "ETH";
+    coinCacheRef.current.delete(currentCoin);
+    disconnect();
     resetClientState();
-    setTimeout(() => {
-      connect({ transports: ["websocket"], userEnv: {} });
-    }, 50);
-  }, [saveCurrentSession, resetClientState, connect]);
+    connectTimeoutRef.current = setTimeout(() => {
+      connectFnRef.current({ transports: ["websocket"], userEnv: {} });
+    }, 100);
+  }, [saveCurrentSession, resetClientState, disconnect, chatProfile]);
 
   // Send a user message (also handles text-type ask responses)
   const handleSend = useCallback(
@@ -261,10 +329,13 @@ export function ChatView() {
       }
     }
 
-    // Deduplicate quick actions by id — keep unique instances
+    // Deduplicate quick actions by name — keep the most recent instance.
+    // Different socket sessions generate different action IDs for the same
+    // logical button, so deduplicating by name prevents duplicate buttons
+    // after cache restore + reconnect.
     const seen = new Map<string, IAction>();
     for (const a of quick) {
-      seen.set(a.id, a);
+      seen.set(a.name, a);
     }
     return { quickActions: Array.from(seen.values()), askActionButtons: askBtns };
   }, [actions, askUser]);
