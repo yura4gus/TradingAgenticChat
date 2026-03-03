@@ -108,14 +108,11 @@ async def on_chat_start():
     user_env = cl.user_session.get("user_env") or {}
     is_resuming = user_env.get("resuming_coin") == "true"
 
-    if is_resuming:
-        # Brief status — frontend already has cached messages for this coin
-        await cl.Message(
-            content=f"Switched to **{asset.name} ({asset.pair})**"
-        ).send()
-    else:
+    if not is_resuming:
         # Full welcome state with quick actions
         await _show_welcome(asset, profile)
+    # When resuming: frontend has cached conversation — no messages needed.
+    # Server-side state (positions, snapshots, agent) is already initialized above.
 
 
 async def _show_welcome(asset: Asset, profile: UserProfile):

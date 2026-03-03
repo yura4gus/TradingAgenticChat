@@ -1,0 +1,31 @@
+# Frontend (deployed separately on Vercel)
+frontend-vike/
+frontend-vike-old/
+
+# Tests & dev tools
+tests/
+.ruff_cache/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Git & IDE
+.git/
+.github/
+.vscode/
+.idea/
+
+# Docs
+*.md
+!chainlit.md
+LICENSE
+
+# Environment (provided at runtime)
+.env
+.env.*
+!.env.example
+
+# Docker
+Dockerfile
+.dockerignore
+docker-compose*.yml
