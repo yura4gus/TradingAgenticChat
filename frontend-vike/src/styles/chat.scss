@@ -1,7 +1,7 @@
 // RateXAI Trading Chat — Chat Layout & Components
 //
-// Converted from chat.css — uses RateXAI design tokens,
-// SCSS nesting, typography mixins, and gradient-border-card pattern.
+// Full RateXAI design: purple gradient borders, glow effects,
+// branded message bubbles, and gradient-border input bar.
 
 @use 'sass:color';
 @use 'colors' as *;
@@ -19,6 +19,7 @@
   min-height: 0;
   flex: 1;
   min-width: 0;
+  position: relative;
 }
 
 // ─── Header ─────────────────────────────────────────────────────────
@@ -28,8 +29,29 @@
   align-items: center;
   justify-content: space-between;
   padding: $space-md $space-lg;
-  border-bottom: 1px solid $border-subtle;
   flex-shrink: 0;
+  background: $base-strong;
+  position: relative;
+  z-index: 2;
+
+  // Gradient bottom border (purple → transparent)
+  &::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      $accent-border 20%,
+      $accent-primary 50%,
+      $accent-border 80%,
+      transparent 100%
+    );
+    opacity: 0.5;
+  }
 }
 
 .rx-chat__header-left {
@@ -40,8 +62,15 @@
 
 .rx-chat__title {
   @include text-l-medium;
-  font-weight: 600;
+  font-weight: 700;
   color: $faint-weak;
+  letter-spacing: -0.3px;
+
+  // "AI" suffix glow
+  span {
+    color: $accent-primary;
+    text-shadow: 0 0 12px rgba(143, 89, 249, 0.4);
+  }
 }
 
 .rx-chat__tokens {
@@ -64,11 +93,12 @@
     height: 8px;
     border-radius: 50%;
     background: $critic-strong;
+    transition: all $duration-normal;
   }
 
   &--connected &__dot {
     background: $success-strong;
-    box-shadow: 0 0 6px $success-strong;
+    box-shadow: 0 0 8px rgba($success-strong, 0.6);
   }
 }
 
@@ -80,7 +110,9 @@
   padding: $space-lg;
   display: flex;
   flex-direction: column;
-  gap: $space-md;
+  gap: $space-lg;
+  position: relative;
+  z-index: 1;
 }
 
 // ─── Thinking indicator ─────────────────────────────────────────────
@@ -105,6 +137,7 @@
 
 .rx-chat__thinking-text {
   animation: rx-pulse-text 2s ease-in-out infinite;
+  color: $accent-text;
 }
 
 @keyframes rx-spin {
@@ -185,7 +218,7 @@
   }
 
   &--assistant &__name {
-    color: $success-strong;
+    color: $accent-text;
   }
 
   &__time {
@@ -215,16 +248,51 @@
     overflow-x: auto;
   }
 
+  // User message bubble — purple tint with gradient border
   &--user &__content {
-    background: $info-bg;
-    border: 1px solid rgba($accent-primary, 0.25);
-    border-radius: $radius $radius 2px $radius;
+    position: relative;
+    background: linear-gradient(0deg, $accent-card-bg, $accent-card-bg);
+    border-radius: $radius-lg $radius-lg 2px $radius-lg;
     padding: $space-sm $space-md;
     max-width: 75%;
+
+    // Gradient border via mask
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1px;
+      background: linear-gradient(180deg, rgba($accent-primary, 0.4) 0%, rgba(20, 54, 226, 0.15) 100%);
+      -webkit-mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      pointer-events: none;
+    }
   }
 
+  // Assistant message — clean, subtle left accent
   &--assistant &__content {
     max-width: 100%;
+    position: relative;
+    padding-left: $space-md;
+
+    // Subtle purple left bar
+    &::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 4px;
+      bottom: 4px;
+      width: 2px;
+      background: linear-gradient(180deg, $accent-primary 0%, rgba($accent-primary, 0.1) 100%);
+      border-radius: 1px;
+    }
   }
 
   &__text {
@@ -280,18 +348,19 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 26px;
-    height: 26px;
-    border: none;
+    width: 28px;
+    height: 28px;
+    border: 1px solid $border-subtle;
     border-radius: 6px;
-    background: $base-strong-up;
+    background: $base-strong-down;
     color: $faint-strong-up;
     cursor: pointer;
     transition: all $duration-fast;
 
     &:hover {
       background: $base-strong-up;
-      color: $faint-weak;
+      color: $accent-primary;
+      border-color: rgba($accent-primary, 0.3);
     }
   }
 }
@@ -311,6 +380,7 @@
   margin-left: 2px;
   vertical-align: text-bottom;
   animation: rx-blink 0.8s step-end infinite;
+  box-shadow: 0 0 4px rgba($accent-primary, 0.5);
 }
 
 @keyframes rx-blink {
@@ -350,7 +420,7 @@
 
   h1 { font-size: 1.4em; }
   h2 { font-size: 1.2em; }
-  h3 { font-size: 1.05em; }
+  h3 { font-size: 1.05em; color: $accent-text; }
   h4 { font-size: 1em; color: $faint-weak-down; }
 
   // Bold & italic
@@ -385,7 +455,7 @@
     margin: 0.2em 0;
 
     &::marker {
-      color: $faint-strong-up;
+      color: $accent-primary;
     }
   }
 
@@ -414,10 +484,10 @@
     font-family: $font-mono;
     font-size: 0.85em;
     padding: 2px 6px;
-    background: $base-strong-up;
-    border: 1px solid $border-subtle;
+    background: rgba($accent-primary, 0.08);
+    border: 1px solid rgba($accent-primary, 0.15);
     border-radius: 4px;
-    color: $accent-primary;
+    color: $accent-text;
   }
 
   // Code blocks
@@ -446,18 +516,22 @@
     border-collapse: collapse;
     margin: 0.5em 0;
     @include text-m-regular;
+    border: 1px solid $border-subtle;
+    border-radius: $radius;
+    overflow: hidden;
   }
 
   thead th {
     text-align: left;
     padding: $space-sm $space-md;
-    border-bottom: 2px solid $border-default;
-    color: $faint-weak-down;
+    border-bottom: 1px solid $border-default;
+    color: $accent-text;
     font-weight: 600;
     @include text-s-regular;
     text-transform: uppercase;
     letter-spacing: 0.03em;
     white-space: nowrap;
+    background: $base-strong-down;
   }
 
   tbody td {
@@ -467,7 +541,7 @@
   }
 
   tbody tr:hover {
-    background: $base-strong-up;
+    background: rgba($accent-primary, 0.03);
   }
 
   tbody tr:last-child td {
@@ -477,7 +551,8 @@
   // Horizontal rule
   hr {
     border: none;
-    border-top: 1px solid $border-subtle;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, $accent-border, transparent);
     margin: 1em 0;
   }
 
@@ -579,22 +654,64 @@
 
 .rx-input {
   flex-shrink: 0;
-  border-top: 1px solid $border-subtle;
   padding: $space-md $space-lg;
   background: $base-strong;
+  position: relative;
+
+  // Gradient top border
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba($accent-border, 0.4) 20%,
+      rgba($accent-primary, 0.3) 50%,
+      rgba($accent-border, 0.4) 80%,
+      transparent 100%
+    );
+  }
 
   &__row {
     display: flex;
     align-items: flex-end;
     gap: $space-sm;
-    background: $base-strong-down;
-    border: 1px solid $border-default;
+    position: relative;
+    background: $accent-card-bg;
     border-radius: $radius-lg;
     padding: $space-sm $space-md;
-    transition: border-color $duration-normal;
+    transition: box-shadow $duration-normal ease;
+
+    // Gradient border via mask (same as stepOption)
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: $radius-lg;
+      padding: 1px;
+      background: linear-gradient(180deg, $accent-border 0%, rgba(20, 54, 226, 0.2) 100%);
+      -webkit-mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      pointer-events: none;
+      transition: background $duration-normal ease;
+    }
 
     &:focus-within {
-      border-color: $accent-primary;
+      box-shadow: $shadow-glow, 0 0 16px rgba(143, 89, 249, 0.08);
+
+      &::before {
+        background: linear-gradient(180deg, $accent-primary-hover 0%, rgba(20, 54, 226, 0.2) 100%);
+      }
     }
   }
 
@@ -610,6 +727,8 @@
     resize: none;
     min-height: 24px;
     max-height: 160px;
+    position: relative;
+    z-index: 1;
 
     &::placeholder {
       color: $faint-strong-up;
@@ -625,20 +744,25 @@
     border: none;
     border-radius: $radius;
     cursor: pointer;
-    transition: background $duration-fast, opacity $duration-fast;
+    transition: all $duration-fast;
     flex-shrink: 0;
+    position: relative;
+    z-index: 1;
 
     &--send {
       background: $accent-primary;
       color: #fff;
+      box-shadow: 0 0 12px rgba(143, 89, 249, 0.3);
 
       &:hover:not(:disabled) {
         background: $accent-primary-hover;
+        box-shadow: 0 0 20px rgba(143, 89, 249, 0.4);
       }
 
       &:disabled {
         opacity: 0.35;
         cursor: not-allowed;
+        box-shadow: none;
       }
     }
 
@@ -669,26 +793,39 @@
   align-items: center;
   justify-content: center;
   text-align: center;
-  gap: $space-md;
+  gap: $space-lg;
   padding: $space-xl;
   position: relative;
 
-  // Glow effect (from legacy onboardingAiChat)
+  // Prominent purple glow
   &::before {
-    @include glow-bg($accent-primary, 74px);
-    top: -200px;
+    content: '';
+    position: absolute;
+    top: 50%;
     left: 50%;
-    transform: translateX(-50%);
+    transform: translate(-50%, -60%);
+    width: 600px;
+    height: 400px;
+    background: radial-gradient(
+      50% 50% at 50% 50%,
+      rgba(143, 89, 249, 0.15) 0%,
+      rgba(143, 89, 249, 0.03) 60%,
+      transparent 100%
+    );
+    filter: blur(80px);
+    pointer-events: none;
+    z-index: -1;
   }
 
   &__logo {
-    font-size: 32px;
+    font-size: 36px;
     font-weight: 700;
     color: $faint-weak;
     letter-spacing: -0.5px;
 
     span {
       color: $accent-primary;
+      text-shadow: 0 0 20px rgba(143, 89, 249, 0.5);
     }
   }
 
@@ -709,14 +846,19 @@
     flex-wrap: wrap;
     gap: $space-sm;
     justify-content: center;
-    margin-top: $space-md;
+    margin-top: $space-lg;
   }
 
   &__chip {
     @include gradient-border-card($radius-pill);
-    padding: $space-sm $space-md;
+    padding: 10px $space-lg;
     color: $faint-weak;
     @include text-m-regular;
+    font-family: $font-family;
+
+    &:active {
+      transform: scale(0.97);
+    }
   }
 }
 

@@ -1,7 +1,7 @@
 // RateXAI Trading Chat — Sidebar & Navigation Styles
 //
-// Converted from sidebar.css — uses RateXAI design tokens,
-// SCSS nesting, typography mixins, and media-query helpers.
+// Full RateXAI design: gradient borders, purple accents,
+// branded logo header, and gradient-border token tabs.
 
 @use 'colors' as *;
 @use 'vars' as *;
@@ -16,12 +16,29 @@
   min-width: 0;
   height: 100%;
   background: $base-strong-down;
-  border-right: 1px solid $border-subtle;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   transition: width 0.25s $easing-default, min-width 0.25s $easing-default;
   flex-shrink: 0;
+  position: relative;
+
+  // Right gradient border (purple accent)
+  &::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: linear-gradient(
+      180deg,
+      $accent-primary 0%,
+      $accent-border 40%,
+      $border-subtle 100%
+    );
+    opacity: 0.4;
+  }
 
   &--open {
     width: $sidebar-width;
@@ -48,7 +65,8 @@
     display: block;
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.5);
+    background: rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(2px);
     z-index: 99;
   }
 }
@@ -60,8 +78,24 @@
   align-items: center;
   justify-content: space-between;
   padding: $space-md;
-  border-bottom: 1px solid $border-subtle;
   flex-shrink: 0;
+  position: relative;
+
+  // Gradient bottom border
+  &::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: $space-md;
+    right: $space-md;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      $accent-border 0%,
+      rgba($accent-primary, 0.3) 50%,
+      transparent 100%
+    );
+  }
 }
 
 .rx-sidebar__logo {
@@ -69,9 +103,11 @@
   font-weight: 700;
   color: $faint-weak;
   white-space: nowrap;
+  letter-spacing: -0.3px;
 
   span {
     color: $accent-primary;
+    text-shadow: 0 0 10px rgba(143, 89, 249, 0.4);
   }
 }
 
@@ -81,7 +117,7 @@
   justify-content: center;
   width: 28px;
   height: 28px;
-  border: none;
+  border: 1px solid $border-subtle;
   border-radius: $radius;
   background: transparent;
   color: $faint-strong-up;
@@ -90,32 +126,27 @@
 
   &:hover {
     background: $base-strong-up;
-    color: $faint-weak;
+    color: $accent-primary;
+    border-color: rgba($accent-primary, 0.3);
   }
 }
 
 // ─── New chat button ────────────────────────────────────────────────
 
 .rx-sidebar__new-chat {
+  @include gradient-border-card($radius);
   display: flex;
   align-items: center;
   gap: $space-sm;
-  margin: $space-sm $space-md;
+  margin: $space-md $space-md $space-sm;
   padding: 10px $space-md;
-  background: transparent;
-  border: 1px dashed $border-default;
-  border-radius: $radius;
-  color: $faint-weak-down;
+  color: $faint-weak;
   @include text-m-medium;
   font-family: $font-family;
-  cursor: pointer;
-  transition: all $duration-fast;
   white-space: nowrap;
 
-  &:hover {
-    border-color: $accent-primary;
-    color: $accent-primary;
-    background: $info-bg;
+  &:active {
+    transform: scale(0.98);
   }
 }
 
@@ -131,6 +162,11 @@
   border: 1px solid $border-subtle;
   border-radius: $radius;
   color: $faint-strong-up;
+  transition: border-color $duration-normal;
+
+  &:focus-within {
+    border-color: rgba($accent-primary, 0.4);
+  }
 }
 
 .rx-sidebar__search-input {
@@ -170,8 +206,9 @@
   @include text-xs-medium;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: $faint-strong-up;
+  color: $accent-text;
   padding: $space-sm $space-sm $space-xs;
+  opacity: 0.6;
 }
 
 .rx-sidebar__item {
@@ -181,19 +218,22 @@
   padding: $space-sm;
   margin-bottom: 2px;
   background: transparent;
-  border: none;
+  border: 1px solid transparent;
   border-radius: $radius;
   color: $faint-weak;
   font-family: $font-family;
   cursor: pointer;
-  transition: background $duration-fast;
+  transition: all $duration-fast;
 
   &:hover {
     background: $base-strong-up;
+    border-color: $border-subtle;
   }
 
   &--active {
-    background: $info-bg;
+    background: $accent-card-bg;
+    border-color: rgba($accent-primary, 0.2);
+    box-shadow: inset 0 0 8px rgba(143, 89, 249, 0.05);
   }
 }
 
@@ -213,8 +253,8 @@
   font-weight: 600;
   padding: 1px 5px;
   border-radius: 4px;
-  background: $warning-weak-back;
-  color: $warning-strong;
+  background: rgba($accent-primary, 0.15);
+  color: $accent-primary;
   flex-shrink: 0;
 }
 
@@ -232,14 +272,15 @@
 .rx-tokens {
   display: flex;
   gap: 2px;
-  background: $base-strong;
+  background: $base-strong-down;
+  border: 1px solid $border-subtle;
   border-radius: $radius;
   padding: 2px;
 }
 
 .rx-tokens__tab {
   padding: 4px 12px;
-  border: none;
+  border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
   color: $faint-strong-up;
@@ -257,7 +298,9 @@
 
   &--active {
     color: $accent-primary;
-    background: $info-bg;
+    background: $accent-card-bg;
+    border-color: rgba($accent-primary, 0.25);
+    box-shadow: 0 0 8px rgba(143, 89, 249, 0.1);
   }
 }
 
@@ -269,7 +312,7 @@
   justify-content: center;
   width: 32px;
   height: 32px;
-  border: none;
+  border: 1px solid $border-subtle;
   border-radius: $radius;
   background: transparent;
   color: $faint-weak-down;
@@ -279,7 +322,8 @@
 
   &:hover {
     background: $base-strong-up;
-    color: $faint-weak;
+    color: $accent-primary;
+    border-color: rgba($accent-primary, 0.3);
   }
 }
 
@@ -301,17 +345,18 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
-  border: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid $border-subtle;
   border-radius: 6px;
-  background: $base-strong-up;
+  background: $base-strong-down;
   color: $faint-strong-up;
   cursor: pointer;
   transition: all $duration-fast;
 
   &:hover {
     background: $base-strong-up;
-    color: $faint-weak;
+    color: $accent-primary;
+    border-color: rgba($accent-primary, 0.3);
   }
 }

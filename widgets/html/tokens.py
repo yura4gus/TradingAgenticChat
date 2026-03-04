@@ -30,17 +30,17 @@ TOKENS: dict[str, str] = {
     "--rx-color-text": "#e6edf3",
     "--rx-color-text-secondary": "#8b949e",
     "--rx-color-text-muted": "#484f58",
-    # Accent colors
-    "--rx-color-primary": "#58a6ff",
-    "--rx-color-primary-hover": "#79c0ff",
+    # Accent colors (RateXAI purple)
+    "--rx-color-primary": "#8f59f9",
+    "--rx-color-primary-hover": "#ab58ff",
     "--rx-color-success": "#3fb950",
     "--rx-color-success-bg": "rgba(63,185,80,0.15)",
     "--rx-color-danger": "#f85149",
     "--rx-color-danger-bg": "rgba(248,81,73,0.15)",
     "--rx-color-warning": "#d29922",
     "--rx-color-warning-bg": "rgba(210,153,34,0.15)",
-    "--rx-color-info": "#58a6ff",
-    "--rx-color-info-bg": "rgba(88,166,255,0.15)",
+    "--rx-color-info": "#8f59f9",
+    "--rx-color-info-bg": "rgba(143,89,249,0.15)",
     # Semantic: trading
     "--rx-color-buy": "#3fb950",
     "--rx-color-buy-bg": "rgba(63,185,80,0.12)",
