@@ -1,29 +1,98 @@
 [project]
 enable_telemetry = false
+
+# List of environment variables to be provided by each user to use the app.
+user_env = []
+
+# Duration (in seconds) during which the session is saved when the connection is lost
+session_timeout = 3600
+
+# Duration (in seconds) of the user session expiry
+user_session_timeout = 1296000  # 15 days
+
+# Enable third parties caching (e.g., LangChain cache)
+cache = false
+
+# Whether to persist user environment variables (API keys) to the database
+persist_user_env = false
+
+# Whether to mask user environment variables (API keys) in the UI with password type
+mask_user_env = false
+
 # Allow cross-origin connections from custom frontends.
 # In production, restrict to your actual domain(s):
 #   allow_origins = ["https://app.ratex.ai", "https://ratex.ai"]
 allow_origins = ["http://localhost:5175", "http://localhost:3000"]
 
 [features]
-prompt_playground = false
+# Process and display HTML in messages.
 unsafe_allow_html = true
-spontaneous_file_upload = false
 
-[features.speech_to_text]
-enabled = false
+# Process and display mathematical expressions.
+latex = false
+
+# Autoscroll new user messages at the top of the window
+user_message_autoscroll = true
+
+# Autoscroll new assistant messages
+assistant_message_autoscroll = true
+
+# Automatically tag threads with the current chat profile
+auto_tag_thread = true
+
+# Allow users to edit their own messages
+edit_message = true
+
+# Allow users to share threads
+allow_thread_sharing = false
+
+# Enable favorite messages
+favorites = false
+
+[features.slack]
+reaction_on_message_received = false
+
+[features.spontaneous_file_upload]
+    enabled = true
+    accept = ["*/*"]
+    max_files = 20
+    max_size_mb = 500
+
+[features.audio]
+    enabled = false
+    sample_rate = 24000
+
+[features.mcp]
+    enabled = false
+
+[features.mcp.sse]
+    enabled = true
+
+[features.mcp.streamable-http]
+    enabled = true
+
+[features.mcp.stdio]
+    enabled = true
+    allowed_executables = [ "npx", "uvx" ]
 
 [UI]
 name = "RateXAI Trading Chat"
 description = "AI-powered trading control plane"
 default_collapse_content = true
-hide_cot = false
+confirm_new_chat = true
+cot = "full"
+alert_style = "classic"
 custom_js = "/public/auto-switch.js"
+logo_file_url = ""
+default_avatar_file_url = ""
 
 [UI.theme]
 layout = "wide"
 
 [UI.theme.dark]
-background = "#0d1117"
-paper = "#161b22"
+background = "#11161b"
+paper = "#1d2732"
 primary = "#901dea"
+
+[meta]
+generated_by = "2.9.6"
