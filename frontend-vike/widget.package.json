@@ -1,0 +1,53 @@
+{
+  "name": "@ratexai/chat-widget",
+  "version": "0.1.0",
+  "description": "RateXAI Trading Chat — embeddable React component & Web Component",
+  "license": "MIT",
+  "type": "module",
+  "main": "./ratexai-chat.cjs",
+  "module": "./ratexai-chat.js",
+  "unpkg": "./ratexai-chat.umd.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./ratexai-chat.js",
+      "require": "./ratexai-chat.cjs",
+      "types": "./index.d.ts"
+    },
+    "./register": {
+      "import": "./register.js",
+      "require": "./register.cjs"
+    },
+    "./style.css": "./style.css"
+  },
+  "files": [
+    "*.js",
+    "*.cjs",
+    "*.css",
+    "*.d.ts",
+    "*.map"
+  ],
+  "peerDependencies": {
+    "react": ">=18.0.0",
+    "react-dom": ">=18.0.0"
+  },
+  "keywords": [
+    "trading",
+    "chat",
+    "widget",
+    "web-component",
+    "react",
+    "chainlit",
+    "crypto",
+    "ratexai"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yura4gus/TradingAgenticChat"
+  },
+  "sideEffects": [
+    "./register.js",
+    "./register.cjs",
+    "./style.css"
+  ]
+}
