@@ -1,0 +1,317 @@
+// RateXAI Trading Chat — Sidebar & Navigation Styles
+//
+// Converted from sidebar.css — uses RateXAI design tokens,
+// SCSS nesting, typography mixins, and media-query helpers.
+
+@use 'colors' as *;
+@use 'vars' as *;
+@use 'text-size' as *;
+@use 'media-queries' as *;
+@use 'mixins' as *;
+
+// ─── Sidebar ────────────────────────────────────────────────────────
+
+.rx-sidebar {
+  width: 0;
+  min-width: 0;
+  height: 100%;
+  background: $base-strong-down;
+  border-right: 1px solid $border-subtle;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition: width 0.25s $easing-default, min-width 0.25s $easing-default;
+  flex-shrink: 0;
+
+  &--open {
+    width: $sidebar-width;
+    min-width: $sidebar-width;
+  }
+}
+
+// Mobile overlay
+.rx-sidebar-overlay {
+  display: none;
+}
+
+@include media($tablet-m) {
+  .rx-sidebar--open {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 100;
+    width: $sidebar-width;
+    min-width: $sidebar-width;
+  }
+
+  .rx-sidebar-overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    z-index: 99;
+  }
+}
+
+// ─── Sidebar header ─────────────────────────────────────────────────
+
+.rx-sidebar__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: $space-md;
+  border-bottom: 1px solid $border-subtle;
+  flex-shrink: 0;
+}
+
+.rx-sidebar__logo {
+  @include text-l-medium;
+  font-weight: 700;
+  color: $faint-weak;
+  white-space: nowrap;
+
+  span {
+    color: $accent-primary;
+  }
+}
+
+.rx-sidebar__close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: $radius;
+  background: transparent;
+  color: $faint-strong-up;
+  cursor: pointer;
+  transition: all $duration-fast;
+
+  &:hover {
+    background: $base-strong-up;
+    color: $faint-weak;
+  }
+}
+
+// ─── New chat button ────────────────────────────────────────────────
+
+.rx-sidebar__new-chat {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  margin: $space-sm $space-md;
+  padding: 10px $space-md;
+  background: transparent;
+  border: 1px dashed $border-default;
+  border-radius: $radius;
+  color: $faint-weak-down;
+  @include text-m-medium;
+  font-family: $font-family;
+  cursor: pointer;
+  transition: all $duration-fast;
+  white-space: nowrap;
+
+  &:hover {
+    border-color: $accent-primary;
+    color: $accent-primary;
+    background: $info-bg;
+  }
+}
+
+// ─── Search ─────────────────────────────────────────────────────────
+
+.rx-sidebar__search {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  margin: 0 $space-md $space-sm;
+  padding: $space-xs $space-sm;
+  background: $base-strong;
+  border: 1px solid $border-subtle;
+  border-radius: $radius;
+  color: $faint-strong-up;
+}
+
+.rx-sidebar__search-input {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: $faint-weak;
+  @include text-s-regular;
+  font-family: $font-family;
+
+  &::placeholder {
+    color: $faint-strong-up;
+  }
+}
+
+// ─── Chat list ──────────────────────────────────────────────────────
+
+.rx-sidebar__list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 $space-sm;
+}
+
+.rx-sidebar__empty {
+  text-align: center;
+  color: $faint-strong-up;
+  @include text-m-regular;
+  padding: $space-xl $space-md;
+}
+
+.rx-sidebar__group {
+  margin-bottom: $space-sm;
+}
+
+.rx-sidebar__group-label {
+  @include text-xs-medium;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: $faint-strong-up;
+  padding: $space-sm $space-sm $space-xs;
+}
+
+.rx-sidebar__item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: $space-sm;
+  margin-bottom: 2px;
+  background: transparent;
+  border: none;
+  border-radius: $radius;
+  color: $faint-weak;
+  font-family: $font-family;
+  cursor: pointer;
+  transition: background $duration-fast;
+
+  &:hover {
+    background: $base-strong-up;
+  }
+
+  &--active {
+    background: $info-bg;
+  }
+}
+
+.rx-sidebar__item-title {
+  @include text-m-medium;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  gap: $space-xs;
+}
+
+.rx-sidebar__item-asset {
+  display: inline-block;
+  @include text-xs-regular;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: $warning-weak-back;
+  color: $warning-strong;
+  flex-shrink: 0;
+}
+
+.rx-sidebar__item-preview {
+  @include text-s-regular;
+  color: $faint-strong-up;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+
+// ─── Token tabs ─────────────────────────────────────────────────────
+
+.rx-tokens {
+  display: flex;
+  gap: 2px;
+  background: $base-strong;
+  border-radius: $radius;
+  padding: 2px;
+}
+
+.rx-tokens__tab {
+  padding: 4px 12px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: $faint-strong-up;
+  @include text-s-regular;
+  font-weight: 600;
+  font-family: $font-mono;
+  cursor: pointer;
+  transition: all $duration-fast;
+  white-space: nowrap;
+
+  &:hover {
+    color: $faint-weak;
+    background: $base-strong-up;
+  }
+
+  &--active {
+    color: $accent-primary;
+    background: $info-bg;
+  }
+}
+
+// ─── Menu button (sidebar toggle) ───────────────────────────────────
+
+.rx-chat__menu-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: $radius;
+  background: transparent;
+  color: $faint-weak-down;
+  cursor: pointer;
+  transition: all $duration-fast;
+  flex-shrink: 0;
+
+  &:hover {
+    background: $base-strong-up;
+    color: $faint-weak;
+  }
+}
+
+// ─── Message actions (copy, reply) — shared with chat ───────────────
+
+.rx-bubble__actions {
+  display: flex;
+  gap: 2px;
+  margin-top: $space-xs;
+  opacity: 0;
+  transition: opacity $duration-fast;
+}
+
+.rx-bubble:hover .rx-bubble__actions {
+  opacity: 1;
+}
+
+.rx-bubble__action-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 6px;
+  background: $base-strong-up;
+  color: $faint-strong-up;
+  cursor: pointer;
+  transition: all $duration-fast;
+
+  &:hover {
+    background: $base-strong-up;
+    color: $faint-weak;
+  }
+}

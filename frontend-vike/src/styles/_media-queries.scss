@@ -1,0 +1,13 @@
+// RateXAI Design System — Media Queries & Breakpoints
+
+$mobile:    480px;
+$tablet-s:  640px;
+$tablet-m:  768px;
+$tablet-l:  1024px;
+$desktop:   1280px;
+
+@mixin media($breakpoint) {
+  @media (max-width: $breakpoint) {
+    @content;
+  }
+}

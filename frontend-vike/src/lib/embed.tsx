@@ -41,10 +41,10 @@ import { ChainlitAPI, ChainlitContext } from "@chainlit/react-client";
 import { ChatView } from "@/components/ChatView";
 
 // Import styles (extracted to style.css by Vite build)
-import "@/styles/global.css";
-import "@/styles/chat.css";
-import "@/styles/sidebar.css";
-import "@/styles/widgets.css";
+import "@/styles/global.scss";
+import "@/styles/chat.scss";
+import "@/styles/sidebar.scss";
+import "@/styles/widgets.scss";
 
 // ─── Types ────────────────────────────────────────────────────────────────
 

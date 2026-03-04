@@ -1,0 +1,80 @@
+// RateXAI Trading Chat — Widget Styles
+//
+// Converted from widgets.css — uses RateXAI design tokens
+// and gradient-border-card mixin for widget cards.
+
+@use 'colors' as *;
+@use 'vars' as *;
+@use 'media-queries' as *;
+@use 'mixins' as *;
+
+// ─── Widget container ───────────────────────────────────────────────
+
+.rx-widget-container {
+  width: 100%;
+  overflow-x: auto;
+
+  // Ensure server-rendered cards look correct
+  .rx-card {
+    margin: 0;
+    max-width: 100%;
+  }
+}
+
+// ─── Action buttons inside widgets ──────────────────────────────────
+
+.rx-widget-container [data-action] {
+  cursor: pointer;
+  transition: opacity $duration-fast, transform 0.1s;
+  user-select: none;
+
+  &:hover {
+    opacity: 0.85;
+  }
+
+  &:active {
+    transform: scale(0.97);
+  }
+
+  &[disabled] {
+    opacity: 0.4;
+    cursor: not-allowed;
+    pointer-events: none;
+  }
+}
+
+// ─── Collapsible sections ───────────────────────────────────────────
+
+.rx-section--collapsible .rx-section__title {
+  cursor: pointer;
+  user-select: none;
+
+  &::after {
+    content: "\25BE"; // ▾
+    margin-left: 8px;
+    font-size: 10px;
+    transition: transform $duration-normal;
+  }
+}
+
+.rx-section--collapsed {
+  .rx-section__title::after {
+    transform: rotate(-90deg);
+  }
+
+  .rx-section__body {
+    display: none;
+  }
+}
+
+// ─── Responsive widget scaling ──────────────────────────────────────
+
+@include media($tablet-s) {
+  .rx-widget-container {
+    font-size: 13px;
+
+    .rx-card {
+      border-radius: $radius;
+    }
+  }
+}

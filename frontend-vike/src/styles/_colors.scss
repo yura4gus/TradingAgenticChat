@@ -1,0 +1,58 @@
+// RateXAI Design System — Color Tokens
+//
+// Extracted from the legacy SCSS spec (scss.zip).
+// Variable naming follows the legacy convention: $category-intensity-modifier
+//
+// These map 1:1 to the CSS custom properties defined in global.scss.
+
+// ─── Base (backgrounds, surfaces) ─────────────────────────────────
+$base-strong:       #0d1117;  // Main app background
+$base-strong-down:  #161b22;  // Cards, sidebar, sections
+$base-strong-up:    #1c2129;  // Hover states, elevated surfaces
+
+// ─── Faint (text, secondary content) ──────────────────────────────
+$faint-weak-down:   #8b949e;  // Secondary text, muted labels
+$faint-strong-up:   #484f58;  // Very muted text, hints
+$faint-weak:        #e6edf3;  // Primary text (light)
+
+// ─── Border ───────────────────────────────────────────────────────
+$border-default:    #30363d;
+$border-subtle:     #21262d;
+
+// ─── Brand / Accent (purple) ──────────────────────────────────────
+$accent-primary:    #8f59f9;  // Main brand purple
+$accent-primary-hover: #ab58ff;
+$accent-dark:       #5b0e97;  // Progress bars, deep purple fills
+$accent-border:     #703da3;  // Gradient border start color
+$accent-glow:       rgba(143, 89, 249, 0.04);  // Soft glow fallback
+$accent-card-bg:    #121820;  // Card interior (from gradient spec)
+$accent-text:       #f1dfff;  // Light purple text on accented elements
+
+// ─── Semantic — Success ───────────────────────────────────────────
+$success-strong:    #3fb950;
+$success-weak:      #3fb950;
+$success-weak-down: #3fb950;
+$success-weak-back: rgba(63, 185, 80, 0.15);
+
+// ─── Semantic — Warning ───────────────────────────────────────────
+$warning-strong:    #d29922;
+$warning-weak-back: rgba(210, 153, 34, 0.15);
+
+// ─── Semantic — Critical / Danger ─────────────────────────────────
+$critic-strong:     #f85149;
+$critic-strong-back: rgba(248, 81, 73, 0.15);
+
+// ─── Trading ──────────────────────────────────────────────────────
+$buy-color:         #3fb950;
+$buy-bg:            rgba(63, 185, 80, 0.12);
+$sell-color:        #f85149;
+$sell-bg:           rgba(248, 81, 73, 0.12);
+
+// ─── Info ─────────────────────────────────────────────────────────
+$info-color:        #8f59f9;
+$info-bg:           rgba(143, 89, 249, 0.15);
+
+// ─── Shadows ──────────────────────────────────────────────────────
+$shadow-card:       0 1px 3px rgba(0, 0, 0, 0.4);
+$shadow-hover:      0 4px 12px rgba(0, 0, 0, 0.5);
+$shadow-glow:       inset 0 -4px 8px rgba(207, 95, 235, 0.1);
