@@ -24,7 +24,6 @@ from execution.financial_layer import FinancialLayer
 from llm.factory import create_llm_provider, get_available_providers
 from llm.provider import LLMProvider
 from mcp_bus.orchestrator import MCPOrchestrator
-from models.asset import Asset
 from models.position import Position
 from models.trade_plan import TradePlan
 from models.user_profile import (
@@ -85,7 +84,8 @@ class TradingChatClient:
             user_id: Unique user identifier.
             style: Trading style ("scalp", "day", "intraday", "swing", "long", "position").
             risk: Risk profile ("conservative", "balanced", "aggressive").
-            goals: List of goal strings ("protect", "opportunities", "execute", "narratives", "learn").
+            goals: List of goal strings
+                ("protect", "opportunities", "execute", "narratives", "learn").
 
         Returns:
             Fully configured UserProfile.
@@ -189,8 +189,12 @@ class TradingChatClient:
             "MARKET_MOOD": lambda: self._mcp.get_market_mood(asset),
             "WHALE_TRACKER": lambda: self._mcp.get_whale_tracker(asset),
             "TOKEN_ONCHAIN": lambda: self._mcp.get_token_onchain(asset),
-            "NARRATIVE_PULSE": lambda: self._mcp.get_narrative_pulse(kwargs.get("narrative", "Market")),
-            "PORTFOLIO_ANALYSIS": lambda: self._mcp.get_portfolio_analysis(kwargs.get("user_id", "")),
+            "NARRATIVE_PULSE": lambda: self._mcp.get_narrative_pulse(
+                kwargs.get("narrative", "Market")
+            ),
+            "PORTFOLIO_ANALYSIS": lambda: self._mcp.get_portfolio_analysis(
+                kwargs.get("user_id", "")
+            ),
             "BTC_ANALYSIS": lambda: self._mcp.get_btc_analysis(),
             "QUICK_STATS": lambda: self._mcp.get_quick_stats(asset),
             "FLOW_PRESSURE": lambda: self._mcp.get_flow_pressure(asset),

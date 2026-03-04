@@ -9,8 +9,7 @@ def render_confirm(data: ConfirmData) -> str:
     """Render a trade confirmation dialog as markdown."""
     side_label = data.side.upper()
     sl_pct = (
-        abs(data.stop_loss - data.entry_price) / data.entry_price * 100
-        if data.entry_price else 0
+        abs(data.stop_loss - data.entry_price) / data.entry_price * 100 if data.entry_price else 0
     )
 
     lines = [

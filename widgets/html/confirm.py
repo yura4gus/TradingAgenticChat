@@ -4,10 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from widgets.html.actions import ActionGroup, ActionVariant, callback_action, execute_action
 from widgets.html.base import (
-    CardHeader, WidgetCard, section, stat_row, format_usd, tag,
+    CardHeader,
+    WidgetCard,
+    format_usd,
+    stat_row,
+    tag,
 )
-from widgets.html.actions import ActionGroup, execute_action, callback_action, ActionVariant
 
 
 @dataclass
@@ -37,38 +41,44 @@ def render_confirm_html(data: ConfirmData, include_styles: bool = True) -> str:
     )
 
     # Trade summary
-    sl_pct = abs(data.stop_loss - data.entry_price) / data.entry_price * 100 if data.entry_price else 0
+    sl_pct = (
+        abs(data.stop_loss - data.entry_price) / data.entry_price * 100 if data.entry_price else 0
+    )
 
     body = (
-        f'<div style="padding:var(--rx-spacing-lg);background:var(--rx-color-bg-section);'
-        f'border-radius:var(--rx-radius-sm);border:1px solid var(--rx-color-border)">'
+        '<div style="padding:var(--rx-spacing-lg);background:var(--rx-color-bg-section);'
+        'border-radius:var(--rx-radius-sm);border:1px solid var(--rx-color-border)">'
     )
     body += stat_row("Asset", f"{data.asset} {tag(data.side.upper(), side_variant)}", raw=True)
     body += stat_row("Entry", format_usd(data.entry_price, compact=False))
     body += stat_row("Stop Loss", f"{format_usd(data.stop_loss, compact=False)} (-{sl_pct:.1f}%)")
 
     for tp in data.take_profits:
-        body += stat_row(tp.get("label", "TP"),
-                         format_usd(tp.get("price", 0), compact=False))
+        body += stat_row(tp.get("label", "TP"), format_usd(tp.get("price", 0), compact=False))
 
-    body += stat_row("Allocation", f"{data.allocation_pct:.1f}% ({format_usd(data.allocation_usd)})")
+    body += stat_row(
+        "Allocation", f"{data.allocation_pct:.1f}% ({format_usd(data.allocation_usd)})"
+    )
     body += stat_row("R:R", f"{data.risk_reward:.1f}x")
-    body += '</div>'
+    body += "</div>"
 
     # Warning
     body += (
-        f'<div class="rx-alert rx-alert--warning" style="margin-top:var(--rx-spacing-md)">'
-        f'<span>⚠️</span>'
-        f'<div style="font-size:var(--rx-font-size-sm)">'
-        f'This will place real orders. Review the parameters above before confirming.'
-        f'</div>'
-        f'</div>'
+        '<div class="rx-alert rx-alert--warning" style="margin-top:var(--rx-spacing-md)">'
+        "<span>⚠️</span>"
+        '<div style="font-size:var(--rx-font-size-sm)">'
+        "This will place real orders. Review the parameters above before confirming."
+        "</div>"
+        "</div>"
     )
 
-    actions = ActionGroup(actions=[
-        callback_action("Cancel", "cancel order", variant=ActionVariant.GHOST, icon="❌"),
-        execute_action("Confirm & Execute", data.plan_id, icon="🚀"),
-    ], layout="spread")
+    actions = ActionGroup(
+        actions=[
+            callback_action("Cancel", "cancel order", variant=ActionVariant.GHOST, icon="❌"),
+            execute_action("Confirm & Execute", data.plan_id, icon="🚀"),
+        ],
+        layout="spread",
+    )
 
     widget = WidgetCard(
         widget_type="CONFIRM",

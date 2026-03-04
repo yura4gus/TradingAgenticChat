@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 from models.widgets import TokenOnchainCard
-from widgets.html.base import (
-    CardHeader, CardMeta, WidgetCard, gauge_bar, section, split_bar, stat_row, tag, _esc,
-)
 from widgets.html.actions import ActionGroup, callback_action, navigate_action
-
+from widgets.html.base import (
+    CardHeader,
+    CardMeta,
+    WidgetCard,
+    _esc,
+    gauge_bar,
+    section,
+    split_bar,
+    stat_row,
+)
 
 FLAG_ICONS = {"check": "✅", "warning": "⚠️", "x": "❌"}
 
@@ -31,8 +37,9 @@ def render_token_onchain_html(card: TokenOnchainCard, include_styles: bool = Tru
     holdings_variant = "warning" if c.team_holdings_pct > 5 else ""
     creator_html += stat_row("Team holdings", f"{c.team_holdings_pct}%", variant=holdings_variant)
     sell_variant = "success" if c.last_team_sell_days > 7 else "danger"
-    creator_html += stat_row("Last team sell", f"{c.last_team_sell_days} days ago",
-                             variant=sell_variant)
+    creator_html += stat_row(
+        "Last team sell", f"{c.last_team_sell_days} days ago", variant=sell_variant
+    )
     body = section("Creator & Team", creator_html)
 
     # Buy/Sell pressure
@@ -42,8 +49,8 @@ def render_token_onchain_html(card: TokenOnchainCard, include_styles: bool = Tru
             f'<div style="margin:var(--rx-spacing-xs) 0">'
             f'<span style="font-size:var(--rx-font-size-xs);color:var(--rx-color-text-muted);'
             f'min-width:30px;display:inline-block">{p.period}</span>'
-            f'{split_bar(p.buy_pct, p.sell_pct, f"{p.buy_pct:.0f}%", f"{p.sell_pct:.0f}%")}'
-            f'</div>'
+            f"{split_bar(p.buy_pct, p.sell_pct, f'{p.buy_pct:.0f}%', f'{p.sell_pct:.0f}%')}"
+            f"</div>"
         )
     body += section("Buy/Sell Pressure", pressure_html)
 
@@ -56,26 +63,35 @@ def render_token_onchain_html(card: TokenOnchainCard, include_styles: bool = Tru
         variant = "success" if icon_key == "check" else ("danger" if icon_key == "x" else "warning")
         flags_html += (
             f'<div class="rx-alert rx-alert--{variant}">'
-            f'<span>{icon_str}</span>'
-            f'<span>{_esc(text)}</span>'
-            f'</div>'
+            f"<span>{icon_str}</span>"
+            f"<span>{_esc(text)}</span>"
+            f"</div>"
         )
     body += section("Risk Flags", flags_html)
 
     # Safety score
-    score_variant = "success" if card.safety_score >= 70 else (
-        "warning" if card.safety_score >= 40 else "danger"
+    score_variant = (
+        "success"
+        if card.safety_score >= 70
+        else ("warning" if card.safety_score >= 40 else "danger")
     )
-    body += section("Safety Score", gauge_bar(
-        card.safety_score, 100, variant=score_variant,
-        label=f"{card.safety_score}/100",
-    ))
+    body += section(
+        "Safety Score",
+        gauge_bar(
+            card.safety_score,
+            100,
+            variant=score_variant,
+            label=f"{card.safety_score}/100",
+        ),
+    )
 
     meta = CardMeta(confidence=card.meta.confidence, updated_ago=card.meta.updated_ago)
-    actions = ActionGroup(actions=[
-        callback_action("Trade", f"trade plan {card.asset}", icon="📈"),
-        navigate_action("Show on Chart", card.asset, view="chart"),
-    ])
+    actions = ActionGroup(
+        actions=[
+            callback_action("Trade", f"trade plan {card.asset}", icon="📈"),
+            navigate_action("Show on Chart", card.asset, view="chart"),
+        ]
+    )
 
     widget = WidgetCard(
         widget_type="TOKEN_ONCHAIN",

@@ -10,12 +10,10 @@ def render_idea_card(data: IdeaData) -> str:
     side_label = data.side.upper()
 
     sl_pct = (
-        abs(data.stop_loss - data.entry_price) / data.entry_price * 100
-        if data.entry_price else 0
+        abs(data.stop_loss - data.entry_price) / data.entry_price * 100 if data.entry_price else 0
     )
     tp_pct = (
-        abs(data.take_profit - data.entry_price) / data.entry_price * 100
-        if data.entry_price else 0
+        abs(data.take_profit - data.entry_price) / data.entry_price * 100 if data.entry_price else 0
     )
 
     lines = [

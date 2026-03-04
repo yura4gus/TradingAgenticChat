@@ -274,12 +274,8 @@ async def on_move_stop_breakeven(action: cl.Action):
 
     financial_layer: FinancialLayer = cl.user_session.get("financial_layer")
     async with cl.Step(name="Modify Stop", type="tool") as step:
-        step.output = (
-            f"Moving stop to breakeven (${position.entry_avg:,.2f})..."
-        )
-        result = await financial_layer.modify_stop(
-            action_value, position.entry_avg
-        )
+        step.output = f"Moving stop to breakeven (${position.entry_avg:,.2f})..."
+        result = await financial_layer.modify_stop(action_value, position.entry_avg)
 
     await cl.Message(
         content=(
@@ -333,9 +329,7 @@ async def _execute_template(template, params: dict, asset: Asset, profile: UserP
     """Execute a use case template with credit checks and access control."""
     from chat.handlers import TEMPLATE_HANDLERS
 
-    if template.requires_deposit and credit_manager.requires_deposit(
-        profile, template.credit_cost
-    ):
+    if template.requires_deposit and credit_manager.requires_deposit(profile, template.credit_cost):
         await cl.Message(content=credit_manager.render_deposit_prompt()).send()
         return
 
@@ -349,22 +343,16 @@ async def _execute_template(template, params: dict, asset: Asset, profile: UserP
     if handler:
         await handler(asset, profile, params)
     else:
-        await cl.Message(
-            content=f"Template `{template.name}` is not yet implemented."
-        ).send()
+        await cl.Message(content=f"Template `{template.name}` is not yet implemented.").send()
 
     credits_left = credit_manager.render_credits_status(profile)
     await cl.Message(content=f"*{credits_left}*").send()
 
     if profile.credits_balance <= 5 and profile.credits_balance > 0:
         if profile.deposit_amount_usd < 100:
-            await cl.Message(
-                content=credit_manager.render_first_value_prompt(profile)
-            ).send()
+            await cl.Message(content=credit_manager.render_first_value_prompt(profile)).send()
     elif profile.credits_balance <= 0:
-        await cl.Message(
-            content=credit_manager.render_exhausted_prompt(profile)
-        ).send()
+        await cl.Message(content=credit_manager.render_exhausted_prompt(profile)).send()
 
 
 # Re-export for use in app.py router

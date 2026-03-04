@@ -25,7 +25,9 @@ def render_onchain_event(card: OnchainEventCard, age: str = "") -> str:
     time_label = age or card.meta.updated_ago or ""
     time_str = f" ({time_label})" if time_label else ""
 
-    amount_str = f"${card.amount_usd / 1e6:.1f}M" if card.amount_usd >= 1e6 else f"${card.amount_usd:,.0f}"
+    amount_str = (
+        f"${card.amount_usd / 1e6:.1f}M" if card.amount_usd >= 1e6 else f"${card.amount_usd:,.0f}"
+    )
 
     lines = [f"**WHALE ALERT** — {card.asset}{time_str}\n"]
     lines.append(f"{amount_str} — {card.description}")

@@ -13,10 +13,10 @@ from integrations.base import (
     IntegrationHealth,
     IntegrationStatus,
 )
+from integrations.graphiti import GraphitiClient
 from integrations.knowledge_base import KnowledgeBaseClient
 from integrations.mcp_servers import MCPServerClient, MCPServerType
 from integrations.rlm import RLMClient
-from integrations.graphiti import GraphitiClient
 
 __all__ = [
     "BaseIntegration",

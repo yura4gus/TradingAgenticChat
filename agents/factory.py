@@ -12,14 +12,13 @@ Special case: UserGoal includes LEARN or NARRATIVES → ResearcherAgent
 from __future__ import annotations
 
 from agents.base import BaseAgent
-from agents.scalper_agent import ScalperAgent
 from agents.day_trader_agent import DayTraderAgent
-from agents.swing_agent import SwingAgent
-from agents.researcher_agent import ResearcherAgent
 from agents.institutional_agent import InstitutionalAgent
+from agents.researcher_agent import ResearcherAgent
+from agents.scalper_agent import ScalperAgent
+from agents.swing_agent import SwingAgent
 from llm.provider import LLMProvider
 from models.user_profile import TradingStyle, UserGoal, UserProfile
-
 
 _STYLE_TO_AGENT: dict[TradingStyle, type[BaseAgent]] = {
     TradingStyle.SCALP: ScalperAgent,

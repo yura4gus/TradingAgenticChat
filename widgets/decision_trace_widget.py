@@ -17,9 +17,7 @@ def render_decision_trace(data: DecisionTraceData) -> str:
         lines.append("| Source | Indicator | Value | Weight | Direction |")
         lines.append("|---|---|---|---|---|")
         for s in data.signals:
-            lines.append(
-                f"| {s.source} | {s.indicator} | {s.value} | {s.weight} | {s.direction} |"
-            )
+            lines.append(f"| {s.source} | {s.indicator} | {s.value} | {s.weight} | {s.direction} |")
 
     if data.critical_factors:
         lines.append("\n### Critical Factors\n")

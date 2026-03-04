@@ -2,7 +2,7 @@
 
 import pytest
 
-from context.snapshot import ContextSnapshot, build_snapshot, _derive_risk_flags
+from context.snapshot import _derive_risk_flags, build_snapshot
 
 
 @pytest.mark.asyncio

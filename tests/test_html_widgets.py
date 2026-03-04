@@ -1,43 +1,41 @@
 """Tests for HTML widget renderers."""
 
-import asyncio
-
 import pytest
 
 from mcp_bus.orchestrator import MCPOrchestrator
+from models.position import ExecutionStatus, OrderState, Position, PositionStatus
+from models.widgets import NewsCard, OnchainEventCard
 from widgets.html import (
-    render_market_mood_html,
-    render_whale_tracker_html,
-    render_token_onchain_html,
-    render_narrative_pulse_html,
-    render_portfolio_analysis_html,
     render_btc_analysis_html,
-    render_quick_stats_html,
+    render_compare_html,
+    render_confirm_html,
+    render_decision_trace_html,
     render_flow_pressure_html,
-    render_levels_html,
+    render_idea_card_html,
     render_indicators_html,
-    render_setup_card_html,
-    render_position_status_html,
+    render_levels_html,
+    render_market_mood_html,
+    render_narrative_pulse_html,
     render_news_html,
     render_onchain_event_html,
-    render_trade_receipt_html,
-    render_risk_warning_html,
-    render_compare_html,
-    render_decision_trace_html,
-    render_profile_update_html,
     render_orders_status_html,
-    render_idea_card_html,
-    render_confirm_html,
+    render_portfolio_analysis_html,
+    render_position_status_html,
+    render_profile_update_html,
+    render_quick_stats_html,
+    render_risk_warning_html,
+    render_setup_card_html,
+    render_token_onchain_html,
+    render_trade_receipt_html,
+    render_whale_tracker_html,
 )
-from widgets.html.trade_receipt import TradeReceiptData
-from widgets.html.risk_warning import RiskWarningData
-from widgets.html.compare import CompareData, CompareAsset
-from widgets.html.decision_trace import DecisionTraceData, TraceSignal
-from widgets.html.orders_status import OrdersStatusData, OrderInfo
-from widgets.html.idea_card import IdeaData
+from widgets.html.compare import CompareAsset, CompareData
 from widgets.html.confirm import ConfirmData
-from models.position import Position, OrderState, ExecutionStatus, PositionStatus
-from models.widgets import NewsCard, OnchainEventCard
+from widgets.html.decision_trace import DecisionTraceData, TraceSignal
+from widgets.html.idea_card import IdeaData
+from widgets.html.orders_status import OrderInfo, OrdersStatusData
+from widgets.html.risk_warning import RiskWarningData
+from widgets.html.trade_receipt import TradeReceiptData
 
 
 @pytest.fixture
@@ -128,16 +126,22 @@ async def test_indicators_html(orchestrator):
 
 
 async def test_setup_card_html():
-    from models.trade_plan import TradePlan, EntryOrder, TakeProfitLevel, OrderSide
+    from models.trade_plan import EntryOrder, OrderSide, TakeProfitLevel, TradePlan
 
     plan = TradePlan(
-        plan_id="test-plan", snapshot_id="snap-1", asset="ETH",
-        side=OrderSide.BUY, timeframe="4h", allocation_pct=5.0,
+        plan_id="test-plan",
+        snapshot_id="snap-1",
+        asset="ETH",
+        side=OrderSide.BUY,
+        timeframe="4h",
+        allocation_pct=5.0,
         allocation_risk_units=1.0,
         entries=[EntryOrder(price=3200, size_pct=100)],
-        stop_loss=3000, expected_rr=3.0,
+        stop_loss=3000,
+        expected_rr=3.0,
         take_profits=[TakeProfitLevel(price=3500, close_pct=50, label="TP1")],
-        thesis="Breakout above resistance", invalidation="Lose $3000",
+        thesis="Breakout above resistance",
+        invalidation="Lose $3000",
         cancel_conditions=["Price drops below $2950"],
     )
     html = render_setup_card_html(plan)
@@ -148,14 +152,20 @@ async def test_setup_card_html():
 
 async def test_position_status_html():
     pos = Position(
-        position_id="pos-1", plan_id="plan-1", asset="ETH", side="buy",
-        status=PositionStatus.OPEN, entry_avg=3200, current_price=3350,
-        unrealized_pnl=150, unrealized_pnl_pct=4.7,
+        position_id="pos-1",
+        plan_id="plan-1",
+        asset="ETH",
+        side="buy",
+        status=PositionStatus.OPEN,
+        entry_avg=3200,
+        current_price=3350,
+        unrealized_pnl=150,
+        unrealized_pnl_pct=4.7,
         orders=[
-            OrderState(order_id="o1", order_type="entry", price=3200,
-                       status=ExecutionStatus.FILLED),
-            OrderState(order_id="o2", order_type="stop", price=3000,
-                       status=ExecutionStatus.PLACED),
+            OrderState(
+                order_id="o1", order_type="entry", price=3200, status=ExecutionStatus.FILLED
+            ),
+            OrderState(order_id="o2", order_type="stop", price=3000, status=ExecutionStatus.PLACED),
         ],
         risk_warnings=["Position is 4.7% in profit"],
         suggestions=["Consider moving stop to breakeven"],
@@ -166,26 +176,33 @@ async def test_position_status_html():
 
 
 async def test_news_html():
-    card = NewsCard(headline="Fed holds rates", impact="medium",
-                    assets=["BTC", "ETH"], source="Reuters")
+    card = NewsCard(
+        headline="Fed holds rates", impact="medium", assets=["BTC", "ETH"], source="Reuters"
+    )
     html = render_news_html(card, age="15m ago")
     _assert_widget(html, "NEWS")
     assert "rx-widget--inline" in html
 
 
 async def test_onchain_event_html():
-    card = OnchainEventCard(description="$45M moved", amount_usd=45_000_000,
-                            context="Same wallets", asset="MULTI")
+    card = OnchainEventCard(
+        description="$45M moved", amount_usd=45_000_000, context="Same wallets", asset="MULTI"
+    )
     html = render_onchain_event_html(card, age="2m ago")
     _assert_widget(html, "ONCHAIN_EVENT")
 
 
 async def test_trade_receipt_html():
     data = TradeReceiptData(
-        asset="ETH", side="buy", avg_fill_price=3200, filled_qty=1.5,
-        total_cost_usd=4800, stop_loss=3000,
+        asset="ETH",
+        side="buy",
+        avg_fill_price=3200,
+        filled_qty=1.5,
+        total_cost_usd=4800,
+        stop_loss=3000,
         take_profits=[{"price": 3500, "label": "TP1"}],
-        unrealized_pnl=75, unrealized_pnl_pct=1.6,
+        unrealized_pnl=75,
+        unrealized_pnl_pct=1.6,
         position_id="pos-1",
         review_conditions=["Check if RSI stays above 50"],
     )
@@ -195,11 +212,13 @@ async def test_trade_receipt_html():
 
 async def test_risk_warning_html():
     data = RiskWarningData(
-        severity="critical", title="Drawdown Alert",
+        severity="critical",
+        title="Drawdown Alert",
         description="Portfolio is down 8% today",
         trigger="Daily drawdown exceeded 7% threshold",
         suggested_actions=["Reduce position sizes", "Tighten stops"],
-        asset="BTC", position_id="pos-1",
+        asset="BTC",
+        position_id="pos-1",
     )
     html = render_risk_warning_html(data)
     _assert_widget(html, "RISK_WARNING")
@@ -208,12 +227,22 @@ async def test_risk_warning_html():
 
 async def test_compare_html():
     data = CompareData(
-        asset_a=CompareAsset(symbol="ETH", price=3250, change_24h_pct=1.8,
-                             trend="uptrend", smart_money_flow="+$2.1M",
-                             risk_score=35),
-        asset_b=CompareAsset(symbol="SOL", price=142, change_24h_pct=5.2,
-                             trend="bullish", smart_money_flow="+$800K",
-                             risk_score=55),
+        asset_a=CompareAsset(
+            symbol="ETH",
+            price=3250,
+            change_24h_pct=1.8,
+            trend="uptrend",
+            smart_money_flow="+$2.1M",
+            risk_score=35,
+        ),
+        asset_b=CompareAsset(
+            symbol="SOL",
+            price=142,
+            change_24h_pct=5.2,
+            trend="bullish",
+            smart_money_flow="+$800K",
+            risk_score=55,
+        ),
         conclusion="ETH is safer; SOL has more upside potential",
         better_for_style={"Swing": "ETH", "Scalp": "SOL"},
     )
@@ -224,10 +253,13 @@ async def test_compare_html():
 
 async def test_decision_trace_html():
     data = DecisionTraceData(
-        asset="BTC", decision="BUY", confidence=78,
+        asset="BTC",
+        decision="BUY",
+        confidence=78,
         signals=[
-            TraceSignal(source="technical", indicator="RSI", value="32",
-                        weight="high", direction="bullish"),
+            TraceSignal(
+                source="technical", indicator="RSI", value="32", weight="high", direction="bullish"
+            ),
         ],
         critical_factors=["RSI oversold + whale accumulation"],
         risk_flags=["High volatility environment"],
@@ -241,8 +273,7 @@ async def test_profile_update_html():
     from trading_chat import TradingChatClient, TradingChatConfig
 
     client = TradingChatClient(TradingChatConfig())
-    profile = client.create_profile(style="swing", risk="balanced",
-                                    goals=["opportunities"])
+    profile = client.create_profile(style="swing", risk="balanced", goals=["opportunities"])
     html = render_profile_update_html(profile)
     _assert_widget(html, "PROFILE_UPDATE")
     assert "Swing" in html
@@ -252,10 +283,19 @@ async def test_orders_status_html():
     data = OrdersStatusData(
         asset="ETH",
         orders=[
-            OrderInfo(order_id="o1", order_type="entry", asset="ETH",
-                      side="buy", price=3200, filled_pct=0, status="pending"),
+            OrderInfo(
+                order_id="o1",
+                order_type="entry",
+                asset="ETH",
+                side="buy",
+                price=3200,
+                filled_pct=0,
+                status="pending",
+            ),
         ],
-        total_pending=1, total_filled=0, avg_fill_price=0,
+        total_pending=1,
+        total_filled=0,
+        avg_fill_price=0,
     )
     html = render_orders_status_html(data)
     _assert_widget(html, "ORDERS_STATUS")
@@ -263,10 +303,16 @@ async def test_orders_status_html():
 
 async def test_idea_card_html():
     data = IdeaData(
-        asset="SOL", side="buy", timeframe="4h", entry_price=142,
-        stop_loss=135, take_profit=160, confidence=72,
+        asset="SOL",
+        side="buy",
+        timeframe="4h",
+        entry_price=142,
+        stop_loss=135,
+        take_profit=160,
+        confidence=72,
         thesis="Breakout above $140 resistance",
-        risk_reward=2.6, tags=["breakout", "momentum"],
+        risk_reward=2.6,
+        tags=["breakout", "momentum"],
     )
     html = render_idea_card_html(data)
     _assert_widget(html, "IDEA_CARD")
@@ -275,9 +321,14 @@ async def test_idea_card_html():
 
 async def test_confirm_html():
     data = ConfirmData(
-        asset="ETH", side="buy", entry_price=3200, stop_loss=3000,
+        asset="ETH",
+        side="buy",
+        entry_price=3200,
+        stop_loss=3000,
         take_profits=[{"price": 3500, "label": "TP1"}],
-        allocation_pct=5.0, allocation_usd=2400, risk_reward=3.0,
+        allocation_pct=5.0,
+        allocation_usd=2400,
+        risk_reward=3.0,
         plan_id="plan-1",
     )
     html = render_confirm_html(data)

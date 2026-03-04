@@ -3,7 +3,7 @@
 import pytest
 
 from models.user_profile import RiskProfile, TradingGoal, TradingStyle
-from onboarding.auto_config import build_auto_config, build_rm_defaults, build_hotkeys
+from onboarding.auto_config import build_auto_config, build_hotkeys, build_rm_defaults
 
 
 @pytest.mark.parametrize(
@@ -59,9 +59,7 @@ def test_hedging_uses_fixed_stops():
 
 
 def test_widget_config_compact_for_scalp():
-    _, _, widget = build_auto_config(
-        TradingGoal.TRADING, TradingStyle.SCALP, RiskProfile.BALANCED
-    )
+    _, _, widget = build_auto_config(TradingGoal.TRADING, TradingStyle.SCALP, RiskProfile.BALANCED)
     assert widget.compact_mode is True
     assert widget.auto_refresh_seconds == 5
 

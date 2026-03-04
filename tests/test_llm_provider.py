@@ -2,13 +2,13 @@
 
 import pytest
 
-from llm.provider import ClaudeProvider, DemoProvider, LLMResponse, QwenProvider
 from llm.factory import create_llm_provider, get_available_providers
-
+from llm.provider import ClaudeProvider, DemoProvider, LLMResponse, QwenProvider
 
 # ---------------------------------------------------------------------------
 # LLMResponse
 # ---------------------------------------------------------------------------
+
 
 def test_llm_response_fields():
     r = LLMResponse(text="hello", model="test-1", provider="demo")
@@ -26,6 +26,7 @@ def test_llm_response_with_usage():
 # ---------------------------------------------------------------------------
 # DemoProvider
 # ---------------------------------------------------------------------------
+
 
 def test_demo_provider_is_available():
     p = DemoProvider()
@@ -45,6 +46,7 @@ async def test_demo_provider_generate():
 # ---------------------------------------------------------------------------
 # ClaudeProvider
 # ---------------------------------------------------------------------------
+
 
 def test_claude_provider_not_available_without_key():
     p = ClaudeProvider(api_key="")
@@ -67,6 +69,7 @@ def test_claude_provider_custom_model():
 # QwenProvider
 # ---------------------------------------------------------------------------
 
+
 def test_qwen_provider_available():
     p = QwenProvider(base_url="http://localhost:11434/v1")
     assert p.is_available is True
@@ -86,6 +89,7 @@ def test_qwen_provider_not_available_without_url():
 # ---------------------------------------------------------------------------
 # Factory
 # ---------------------------------------------------------------------------
+
 
 def test_factory_auto_claude():
     """Auto mode with valid Claude key → ClaudeProvider."""
@@ -143,6 +147,7 @@ def test_factory_explicit_demo():
 # ---------------------------------------------------------------------------
 # Available providers
 # ---------------------------------------------------------------------------
+
 
 def test_available_providers_minimal():
     providers = get_available_providers()

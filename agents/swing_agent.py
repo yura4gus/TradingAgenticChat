@@ -30,9 +30,7 @@ Swing Trader specific rules:
 - Prefer high-conviction setups with clear invalidation
 """
 
-    def _demo_plan(
-        self, snapshot: ContextSnapshot, profile: UserProfile
-    ) -> TradePlan:
+    def _demo_plan(self, snapshot: ContextSnapshot, profile: UserProfile) -> TradePlan:
         p = self._base_plan_params(snapshot, profile)
         price, atr, side = p["price"], p["atr"], p["side"]
         supports, resistances = p["supports"], p["resistances"]
@@ -49,16 +47,28 @@ Swing Trader specific rules:
             entry1 = supports[0] if supports else price * 0.98
             entry2 = supports[1] if len(supports) > 1 else entry1 * 0.97
             stop = entry2 - stop_distance * 0.3  # Below second support
-            tp_prices = resistances[:3] if len(resistances) >= 3 else [
-                price * 1.05, price * 1.10, price * 1.18,
-            ]
+            tp_prices = (
+                resistances[:3]
+                if len(resistances) >= 3
+                else [
+                    price * 1.05,
+                    price * 1.10,
+                    price * 1.18,
+                ]
+            )
         else:
             entry1 = resistances[0] if resistances else price * 1.02
             entry2 = resistances[1] if len(resistances) > 1 else entry1 * 1.03
             stop = entry2 + stop_distance * 0.3
-            tp_prices = list(reversed(supports[:3])) if len(supports) >= 3 else [
-                price * 0.95, price * 0.90, price * 0.82,
-            ]
+            tp_prices = (
+                list(reversed(supports[:3]))
+                if len(supports) >= 3
+                else [
+                    price * 0.95,
+                    price * 0.90,
+                    price * 0.82,
+                ]
+            )
 
         avg_entry = entry1 * 0.6 + entry2 * 0.4
         actual_stop_dist = abs(avg_entry - stop)
@@ -88,7 +98,8 @@ Swing Trader specific rules:
                 f"Swing {'long' if side == OrderSide.BUY else 'short'} on {snapshot.asset}. "
                 f"Weekly trend: {p['trend']}. RSI(14): {indicators.get('RSI_14', 'N/A')}. "
                 f"Staged entry at key structure levels with wide targets. "
-                f"On-chain data supports {'accumulation' if side == OrderSide.BUY else 'distribution'}."
+                f"On-chain data supports "
+                f"{'accumulation' if side == OrderSide.BUY else 'distribution'}."
             ),
             invalidation=(
                 f"Weekly close {'below' if side == OrderSide.BUY else 'above'} "

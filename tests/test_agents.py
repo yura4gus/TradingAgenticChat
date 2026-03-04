@@ -1,11 +1,11 @@
 """Tests for V7.0 agent personas and factory."""
 
-from agents.scalper_agent import ScalperAgent
 from agents.day_trader_agent import DayTraderAgent
-from agents.swing_agent import SwingAgent
-from agents.researcher_agent import ResearcherAgent
-from agents.institutional_agent import InstitutionalAgent
 from agents.factory import create_agent, get_agent_class
+from agents.institutional_agent import InstitutionalAgent
+from agents.researcher_agent import ResearcherAgent
+from agents.scalper_agent import ScalperAgent
+from agents.swing_agent import SwingAgent
 from context.snapshot import ContextSnapshot
 from models.user_profile import (
     AnalysisConfig,
@@ -28,8 +28,12 @@ def _make_profile(
         risk_profile=RiskProfile.BALANCED,
         goals=goals or [UserGoal.OPPORTUNITIES],
         risk_config=RiskConfig(
-            risk_per_trade_pct=1.0, max_drawdown_pct=5.0, max_daily_trades=8,
-            stop_loss_type="atr", trailing_stop=True, max_position_size_pct=12.0,
+            risk_per_trade_pct=1.0,
+            max_drawdown_pct=5.0,
+            max_daily_trades=8,
+            stop_loss_type="atr",
+            trailing_stop=True,
+            max_position_size_pct=12.0,
         ),
         analysis_config=AnalysisConfig(
             default_timeframes=["15m", "1h", "4h"],

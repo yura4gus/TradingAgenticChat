@@ -4,10 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from widgets.html.actions import ActionGroup, callback_action, navigate_action
 from widgets.html.base import (
-    CardHeader, WidgetCard, section, tag, format_usd, format_pct, _esc,
+    CardHeader,
+    WidgetCard,
+    _esc,
+    format_usd,
+    tag,
 )
-from widgets.html.actions import ActionGroup, navigate_action, callback_action
 
 
 @dataclass
@@ -39,8 +43,12 @@ def render_idea_card_html(data: IdeaData, include_styles: bool = True) -> str:
     )
 
     # Entry / SL / TP
-    sl_pct = abs(data.stop_loss - data.entry_price) / data.entry_price * 100 if data.entry_price else 0
-    tp_pct = abs(data.take_profit - data.entry_price) / data.entry_price * 100 if data.entry_price else 0
+    sl_pct = (
+        abs(data.stop_loss - data.entry_price) / data.entry_price * 100 if data.entry_price else 0
+    )
+    tp_pct = (
+        abs(data.take_profit - data.entry_price) / data.entry_price * 100 if data.entry_price else 0
+    )
 
     body = (
         f'<div style="display:flex;justify-content:space-between;'
@@ -48,42 +56,42 @@ def render_idea_card_html(data: IdeaData, include_styles: bool = True) -> str:
         # Entry
         f'<div style="text-align:center;flex:1">'
         f'<div style="font-size:var(--rx-font-size-xs);color:var(--rx-color-text-muted)">'
-        f'Entry</div>'
+        f"Entry</div>"
         f'<div style="font-family:var(--rx-font-mono);font-weight:var(--rx-font-weight-semibold)">'
-        f'{format_usd(data.entry_price, compact=False)}</div>'
-        f'</div>'
+        f"{format_usd(data.entry_price, compact=False)}</div>"
+        f"</div>"
         # Stop
         f'<div style="text-align:center;flex:1">'
         f'<div style="font-size:var(--rx-font-size-xs);color:var(--rx-color-danger)">Stop</div>'
         f'<div style="font-family:var(--rx-font-mono);color:var(--rx-color-danger)">'
-        f'{format_usd(data.stop_loss, compact=False)}</div>'
+        f"{format_usd(data.stop_loss, compact=False)}</div>"
         f'<div style="font-size:var(--rx-font-size-xs)">(-{sl_pct:.1f}%)</div>'
-        f'</div>'
+        f"</div>"
         # Target
         f'<div style="text-align:center;flex:1">'
         f'<div style="font-size:var(--rx-font-size-xs);color:var(--rx-color-success)">Target</div>'
         f'<div style="font-family:var(--rx-font-mono);color:var(--rx-color-success)">'
-        f'{format_usd(data.take_profit, compact=False)}</div>'
+        f"{format_usd(data.take_profit, compact=False)}</div>"
         f'<div style="font-size:var(--rx-font-size-xs)">(+{tp_pct:.1f}%)</div>'
-        f'</div>'
-        f'</div>'
+        f"</div>"
+        f"</div>"
     )
 
     # R:R badge
     body += (
         f'<div style="text-align:center;margin-bottom:var(--rx-spacing-md)">'
-        f'{tag(f"R:R {data.risk_reward:.1f}x", "success" if data.risk_reward >= 2 else "warning")}'
-        f'</div>'
+        f"{tag(f'R:R {data.risk_reward:.1f}x', 'success' if data.risk_reward >= 2 else 'warning')}"
+        f"</div>"
     )
 
     # Thesis
     if data.thesis:
         body += (
             f'<div style="font-size:var(--rx-font-size-sm);color:var(--rx-color-text-secondary);'
-            f'padding:var(--rx-spacing-sm);background:var(--rx-color-bg-section);'
+            f"padding:var(--rx-spacing-sm);background:var(--rx-color-bg-section);"
             f'border-radius:var(--rx-radius-sm)">'
-            f'\U0001f4a1 {_esc(data.thesis)}'
-            f'</div>'
+            f"\U0001f4a1 {_esc(data.thesis)}"
+            f"</div>"
         )
 
     # Tags
@@ -94,10 +102,12 @@ def render_idea_card_html(data: IdeaData, include_styles: bool = True) -> str:
             f'gap:var(--rx-spacing-xs);flex-wrap:wrap">{tags_html}</div>'
         )
 
-    actions = ActionGroup(actions=[
-        navigate_action(f"Open {data.asset} Chat", data.asset, icon="💬"),
-        callback_action("View Full Setup", f"setup {data.asset}", icon="📈"),
-    ])
+    actions = ActionGroup(
+        actions=[
+            navigate_action(f"Open {data.asset} Chat", data.asset, icon="💬"),
+            callback_action("View Full Setup", f"setup {data.asset}", icon="📈"),
+        ]
+    )
 
     widget = WidgetCard(
         widget_type="IDEA_CARD",

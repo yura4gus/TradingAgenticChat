@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from widgets.html.actions import ActionGroup, ActionVariant, callback_action
 from widgets.html.base import (
-    CardHeader, WidgetCard, section, tag, _esc,
+    CardHeader,
+    WidgetCard,
+    _esc,
+    section,
 )
-from widgets.html.actions import ActionGroup, callback_action, ActionVariant
 
 
 @dataclass
@@ -39,19 +42,19 @@ def render_risk_warning_html(data: RiskWarningData, include_styles: bool = True)
     body = (
         f'<div class="rx-alert rx-alert--{variant}">'
         f'<span style="font-size:var(--rx-font-size-lg)">{icon}</span>'
-        f'<div>'
+        f"<div>"
         f'<div style="font-weight:var(--rx-font-weight-bold)">{_esc(data.title)}</div>'
         f'<div style="font-size:var(--rx-font-size-sm);margin-top:var(--rx-spacing-xs)">'
-        f'{_esc(data.description)}</div>'
-        f'</div>'
-        f'</div>'
+        f"{_esc(data.description)}</div>"
+        f"</div>"
+        f"</div>"
     )
 
     if data.trigger:
         body += (
             f'<div style="font-size:var(--rx-font-size-sm);color:var(--rx-color-text-muted);'
             f'padding:var(--rx-spacing-sm) 0">'
-            f'<strong>Trigger:</strong> {_esc(data.trigger)}</div>'
+            f"<strong>Trigger:</strong> {_esc(data.trigger)}</div>"
         )
 
     # Suggested actions
@@ -60,22 +63,27 @@ def render_risk_warning_html(data: RiskWarningData, include_styles: bool = True)
         for i, action_text in enumerate(data.suggested_actions, 1):
             actions_html += (
                 f'<div style="display:flex;align-items:center;gap:var(--rx-spacing-sm);'
-                f'padding:var(--rx-spacing-sm);background:var(--rx-color-bg-section);'
+                f"padding:var(--rx-spacing-sm);background:var(--rx-color-bg-section);"
                 f'border-radius:var(--rx-radius-sm);margin:var(--rx-spacing-xs) 0">'
                 f'<span style="font-weight:var(--rx-font-weight-bold);'
                 f'color:var(--rx-color-primary)">{i}</span>'
                 f'<span style="font-size:var(--rx-font-size-sm)">{_esc(action_text)}</span>'
-                f'</div>'
+                f"</div>"
             )
         body += section("Suggested Actions", actions_html)
 
-    actions = ActionGroup(actions=[
-        callback_action("Reduce Exposure", f"reduce exposure {data.asset}",
-                        variant=ActionVariant.DANGER, icon="🛡️"),
-        callback_action("Tighten Stop", f"tighten stop {data.position_id}",
-                        icon="🔒"),
-        callback_action("Dismiss", "dismiss warning"),
-    ])
+    actions = ActionGroup(
+        actions=[
+            callback_action(
+                "Reduce Exposure",
+                f"reduce exposure {data.asset}",
+                variant=ActionVariant.DANGER,
+                icon="🛡️",
+            ),
+            callback_action("Tighten Stop", f"tighten stop {data.position_id}", icon="🔒"),
+            callback_action("Dismiss", "dismiss warning"),
+        ]
+    )
 
     widget = WidgetCard(
         widget_type="RISK_WARNING",

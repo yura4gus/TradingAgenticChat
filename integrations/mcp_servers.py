@@ -86,7 +86,9 @@ class MCPServerClient(BaseIntegration):
     async def health_check(self) -> IntegrationHealth:
         return IntegrationHealth(
             name=self.name,
-            status=IntegrationStatus.CONNECTED if self._connected else IntegrationStatus.DISCONNECTED,
+            status=IntegrationStatus.CONNECTED
+            if self._connected
+            else IntegrationStatus.DISCONNECTED,
             message=f"{self.server_type.value} MCP ready" if self._connected else "Not configured",
         )
 

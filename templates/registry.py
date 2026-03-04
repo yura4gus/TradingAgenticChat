@@ -81,7 +81,6 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="Run 5-screen smart onboarding: risk, style, goals, RM defaults",
         widget_types=["PROFILE_UPDATE"],
     ),
-
     # 2. Asset snapshot
     UseCaseTemplate(
         name="asset_snapshot",
@@ -96,10 +95,15 @@ TEMPLATES: list[UseCaseTemplate] = [
         ],
         credit_cost="analyze",
         description="Full asset snapshot: TA, on-chain, news, sentiment, risk flags",
-        widget_types=["QUICK_STATS", "FLOW_PRESSURE", "MARKET_MOOD",
-                       "LEVELS", "INDICATORS", "WHALE_TRACKER"],
+        widget_types=[
+            "QUICK_STATS",
+            "FLOW_PRESSURE",
+            "MARKET_MOOD",
+            "LEVELS",
+            "INDICATORS",
+            "WHALE_TRACKER",
+        ],
     ),
-
     # 3. Quick research
     UseCaseTemplate(
         name="quick_research",
@@ -115,7 +119,6 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="Quick research brief: causes, sources, scenarios, monitoring points",
         widget_types=["NEWS", "MARKET_MOOD"],
     ),
-
     # 4. Portfolio dashboard
     UseCaseTemplate(
         name="portfolio_analysis",
@@ -133,7 +136,6 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="Holdings, allocation, PnL, exposure by asset/sector, concentration warnings",
         widget_types=["PORTFOLIO_ANALYSIS"],
     ),
-
     # 5. Risk overview
     UseCaseTemplate(
         name="risk_overview",
@@ -152,7 +154,6 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="Drawdown, VaR proxy, largest risks, hedge suggestions",
         widget_types=["PORTFOLIO_ANALYSIS", "RISK_WARNING"],
     ),
-
     # 6. Orders status
     UseCaseTemplate(
         name="orders_status",
@@ -168,7 +169,6 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="Pending/filled/partial/cancelled orders with fill prices and linked SL/TP",
         widget_types=["ORDERS_STATUS"],
     ),
-
     # 7. Pre-trade analysis
     UseCaseTemplate(
         name="pre_trade",
@@ -183,7 +183,6 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="Snapshot + ready preset entry/SL/TP + risk/reward + invalidation",
         widget_types=["QUICK_STATS", "LEVELS", "INDICATORS", "SETUP"],
     ),
-
     # 8. One-click confirm
     UseCaseTemplate(
         name="confirm_execute",
@@ -202,10 +201,8 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="Confirm widget with parameters, one confirmation step",
         widget_types=["CONFIRM"],
     ),
-
     # 9. Batch execution (handled by financial layer after confirm)
     # Not user-triggered — system flow after confirm_execute
-
     # 10. Cancel orders
     UseCaseTemplate(
         name="cancel_orders",
@@ -220,7 +217,6 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="Find orders, show what will be cancelled, confirm, cancel, show status",
         widget_types=["ORDERS_STATUS"],
     ),
-
     # 11. Position management
     UseCaseTemplate(
         name="position_management",
@@ -239,7 +235,6 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="Move stop, partial take, hold, invalidate, reduce exposure",
         widget_types=["POSITION_STATUS"],
     ),
-
     # 12. Risk warning (auto-triggered)
     UseCaseTemplate(
         name="risk_warning",
@@ -249,7 +244,6 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="Auto-alert on drawdown, exposure breach, frequency, emotional patterns",
         widget_types=["RISK_WARNING"],
     ),
-
     # 13. Level monitoring (auto-triggered)
     UseCaseTemplate(
         name="level_monitoring",
@@ -264,7 +258,6 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="Background level/trigger monitoring with alert events",
         widget_types=["LEVELS"],
     ),
-
     # 14. AI trade ideas
     UseCaseTemplate(
         name="trade_ideas",
@@ -281,10 +274,8 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="2-5 idea cards with entry/SL/TP, confidence, rationale",
         widget_types=["IDEA_CARD"],
     ),
-
     # 15. Cross-asset navigation (UI-triggered via idea card click)
     # Not user-text-triggered — handled by navigate action
-
     # 16. Asset comparison
     UseCaseTemplate(
         name="compare",
@@ -297,7 +288,6 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="Side-by-side metrics, risk, trend, smart money, style preference",
         widget_types=["COMPARE"],
     ),
-
     # 17. Trade receipt (auto after execution)
     UseCaseTemplate(
         name="trade_receipt",
@@ -307,7 +297,6 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="Post-execution: fill price, PnL, levels, review conditions",
         widget_types=["TRADE_RECEIPT"],
     ),
-
     # 18. Analysis-only mode
     UseCaseTemplate(
         name="analysis_only",
@@ -324,7 +313,6 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="Same presets/widgets but export/simulate/save instead of execute",
         widget_types=["SETUP", "LEVELS", "INDICATORS"],
     ),
-
     # 19. Decision audit
     UseCaseTemplate(
         name="decision_audit",
@@ -341,7 +329,6 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="Signals used, weights, critical factors, risk flags",
         widget_types=["DECISION_TRACE"],
     ),
-
     # 20. Profile recast
     UseCaseTemplate(
         name="profile_recast",
@@ -357,9 +344,7 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="Update profile, recalculate defaults, apply to future presets",
         widget_types=["PROFILE_UPDATE"],
     ),
-
     # Existing templates that cover additional angles
-
     UseCaseTemplate(
         name="daily_alpha",
         triggers=[
@@ -374,7 +359,6 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="Top movers + narratives + 2-3 setup cards + mood",
         widget_types=["MARKET_MOOD", "NARRATIVE_PULSE", "IDEA_CARD"],
     ),
-
     UseCaseTemplate(
         name="token_safety",
         triggers=[
@@ -388,7 +372,6 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="On-chain deep dive, safety score, risk flags",
         widget_types=["TOKEN_ONCHAIN"],
     ),
-
     UseCaseTemplate(
         name="rebalance",
         triggers=[
@@ -403,7 +386,6 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="Show current allocation, calculate trades, execute rebalance",
         widget_types=["PORTFOLIO_ANALYSIS", "CONFIRM"],
     ),
-
     UseCaseTemplate(
         name="sentiment",
         triggers=[
@@ -419,7 +401,6 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="Social sentiment, funding rates, fear/greed breakdown",
         widget_types=["MARKET_MOOD"],
     ),
-
     UseCaseTemplate(
         name="whale_tracker",
         triggers=[
@@ -433,7 +414,6 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="Supply distribution, whale flows, notable transactions",
         widget_types=["WHALE_TRACKER"],
     ),
-
     UseCaseTemplate(
         name="narrative",
         triggers=[
@@ -448,7 +428,6 @@ TEMPLATES: list[UseCaseTemplate] = [
         description="Weekly catalysts, sector movement, catch-up plays",
         widget_types=["NARRATIVE_PULSE"],
     ),
-
     UseCaseTemplate(
         name="btc_analysis",
         triggers=[
@@ -465,10 +444,7 @@ TEMPLATES: list[UseCaseTemplate] = [
 
 # Make trigger patterns use regex when they contain regex syntax
 for t in TEMPLATES:
-    t.triggers = [
-        f"re:{tr}" if any(c in tr for c in r"(?+*\[") else tr
-        for tr in t.triggers
-    ]
+    t.triggers = [f"re:{tr}" if any(c in tr for c in r"(?+*\[") else tr for tr in t.triggers]
 
 
 class TemplateRegistry:

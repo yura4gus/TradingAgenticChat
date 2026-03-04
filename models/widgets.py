@@ -54,9 +54,7 @@ class MarketMoodCard(BaseModel):
     card_type: str = "MARKET_MOOD"
     asset: str
     mood: MoodData
-    signals: dict[str, list[MoodSignal]] = Field(
-        default_factory=lambda: {"fear": [], "greed": []}
-    )
+    signals: dict[str, list[MoodSignal]] = Field(default_factory=lambda: {"fear": [], "greed": []})
     components: MoodComponents = Field(default_factory=MoodComponents)
     meta: CardMeta = Field(default_factory=CardMeta)
 

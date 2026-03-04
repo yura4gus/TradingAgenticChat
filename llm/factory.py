@@ -22,8 +22,8 @@ def _is_placeholder_key(key: str) -> bool:
 def _qwen_reachable(base_url: str, timeout: float = 2.0) -> bool:
     """Quick synchronous check whether the Qwen endpoint is reachable."""
     try:
-        import urllib.request
         import urllib.error
+        import urllib.request
 
         url = base_url.rstrip("/") + "/models"
         req = urllib.request.Request(url, method="GET")
@@ -76,8 +76,7 @@ def create_llm_provider(
 
     if _is_placeholder_key(anthropic_api_key):
         logger.warning(
-            "ANTHROPIC_API_KEY looks like a placeholder — "
-            "falling back to next available provider"
+            "ANTHROPIC_API_KEY looks like a placeholder — falling back to next available provider"
         )
 
     if qwen_base_url:

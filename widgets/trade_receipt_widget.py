@@ -17,8 +17,9 @@ def render_trade_receipt(data: TradeReceiptData) -> str:
         f"| Avg Fill | ${data.avg_fill_price:,.2f} |",
         f"| Quantity | {data.filled_qty:.4f} |",
         f"| Total Cost | ${data.total_cost_usd:,.2f} |",
-        f"| Current PnL | {pnl_sign}${data.unrealized_pnl:,.2f} ({pnl_sign}{data.unrealized_pnl_pct:.1f}%) |",
-        f"\n### Active Levels\n",
+        f"| Current PnL | {pnl_sign}${data.unrealized_pnl:,.2f}"
+        f" ({pnl_sign}{data.unrealized_pnl_pct:.1f}%) |",
+        "\n### Active Levels\n",
         f"- **Stop Loss:** ${data.stop_loss:,.2f}",
     ]
 

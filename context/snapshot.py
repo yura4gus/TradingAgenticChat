@@ -15,11 +15,11 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from context.providers.technical import fetch_technical
-from context.providers.onchain import fetch_onchain
-from context.providers.news import fetch_news
-from context.providers.portfolio import fetch_portfolio
 from context.providers.execution import fetch_execution_state
+from context.providers.news import fetch_news
+from context.providers.onchain import fetch_onchain
+from context.providers.portfolio import fetch_portfolio
+from context.providers.technical import fetch_technical
 
 
 class ContextSnapshot(BaseModel):
@@ -27,9 +27,7 @@ class ContextSnapshot(BaseModel):
 
     snapshot_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     asset: str
-    timestamp: str = Field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat()
-    )
+    timestamp: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
     # Data sections
     technical: dict[str, Any] = Field(default_factory=dict)

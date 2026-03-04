@@ -16,7 +16,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-
 # ---------------------------------------------------------------------------
 # Chainlit mock — so tests run without the real package
 # ---------------------------------------------------------------------------

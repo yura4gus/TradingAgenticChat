@@ -12,8 +12,8 @@ def render_flow_pressure(card: FlowPressureCard) -> str:
     lines = [
         f"### FLOW PRESSURE: {card.asset}\n",
         f"**{bias_label}** (strength: {card.bias_strength}/100)\n",
-        f"| Timeframe | Buy | Sell | Net Flow |",
-        f"|-----------|-----|------|----------|",
+        "| Timeframe | Buy | Sell | Net Flow |",
+        "|-----------|-----|------|----------|",
     ]
 
     for f in card.flows:

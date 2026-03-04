@@ -3,10 +3,10 @@
 import pytest
 
 from integrations.base import IntegrationStatus
-from integrations.rlm import RLMClient
+from integrations.graphiti import GraphitiClient
 from integrations.knowledge_base import KnowledgeBaseClient
 from integrations.mcp_servers import MCPServerClient, MCPServerType, create_mcp_servers
-from integrations.graphiti import GraphitiClient
+from integrations.rlm import RLMClient
 
 
 @pytest.mark.asyncio

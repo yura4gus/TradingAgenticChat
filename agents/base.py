@@ -11,9 +11,8 @@ import uuid
 from abc import ABC, abstractmethod
 from typing import Any
 
-from llm.provider import DemoProvider, LLMProvider, LLMResponse
-
 from context.snapshot import ContextSnapshot
+from llm.provider import DemoProvider, LLMProvider, LLMResponse
 from models.trade_plan import EntryOrder, OrderSide, TakeProfitLevel, TradePlan
 from models.user_profile import UserProfile
 
@@ -71,6 +70,7 @@ Required JSON schema:
         elif api_key:
             # Legacy: create Claude provider from raw key
             from llm.provider import ClaudeProvider
+
             self.llm = ClaudeProvider(api_key=api_key)
         else:
             self.llm = DemoProvider()
@@ -102,9 +102,7 @@ Required JSON schema:
             return self._demo_plan(snapshot, profile)
         return await self._llm_plan(snapshot, profile)
 
-    async def _llm_plan(
-        self, snapshot: ContextSnapshot, profile: UserProfile
-    ) -> TradePlan:
+    async def _llm_plan(self, snapshot: ContextSnapshot, profile: UserProfile) -> TradePlan:
         user_msg = (
             f"Context snapshot:\n{json.dumps(snapshot.model_dump(), indent=2, default=str)}\n\n"
             f"User profile:\n{json.dumps(profile.model_dump(), indent=2)}\n\n"
@@ -142,15 +140,11 @@ Required JSON schema:
         )
 
     @abstractmethod
-    def _demo_plan(
-        self, snapshot: ContextSnapshot, profile: UserProfile
-    ) -> TradePlan:
+    def _demo_plan(self, snapshot: ContextSnapshot, profile: UserProfile) -> TradePlan:
         """Rule-based fallback plan — persona-specific."""
         ...
 
-    def _base_plan_params(
-        self, snapshot: ContextSnapshot, profile: UserProfile
-    ) -> dict[str, Any]:
+    def _base_plan_params(self, snapshot: ContextSnapshot, profile: UserProfile) -> dict[str, Any]:
         """Common plan calculation shared by all personas."""
         ta = snapshot.technical
         price = ta.get("price", 100.0)

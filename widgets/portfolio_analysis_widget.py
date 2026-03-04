@@ -18,9 +18,7 @@ def render_portfolio_analysis(card: PortfolioAnalysisCard) -> str:
     for h in card.holdings:
         bar_len = max(1, int(h.allocation_pct / 3))
         bar = "=" * bar_len + "-" * (33 - bar_len)
-        holding_rows.append(
-            f"| {h.symbol} | {h.allocation_pct}% | [{bar}] |"
-        )
+        holding_rows.append(f"| {h.symbol} | {h.allocation_pct}% | [{bar}] |")
     holdings_table = "\n".join(holding_rows) if holding_rows else "| — | — | — |"
 
     # Risk notes

@@ -30,9 +30,7 @@ Institutional specific rules:
 - Consider on-chain accumulation/distribution cycles
 """
 
-    def _demo_plan(
-        self, snapshot: ContextSnapshot, profile: UserProfile
-    ) -> TradePlan:
+    def _demo_plan(self, snapshot: ContextSnapshot, profile: UserProfile) -> TradePlan:
         p = self._base_plan_params(snapshot, profile)
         price, atr, side = p["price"], p["atr"], p["side"]
         supports, resistances = p["supports"], p["resistances"]

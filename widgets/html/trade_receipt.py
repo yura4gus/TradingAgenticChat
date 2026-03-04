@@ -5,8 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from widgets.html.base import (
-    CardHeader, CardMeta, WidgetCard, section, stat_row, kv_grid,
-    format_usd, format_pct, tag, _esc,
+    CardHeader,
+    WidgetCard,
+    _esc,
+    format_usd,
+    kv_grid,
+    section,
 )
 
 
@@ -29,7 +33,7 @@ class TradeReceiptData:
 
 def render_trade_receipt_html(data: TradeReceiptData, include_styles: bool = True) -> str:
     side_variant = "buy" if data.side == "buy" else "sell"
-    pnl_variant = "success" if data.unrealized_pnl >= 0 else "danger"
+    _pnl_variant = "success" if data.unrealized_pnl >= 0 else "danger"  # noqa: F841
     pnl_sign = "+" if data.unrealized_pnl >= 0 else ""
 
     header = CardHeader(
@@ -40,36 +44,42 @@ def render_trade_receipt_html(data: TradeReceiptData, include_styles: bool = Tru
         badge_variant=side_variant,
     )
 
-    body = kv_grid([
-        ("Avg Fill", format_usd(data.avg_fill_price, compact=False)),
-        ("Quantity", f"{data.filled_qty:.4f}"),
-        ("Total Cost", format_usd(data.total_cost_usd)),
-        ("Current PnL", f"{pnl_sign}{format_usd(data.unrealized_pnl)} "
-                        f"({pnl_sign}{data.unrealized_pnl_pct:.1f}%)"),
-    ], columns=2)
+    body = kv_grid(
+        [
+            ("Avg Fill", format_usd(data.avg_fill_price, compact=False)),
+            ("Quantity", f"{data.filled_qty:.4f}"),
+            ("Total Cost", format_usd(data.total_cost_usd)),
+            (
+                "Current PnL",
+                f"{pnl_sign}{format_usd(data.unrealized_pnl)} "
+                f"({pnl_sign}{data.unrealized_pnl_pct:.1f}%)",
+            ),
+        ],
+        columns=2,
+    )
 
     # Active levels
     levels_html = ""
     levels_html += (
         f'<div style="padding:var(--rx-spacing-sm);background:var(--rx-color-danger-bg);'
-        f'border-radius:var(--rx-radius-sm);border-left:3px solid var(--rx-color-danger);'
+        f"border-radius:var(--rx-radius-sm);border-left:3px solid var(--rx-color-danger);"
         f'margin:var(--rx-spacing-xs) 0">'
         f'<span style="font-weight:var(--rx-font-weight-semibold);color:var(--rx-color-danger)">'
-        f'Stop Loss</span>'
+        f"Stop Loss</span>"
         f'<span style="float:right;font-family:var(--rx-font-mono)">'
-        f'{format_usd(data.stop_loss, compact=False)}</span>'
-        f'</div>'
+        f"{format_usd(data.stop_loss, compact=False)}</span>"
+        f"</div>"
     )
     for tp in data.take_profits:
         levels_html += (
             f'<div style="padding:var(--rx-spacing-sm);background:var(--rx-color-success-bg);'
-            f'border-radius:var(--rx-radius-sm);border-left:3px solid var(--rx-color-success);'
+            f"border-radius:var(--rx-radius-sm);border-left:3px solid var(--rx-color-success);"
             f'margin:var(--rx-spacing-xs) 0">'
             f'<span style="font-weight:var(--rx-font-weight-semibold);'
             f'color:var(--rx-color-success)">{tp.get("label", "TP")}</span>'
             f'<span style="float:right;font-family:var(--rx-font-mono)">'
-            f'{format_usd(tp.get("price", 0), compact=False)}</span>'
-            f'</div>'
+            f"{format_usd(tp.get('price', 0), compact=False)}</span>"
+            f"</div>"
         )
     body += section("Active Levels", levels_html)
 

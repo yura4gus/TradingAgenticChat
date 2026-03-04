@@ -66,14 +66,19 @@ TASK_COSTS: dict[str, CreditCost] = {
 _TIER_ACCESS: dict[SubscriptionTier, set[CreditCost]] = {
     SubscriptionTier.FREE: {CreditCost.FREE, CreditCost.BASIC},
     SubscriptionTier.PRO: {
-        CreditCost.FREE, CreditCost.BASIC,
-        CreditCost.STANDARD_LOW, CreditCost.STANDARD,
+        CreditCost.FREE,
+        CreditCost.BASIC,
+        CreditCost.STANDARD_LOW,
+        CreditCost.STANDARD,
         CreditCost.ADVANCED,
     },
     SubscriptionTier.ELITE: {
-        CreditCost.FREE, CreditCost.BASIC,
-        CreditCost.STANDARD_LOW, CreditCost.STANDARD,
-        CreditCost.ADVANCED, CreditCost.PREMIUM,
+        CreditCost.FREE,
+        CreditCost.BASIC,
+        CreditCost.STANDARD_LOW,
+        CreditCost.STANDARD,
+        CreditCost.ADVANCED,
+        CreditCost.PREMIUM,
     },
 }
 

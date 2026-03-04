@@ -57,7 +57,9 @@ class KnowledgeBaseClient(BaseIntegration):
     async def health_check(self) -> IntegrationHealth:
         return IntegrationHealth(
             name=self.name,
-            status=IntegrationStatus.CONNECTED if self._connected else IntegrationStatus.DISCONNECTED,
+            status=IntegrationStatus.CONNECTED
+            if self._connected
+            else IntegrationStatus.DISCONNECTED,
             message="KB ready (250+ patterns)" if self._connected else "Not configured",
         )
 

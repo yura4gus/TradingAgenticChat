@@ -3,12 +3,12 @@
 import pytest
 
 from mcp_bus.orchestrator import MCPOrchestrator
+from widgets.btc_analysis_widget import render_btc_analysis
 from widgets.market_mood_widget import render_market_mood
-from widgets.whale_tracker_widget import render_whale_tracker
-from widgets.token_onchain_widget import render_token_onchain
 from widgets.narrative_pulse_widget import render_narrative_pulse
 from widgets.portfolio_analysis_widget import render_portfolio_analysis
-from widgets.btc_analysis_widget import render_btc_analysis
+from widgets.token_onchain_widget import render_token_onchain
+from widgets.whale_tracker_widget import render_whale_tracker
 
 
 @pytest.fixture

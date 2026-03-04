@@ -68,7 +68,7 @@ class WidgetAction:
         icon_html = f'<span class="rx-action__icon">{self.icon}</span> ' if self.icon else ""
         label_html = f'<span class="rx-action__label">{_escape_text(self.label)}</span>'
 
-        return f'<button {" ".join(attrs)}>{icon_html}{label_html}</button>'
+        return f"<button {' '.join(attrs)}>{icon_html}{label_html}</button>"
 
 
 @dataclass
@@ -111,8 +111,9 @@ def execute_action(label: str, plan_id: str, icon: str = "") -> WidgetAction:
     )
 
 
-def callback_action(label: str, message: str, variant: ActionVariant = ActionVariant.SECONDARY,
-                     icon: str = "") -> WidgetAction:
+def callback_action(
+    label: str, message: str, variant: ActionVariant = ActionVariant.SECONDARY, icon: str = ""
+) -> WidgetAction:
     return WidgetAction(
         label=label,
         action_type=ActionType.CALLBACK,

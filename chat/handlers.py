@@ -66,9 +66,7 @@ async def send_widget(html: str, widget_type: str = "", asset: str = ""):
 async def check_credits(profile: UserProfile, task_type: str) -> bool:
     """Check if user can afford a task, show prompt if not."""
     if not credit_manager.can_afford(profile, task_type):
-        await cl.Message(
-            content=credit_manager.render_exhausted_prompt(profile)
-        ).send()
+        await cl.Message(content=credit_manager.render_exhausted_prompt(profile)).send()
         return False
     return True
 
@@ -119,7 +117,8 @@ async def handle_token_safety(asset: Asset, profile: UserProfile, params: dict):
             ),
             actions=[
                 cl.Action(
-                    name="quick_action", label="Generate Setup",
+                    name="quick_action",
+                    label="Generate Setup",
                     payload={"value": "daily_alpha"},
                 ),
             ],
@@ -153,9 +152,7 @@ async def handle_narrative(asset: Asset, profile: UserProfile, params: dict):
     await send_widget(html, "NARRATIVE_PULSE")
 
 
-async def handle_portfolio_analysis(
-    asset: Asset, profile: UserProfile, params: dict
-):
+async def handle_portfolio_analysis(asset: Asset, profile: UserProfile, params: dict):
     """Template: analyze my portfolio."""
     async with cl.Step(name="Portfolio Analysis", type="tool") as step:
         step.output = "Analyzing portfolio..."
@@ -169,11 +166,11 @@ async def handle_portfolio_analysis(
             content="Want to execute the suggested rebalance?",
             actions=[
                 cl.Action(
-                    name="quick_action", label="Execute Rebalance",
+                    name="quick_action",
+                    label="Execute Rebalance",
                     payload={"value": "rebalance"},
                 ),
-                cl.Action(name="dismiss", label="Not now",
-                          payload={"value": "dismiss"}),
+                cl.Action(name="dismiss", label="Not now", payload={"value": "dismiss"}),
             ],
         ).send()
 
@@ -181,9 +178,7 @@ async def handle_portfolio_analysis(
 async def handle_rebalance(asset: Asset, profile: UserProfile, params: dict):
     """Template: rebalance portfolio."""
     await handle_portfolio_analysis(asset, profile, params)
-    await cl.Message(
-        content="Rebalance execution via OKX DEX — coming in next release."
-    ).send()
+    await cl.Message(content="Rebalance execution via OKX DEX — coming in next release.").send()
 
 
 async def handle_btc_analysis(asset: Asset, profile: UserProfile, params: dict):
@@ -207,10 +202,10 @@ async def handle_trade_ideas(asset: Asset, profile: UserProfile = None, params: 
     await cl.Message(
         content="Like this idea? Generate a full setup with risk management.",
         actions=[
-            cl.Action(name="quick_action", label="Generate Setup",
-                      payload={"value": "daily_alpha"}),
-            cl.Action(name="dismiss", label="Skip",
-                      payload={"value": "dismiss"}),
+            cl.Action(
+                name="quick_action", label="Generate Setup", payload={"value": "daily_alpha"}
+            ),
+            cl.Action(name="dismiss", label="Skip", payload={"value": "dismiss"}),
         ],
     ).send()
 
@@ -461,10 +456,24 @@ async def handle_natural_language(text: str, asset: Asset, profile: UserProfile)
     """Handle free-form messages by interpreting intent."""
 
     analyze_keywords = {
-        "what", "how", "look", "check", "show", "tell", "market", "price",
+        "what",
+        "how",
+        "look",
+        "check",
+        "show",
+        "tell",
+        "market",
+        "price",
     }
     plan_keywords = {
-        "buy", "sell", "long", "short", "entry", "trade", "open", "setup",
+        "buy",
+        "sell",
+        "long",
+        "short",
+        "entry",
+        "trade",
+        "open",
+        "setup",
     }
     manage_keywords = {"stop", "close", "exit", "move", "take profit", "tp", "sl"}
 
@@ -487,22 +496,22 @@ async def handle_natural_language(text: str, asset: Asset, profile: UserProfile)
         await cl.Message(
             content=(
                 f"I can help you with **{asset.symbol}**. Try:\n\n"
-                "- **\"dashboard\"** — auto-widget overview (free)\n"
-                "- **\"market mood\"** — sentiment analysis (1 cr)\n"
-                "- **\"show whales\"** — whale tracker (2 cr)\n"
-                "- **\"today's alpha\"** — trade setups (2 cr)\n"
-                "- **\"analyze\"** — full context snapshot (5 cr)\n"
-                "- **\"plan\"** — generate a trade plan (5 cr)\n"
-                "- **\"is $TOKEN safe?\"** — on-chain deep dive (3 cr)\n"
-                "- **\"ideas\"** — AI trade ideas (1 cr)\n"
-                "- **\"compare\"** — ETH vs SOL comparison (2 cr)\n"
-                "- **\"orders\"** — active orders status (free)\n"
-                "- **\"risk\"** — risk warnings (free)\n"
-                "- **\"audit\"** — decision trace (free)\n"
-                "- **\"feed\"** — global events feed (free)\n"
-                "- **\"status\"** — position status (free)\n"
-                "- **\"model\"** — LLM provider info (free)\n"
-                "- **\"reset profile\"** — re-run onboarding (free)\n\n"
+                '- **"dashboard"** — auto-widget overview (free)\n'
+                '- **"market mood"** — sentiment analysis (1 cr)\n'
+                '- **"show whales"** — whale tracker (2 cr)\n'
+                '- **"today\'s alpha"** — trade setups (2 cr)\n'
+                '- **"analyze"** — full context snapshot (5 cr)\n'
+                '- **"plan"** — generate a trade plan (5 cr)\n'
+                '- **"is $TOKEN safe?"** — on-chain deep dive (3 cr)\n'
+                '- **"ideas"** — AI trade ideas (1 cr)\n'
+                '- **"compare"** — ETH vs SOL comparison (2 cr)\n'
+                '- **"orders"** — active orders status (free)\n'
+                '- **"risk"** — risk warnings (free)\n'
+                '- **"audit"** — decision trace (free)\n'
+                '- **"feed"** — global events feed (free)\n'
+                '- **"status"** — position status (free)\n'
+                '- **"model"** — LLM provider info (free)\n'
+                '- **"reset profile"** — re-run onboarding (free)\n\n'
                 f"*{credits_status}*"
             ),
         ).send()

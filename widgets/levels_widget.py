@@ -8,17 +8,24 @@ from models.widgets import LevelsCard
 def render_levels(card: LevelsCard) -> str:
     lines = [
         f"### KEY LEVELS: {card.asset}\n",
-        f"Current: **${card.current_price:,.2f}** | "
-        f"Range: {card.range_pct:.1f}%\n",
+        f"Current: **${card.current_price:,.2f}** | Range: {card.range_pct:.1f}%\n",
     ]
 
     # Resistances (above price)
-    resistances = [l for l in card.levels if l.level_type in ("resistance", "fibo") and l.price > card.current_price]
-    resistances.sort(key=lambda l: l.price)
+    resistances = [
+        lv
+        for lv in card.levels
+        if lv.level_type in ("resistance", "fibo") and lv.price > card.current_price
+    ]
+    resistances.sort(key=lambda lv: lv.price)
 
     # Supports (below price)
-    supports = [l for l in card.levels if l.level_type in ("support", "fibo") and l.price < card.current_price]
-    supports.sort(key=lambda l: l.price, reverse=True)
+    supports = [
+        lv
+        for lv in card.levels
+        if lv.level_type in ("support", "fibo") and lv.price < card.current_price
+    ]
+    supports.sort(key=lambda lv: lv.price, reverse=True)
 
     if resistances:
         lines.append("**Resistance:**")

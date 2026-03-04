@@ -1,17 +1,17 @@
+from models.asset import Asset
+from models.position import ExecutionStatus, Position, PositionStatus
+from models.trade_plan import EntryOrder, TakeProfitLevel, TradePlan
 from models.user_profile import (
-    UserProfile,
+    ExperienceLevel,
+    Hotkeys,
+    RiskManagementDefaults,
+    RiskProfile,
+    SubscriptionTier,
     TradingGoal,
     TradingStyle,
-    RiskProfile,
     UserGoal,
-    ExperienceLevel,
-    SubscriptionTier,
-    RiskManagementDefaults,
-    Hotkeys,
+    UserProfile,
 )
-from models.trade_plan import TradePlan, EntryOrder, TakeProfitLevel
-from models.position import Position, PositionStatus, ExecutionStatus
-from models.asset import Asset
 
 __all__ = [
     "UserProfile",

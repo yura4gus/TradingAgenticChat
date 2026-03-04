@@ -1,8 +1,9 @@
 [project]
 enable_telemetry = false
-# Allow cross-origin connections from Vercel (and other custom frontends).
-# Set to "*" for testing; restrict to your Vercel domain in production.
-allow_origins = ["*"]
+# Allow cross-origin connections from custom frontends.
+# In production, restrict to your actual domain(s):
+#   allow_origins = ["https://app.ratex.ai", "https://ratex.ai"]
+allow_origins = ["http://localhost:5175", "http://localhost:3000"]
 
 [features]
 prompt_playground = false
@@ -25,4 +26,4 @@ layout = "wide"
 [UI.theme.dark]
 background = "#0d1117"
 paper = "#161b22"
-primary = "#58a6ff"
+primary = "#8f59f9"

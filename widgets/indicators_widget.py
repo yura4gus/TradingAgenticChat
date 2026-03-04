@@ -19,14 +19,17 @@ def render_indicators(card: IndicatorsCard) -> str:
         f"### INDICATORS: {card.asset} ({card.timeframe})\n",
         f"**Overall: {signal_label}** "
         f"(Buy: {card.buy_count} / Neutral: {card.neutral_count} / Sell: {card.sell_count})\n",
-        f"| Indicator | Value | Signal |",
-        f"|-----------|-------|--------|",
+        "| Indicator | Value | Signal |",
+        "|-----------|-------|--------|",
     ]
 
     for ind in card.indicators:
         signal_icon = {
-            "bullish": "+", "bearish": "-", "neutral": "~",
-            "overbought": "!!", "oversold": "!!",
+            "bullish": "+",
+            "bearish": "-",
+            "neutral": "~",
+            "overbought": "!!",
+            "oversold": "!!",
         }.get(ind.signal, "~")
         lines.append(f"| {ind.name} | {ind.value} | {signal_icon} {ind.signal} |")
 

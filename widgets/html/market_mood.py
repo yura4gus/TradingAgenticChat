@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from models.widgets import MarketMoodCard
 from widgets.html.base import (
-    CardHeader, CardMeta, WidgetCard, section, stat_row, format_pct, _esc,
+    CardHeader,
+    CardMeta,
+    WidgetCard,
+    _esc,
+    format_pct,
+    section,
+    stat_row,
 )
 
 
@@ -24,19 +30,19 @@ def render_market_mood_html(card: MarketMoodCard, include_styles: bool = True) -
     body = (
         '<div class="rx-sentiment-scale">'
         '<span style="font-size:var(--rx-font-size-xs);color:var(--rx-color-fear-extreme)">'
-        'Extreme Fear</span>'
+        "Extreme Fear</span>"
         '<div class="rx-sentiment-scale__track">'
         f'<div class="rx-sentiment-scale__marker" style="left:{marker_pct}%"></div>'
-        '</div>'
+        "</div>"
         '<span style="font-size:var(--rx-font-size-xs);color:var(--rx-color-greed-extreme)">'
-        'Extreme Greed</span>'
-        '</div>'
+        "Extreme Greed</span>"
+        "</div>"
         f'<div style="text-align:center;margin:var(--rx-spacing-sm) 0">'
         f'<span style="font-size:var(--rx-font-size-2xl);font-weight:var(--rx-font-weight-bold);'
         f'font-family:var(--rx-font-mono)">{score}</span>'
         f'<div style="font-size:var(--rx-font-size-sm);color:var(--rx-color-text-secondary);'
         f'text-transform:uppercase;letter-spacing:0.1em">{_esc(card.mood.label)}</div>'
-        f'</div>'
+        f"</div>"
     )
 
     # Trend
@@ -46,7 +52,7 @@ def render_market_mood_html(card: MarketMoodCard, include_styles: bool = True) -
         body += (
             f'<div style="text-align:center;font-size:var(--rx-font-size-xs);'
             f'color:var(--rx-color-text-muted);margin-bottom:var(--rx-spacing-md)">'
-            f'7D: {t.from_score} → {t.to} ({sign}{t.delta})</div>'
+            f"7D: {t.from_score} → {t.to} ({sign}{t.delta})</div>"
         )
 
     # Fear signals
@@ -60,9 +66,9 @@ def render_market_mood_html(card: MarketMoodCard, include_styles: bool = True) -
 
     body += (
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--rx-spacing-lg)">'
-        f'{section("📉 Fear Signals", fear_rows)}'
-        f'{section("📈 Greed Signals", greed_rows)}'
-        '</div>'
+        f"{section('📉 Fear Signals', fear_rows)}"
+        f"{section('📈 Greed Signals', greed_rows)}"
+        "</div>"
     )
 
     # Components
