@@ -1,0 +1,234 @@
+@use '@styles/colors' as *;
+@use '@styles/media-queries' as *;
+@use '@styles/vars' as *;
+@use '@styles/scrollbar' as *;
+@use '@styles/text-size' as *;
+
+.content {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+  width: 100%;
+
+  @include media($tablet-m) {
+    padding: 14px;
+  }
+
+  .wrapper {
+    display: flex;
+    align-items: center;
+    flex-direction: column;
+    width: 100%;
+
+    .title {
+      display: flex;
+      align-items: center;
+      @include text-l-medium;
+
+      &.green {
+        color: $success-weak;
+      }
+
+      .successIcon {
+        width: 16px;
+        margin-right: 8px;
+        @include success-weak-down;
+      }
+    }
+
+    .subtitle {
+      margin: 8px 0 20px 0;
+      color: $faint-weak-down;
+      @include text-s-regular;
+
+      @include media($tablet-m) {
+        margin: 8px 0;
+      }
+    }
+
+    .options {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+
+      @include media($tablet-m) {
+        gap: 8px;
+      }
+
+      .titleStep {
+        color: #f1dfff;
+        @include text-s-regular;
+      }
+
+      .stepOption {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 16px 12px;
+        border-radius: 12px;
+        background: linear-gradient(0deg, #121820, #121820),
+          radial-gradient(67.11% 142.53% at 50% 122.86%, #131117 0%, rgba(47, 23, 88, 0) 100%);
+        background-origin: border-box;
+        background-clip: padding-box, border-box;
+        cursor: pointer;
+        transition: box-shadow 0.2s ease;
+
+        &::after {
+          content: '';
+          position: absolute;
+          inset: 0;
+          border-radius: inherit;
+          pointer-events: none;
+          opacity: 0;
+          transition: opacity 0.2s ease;
+          background: radial-gradient(
+            90% 170% at 50% 50%,
+            rgba(144, 77, 255, 0.22) 0%,
+            rgba(144, 77, 255, 0.12) 45%,
+            rgba(144, 77, 255, 0) 100%
+          );
+        }
+
+        &:hover::after {
+          opacity: 1;
+        }
+
+        &:hover {
+          box-shadow: inset 0 -4px 8px rgba(207, 95, 235, 0.1);
+        }
+
+        &::before {
+          content: '';
+          position: absolute;
+          inset: 0;
+          border-radius: 12px;
+          padding: 1px;
+          background: linear-gradient(180deg, #703da3 0%, rgba(20, 54, 226, 0.2) 100%);
+          -webkit-mask:
+            linear-gradient(#fff 0 0) content-box,
+            linear-gradient(#fff 0 0);
+          mask:
+            linear-gradient(#fff 0 0) content-box,
+            linear-gradient(#fff 0 0);
+          -webkit-mask-composite: xor;
+          mask-composite: exclude;
+          pointer-events: none;
+          z-index: -1;
+        }
+
+        &:hover::before {
+          background: linear-gradient(180deg, #ab58ff 0%, rgba(20, 54, 226, 0.2) 100%);
+        }
+
+        @include media($tablet-m) {
+          padding: 10px;
+        }
+
+        .icon {
+          width: 20px;
+          @include base-weak;
+
+          @include media($tablet-m) {
+            width: 16px;
+          }
+        }
+
+        .info {
+          position: relative;
+          z-index: 1;
+          display: flex;
+          flex-direction: column;
+          align-items: start;
+          gap: 4px;
+
+          .titleWrap {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+
+            .optionTitle {
+              @include text-m-medium;
+            }
+
+            .badge {
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              border-radius: 4px;
+              padding: 4px;
+
+              .text {
+                @include text-xs-regular;
+              }
+
+              &.green {
+                background-color: $success-weak-back;
+
+                .text {
+                  color: $success-strong;
+                }
+              }
+
+              &.orange {
+                background-color: $warning-weak-back;
+
+                .text {
+                  color: $warning-strong;
+                }
+              }
+
+              &.red {
+                background-color: $critic-strong-back;
+
+                .text {
+                  color: $critic-strong;
+                }
+              }
+            }
+          }
+
+          .optionSubtitle {
+            color: $faint-weak-down;
+            @include text-xs-regular;
+          }
+        }
+      }
+
+      .skip {
+        display: flex;
+        align-items: center;
+        z-index: 5;
+        cursor: pointer;
+        transition: opacity 0.2s ease-in-out;
+        color: $faint-weak-down;
+        @include text-s-medium;
+
+        &:hover {
+          opacity: 0.8;
+        }
+
+        .arrowBack {
+          width: 12px;
+          margin-right: 8px;
+          transform: rotate(180deg);
+          @include faint-weak-down;
+        }
+      }
+
+      .comment {
+        color: $faint-strong-up;
+        @include text-xs-regular;
+      }
+
+      .btn {
+        width: 100%;
+      }
+    }
+  }
+}

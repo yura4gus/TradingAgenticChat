@@ -1,0 +1,59 @@
+// RateXAI Design System — Typography Mixins
+//
+// Naming: text-{size}-{weight}
+//   Sizes:  xs (11px), s (12px), m (13px), l (16px), xl (18px)
+//   Weights: regular (400), medium (500), semibold (600), bold (700)
+
+@mixin text-xs-regular {
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+@mixin text-xs-medium {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+@mixin text-s-regular {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+@mixin text-s-medium {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+@mixin text-m-regular {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+@mixin text-m-medium {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+@mixin text-l-medium {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+@mixin text-xl-medium {
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+@mixin text-xl-semibold {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+}

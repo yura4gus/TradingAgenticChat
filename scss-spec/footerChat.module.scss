@@ -1,0 +1,56 @@
+@use '@styles/colors' as *;
+@use '@styles/media-queries' as *;
+@use '@styles/vars' as *;
+@use '@styles/scrollbar' as *;
+@use '@styles/text-size' as *;
+
+.footerChat {
+  position: relative;
+  flex-shrink: 0;
+  height: 230px;
+  min-height: 230px;
+  padding: 10px;
+
+  @media (max-height: 865px) {
+    display: none;
+  }
+
+  @include media($tablet-m) {
+    display: none;
+  }
+
+  .desc {
+    max-width: 235px;
+    padding-top: 20px;
+    color: $faint-weak-down;
+    @include text-xs-regular;
+
+    .cursor {
+      display: inline-block;
+      width: 2px;
+      height: 1em;
+      background-color: currentColor;
+      margin-left: 2px;
+      vertical-align: text-bottom;
+      animation: blink 1s step-end infinite;
+    }
+
+    @keyframes blink {
+      0%,
+      100% {
+        opacity: 1;
+      }
+      50% {
+        opacity: 0;
+      }
+    }
+  }
+
+  .image {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    height: 100%;
+  }
+}

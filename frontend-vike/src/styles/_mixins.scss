@@ -1,0 +1,110 @@
+// RateXAI Design System — Shared Mixins
+//
+// Gradient border card, glow effects, and icon color helpers
+// extracted from the legacy SCSS spec.
+
+@use 'colors' as *;
+@use 'vars' as *;
+
+// ─── Gradient border card (legacy .stepOption pattern) ────────────
+// Creates a card with a purple gradient border using mask technique.
+@mixin gradient-border-card($radius: 12px) {
+  position: relative;
+  z-index: 1;
+  background: linear-gradient(0deg, $accent-card-bg, $accent-card-bg),
+    radial-gradient(67.11% 142.53% at 50% 122.86%, #131117 0%, rgba(47, 23, 88, 0) 100%);
+  background-origin: border-box;
+  background-clip: padding-box, border-box;
+  cursor: pointer;
+  transition: box-shadow $duration-normal ease;
+
+  // Hover glow overlay
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity $duration-normal ease;
+    background: radial-gradient(
+      90% 170% at 50% 50%,
+      rgba(144, 77, 255, 0.22) 0%,
+      rgba(144, 77, 255, 0.12) 45%,
+      rgba(144, 77, 255, 0) 100%
+    );
+  }
+
+  &:hover::after {
+    opacity: 1;
+  }
+
+  &:hover {
+    box-shadow: $shadow-glow;
+  }
+
+  // Gradient border via mask
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: $radius;
+    padding: 1px;
+    background: linear-gradient(180deg, $accent-border 0%, rgba(20, 54, 226, 0.2) 100%);
+    -webkit-mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+    z-index: -1;
+  }
+
+  &:hover::before {
+    background: linear-gradient(180deg, $accent-primary-hover 0%, rgba(20, 54, 226, 0.2) 100%);
+  }
+}
+
+// ─── Glow pseudo-element (background radial blur) ─────────────────
+@mixin glow-bg($color: $accent-primary, $blur: 74px) {
+  content: '';
+  position: absolute;
+  width: 950px;
+  height: 199px;
+  background: radial-gradient(50% 50% at 50% 50%, $color 0%, rgba($color, 0.04) 100%);
+  filter: blur($blur);
+  pointer-events: none;
+  z-index: -1;
+}
+
+// ─── Icon color filter helpers (from legacy spec) ─────────────────
+@mixin base-weak       { filter: brightness(0) saturate(100%) invert(85%) sepia(5%) hue-rotate(180deg); }
+@mixin faint-weak-down { filter: brightness(0) saturate(100%) invert(60%) sepia(5%) hue-rotate(180deg); }
+@mixin success-weak-down { filter: brightness(0) saturate(100%) invert(65%) sepia(50%) saturate(500%) hue-rotate(80deg); }
+
+// ─── Step transition (fade in/out) ────────────────────────────────
+$duration-step: 400ms;
+$easing-step: cubic-bezier(0.4, 0, 0.2, 1);
+
+@keyframes rx-fadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes rx-fadeOut {
+  from { opacity: 1; }
+  to   { opacity: 0; }
+}
+
+@mixin step-enter {
+  will-change: opacity;
+  animation: rx-fadeIn $duration-step $easing-step forwards;
+}
+
+@mixin step-exit {
+  animation: rx-fadeOut $duration-step $easing-step forwards;
+  pointer-events: none;
+}

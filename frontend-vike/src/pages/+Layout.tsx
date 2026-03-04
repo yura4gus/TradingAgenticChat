@@ -1,8 +1,8 @@
 import React from "react";
 import { ChainlitProvider } from "@/lib/ChainlitProvider";
-import "@/styles/global.css";
-import "@/styles/chat.css";
-import "@/styles/widgets.css";
+import "@/styles/global.scss";
+import "@/styles/chat.scss";
+import "@/styles/widgets.scss";
 
 /**
  * Root layout — wraps every page with the Chainlit provider stack.

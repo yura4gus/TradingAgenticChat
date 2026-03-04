@@ -1,0 +1,33 @@
+// RateXAI Design System — Layout Variables
+
+// ─── Header ───────────────────────────────────────────────────────
+$headerHeight: 56px;
+
+// ─── Sidebar ──────────────────────────────────────────────────────
+$sidebar-width: 280px;
+
+// ─── Chat panel (legacy onboarding max-width) ─────────────────────
+$chat-max-width: 414px;
+
+// ─── Spacing ──────────────────────────────────────────────────────
+$space-xs:  4px;
+$space-sm:  8px;
+$space-md:  16px;
+$space-lg:  24px;
+$space-xl:  32px;
+
+// ─── Radii ────────────────────────────────────────────────────────
+$radius:    8px;
+$radius-lg: 12px;
+$radius-xl: 16px;
+$radius-pill: 20px;
+
+// ─── Typography ───────────────────────────────────────────────────
+$font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+$font-mono:   "JetBrains Mono", "Fira Code", "Consolas", monospace;
+
+// ─── Animation ────────────────────────────────────────────────────
+$duration-fast: 150ms;
+$duration-normal: 200ms;
+$duration-step: 400ms;
+$easing-default: cubic-bezier(0.4, 0, 0.2, 1);
