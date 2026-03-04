@@ -1,56 +1,85 @@
-// RateXAI Design System — Color Tokens
+// RateXAI Unified Design System v1.0 — Color Tokens
 //
-// Extracted from the legacy SCSS spec (scss.zip).
-// Variable naming follows the legacy convention: $category-intensity-modifier
-//
-// These map 1:1 to the CSS custom properties defined in global.scss.
+// Source of truth: design-system.ts (§A1 COLOR PALETTE)
+// All values extracted from production dashboard-master codebase.
 
 // ─── Base (backgrounds, surfaces) ─────────────────────────────────
-$base-strong:       #0d1117;  // Main app background
-$base-strong-down:  #161b22;  // Cards, sidebar, sections
-$base-strong-up:    #1c2129;  // Hover states, elevated surfaces
+$base-strong:       #11161b;  // primary bg (darkest)
+$base-strong-up:    #414e5e;  // elevated surface
+$base-strong-down:  #1d2732;  // cards, sunken surface, icon boxes
+$base-strong-back:  #1b2b3e;  // card alt bg
+$base-weak:         #ffffff;  // primary text (white)
+$base-weak-back:    #161d26;  // metric cards, nested surfaces
 
-// ─── Faint (text, secondary content) ──────────────────────────────
-$faint-weak-down:   #8b949e;  // Secondary text, muted labels
-$faint-strong-up:   #484f58;  // Very muted text, hints
-$faint-weak:        #e6edf3;  // Primary text (light)
+// ─── Faint (text, borders, secondary) ─────────────────────────────
+$faint-strong:      #353742;  // borders, dividers
+$faint-strong-down: #626578;  // hover bg inactive
+$faint-strong-up:   #848798;  // muted labels, @handles
+$faint-weak:        #f3f4f6;  // light surfaces
+$faint-weak-down:   #a7abc3;  // secondary text, legend labels
+$faint-weak-up:     #fbfbfc;  // lightest
 
-// ─── Border ───────────────────────────────────────────────────────
-$border-default:    #30363d;
-$border-subtle:     #21262d;
+// ─── Border (semantic aliases) ──────────────────────────────────────
+$border-default:    #353742;  // = faint-strong
+$border-subtle:     #1d2732;  // = base-strong-down
 
-// ─── Brand / Accent (purple) ──────────────────────────────────────
-$accent-primary:    #8f59f9;  // Main brand purple
-$accent-primary-hover: #ab58ff;
-$accent-dark:       #5b0e97;  // Progress bars, deep purple fills
-$accent-border:     #703da3;  // Gradient border start color
-$accent-glow:       rgba(143, 89, 249, 0.04);  // Soft glow fallback
-$accent-card-bg:    #121820;  // Card interior (from gradient spec)
-$accent-text:       #f1dfff;  // Light purple text on accented elements
+// ─── Accent / Brand (purple — complement) ──────────────────────────
+$accent-primary:       #901dea;  // complement — main brand purple
+$accent-primary-hover: #b659ff;  // complementStrongUp
+$accent-dark:          #5b0e97;  // chatProgressFill — deep purple fills
+$accent-border:        #703da3;  // chatStepBorderStart — gradient border start
+$accent-glow:          rgba(143, 89, 249, 0.04);  // chatAmbientEdge
+$accent-card-bg:       #121820;  // chatStepBg — card interior
+$accent-text:          #f1dfff;  // chatProgressText — light purple text
+$accent-blue:          #1c64f2;  // accentStrong — active filter, toggles
 
 // ─── Semantic — Success ───────────────────────────────────────────
-$success-strong:    #3fb950;
-$success-weak:      #3fb950;
-$success-weak-down: #3fb950;
-$success-weak-back: rgba(63, 185, 80, 0.15);
+$success-strong:    #30fd82;  // positive indicator, bullish
+$success-strong-down: #19bd5b;  // chart green, projects
+$success-weak:      #cfffe2;  // success title text
+$success-weak-down: #9cf3bf;  // tag text green
+$success-weak-back: #15392b;  // tag bg green
 
 // ─── Semantic — Warning ───────────────────────────────────────────
-$warning-strong:    #d29922;
-$warning-weak-back: rgba(210, 153, 34, 0.15);
+$warning-strong:    #ff9f44;  // warning icon, badge text orange
+$warning-strong-down: #d17b29;  // deep orange
+$warning-strong-back: #50422a;  // RXAI block border
+$warning-weak-down: #eece3f;  // gold gradient endpoint
+$warning-weak-back: #2c2117;  // badge bg orange
 
 // ─── Semantic — Critical / Danger ─────────────────────────────────
-$critic-strong:     #f85149;
-$critic-strong-back: rgba(248, 81, 73, 0.15);
+$critic-strong:      #ff495f;  // negative indicator, bearish
+$critic-strong-back: #502525;  // badge bg red
+$critic-strong-down: #c11a2e;  // deep red hover
+$critic-weak-back:   #2c141b;  // dark red bg
 
 // ─── Trading ──────────────────────────────────────────────────────
-$buy-color:         #3fb950;
-$buy-bg:            rgba(63, 185, 80, 0.12);
-$sell-color:        #f85149;
-$sell-bg:           rgba(248, 81, 73, 0.12);
+$buy-color:         #30fd82;  // = success-strong
+$buy-bg:            rgba(48, 253, 130, 0.12);
+$sell-color:        #ff495f;  // = critic-strong
+$sell-bg:           rgba(255, 73, 95, 0.12);
 
 // ─── Info ─────────────────────────────────────────────────────────
-$info-color:        #8f59f9;
-$info-bg:           rgba(143, 89, 249, 0.15);
+$info-color:        #901dea;  // = accent-primary
+$info-bg:           rgba(144, 29, 234, 0.15);
+
+// ─── Chart ────────────────────────────────────────────────────────
+$chart-blue:        #1868ff;
+$chart-purple:      #e201e7;
+$chart-dark-purple: #8e47cd;
+$chart-green:       #19bd5b;
+$chart-red:         #da2c2c;
+$chart-yellow:      #cbcd28;
+$chart-aqua:        #22b08e;
+$chart-orange:      #ff9900;
+$chart-pink:        #ff0099;
+
+// ─── Special ──────────────────────────────────────────────────────
+$complement:           #901dea;  // purple accent (chat, steps)
+$complement-strong-up: #b659ff;  // purple hover
+$complement-weak-down: #daacfe;  // light purple
+$light-sky-blue:       #95b8ff;  // gradient text end
+$chat-ambient-center:  #8f59f9;  // ambient purple glow
 
 // ─── Shadows ──────────────────────────────────────────────────────
 $shadow-card:       0 1px 3px rgba(0, 0, 0, 0.4);

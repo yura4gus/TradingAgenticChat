@@ -1,11 +1,11 @@
 /*
- * RateXAI Trading Chat — Design Tokens & Scoped Base Styles
+ * RateXAI Unified Design System v1.0 — Design Tokens & Scoped Base Styles
  *
  * ALL styles are scoped to `.rx-app` to prevent leaking into host apps.
  * CSS custom properties are defined on `.rx-app` (not :root) so host
  * apps can override them per-instance.
  *
- * Color palette: RateXAI purple (#8f59f9) design system.
+ * Source of truth: design-system.ts
  */
 
 @use 'colors' as *;
@@ -19,18 +19,18 @@
   --rx-color-bg:           #{$base-strong};
   --rx-color-bg-card:      #{$base-strong-down};
   --rx-color-bg-card-hover:#{$base-strong-up};
-  --rx-color-bg-section:   #{$base-strong-up};
+  --rx-color-bg-section:   #{$base-weak-back};
 
   // Border
-  --rx-color-border:        #{$border-default};
-  --rx-color-border-subtle: #{$border-subtle};
+  --rx-color-border:        #{$faint-strong};
+  --rx-color-border-subtle: #{$base-strong-down};
 
   // Text
-  --rx-color-text:           #{$faint-weak};
+  --rx-color-text:           #{$base-weak};
   --rx-color-text-secondary: #{$faint-weak-down};
   --rx-color-text-muted:     #{$faint-strong-up};
 
-  // Brand (purple accent — matches legacy RateXAI)
+  // Brand (purple accent — complement from design system)
   --rx-color-primary:       #{$accent-primary};
   --rx-color-primary-hover: #{$accent-primary-hover};
 
@@ -80,7 +80,7 @@
   }
 }
 
-// ─── App shell ────────────────────────────────────────────────────
+// ─── App shell (§B1 ChatShell) ──────────────────────────────────
 
 .rx-app {
   height: 100%;
@@ -95,34 +95,33 @@
   -moz-osx-font-smoothing: grayscale;
   position: relative;
 
-  // Ambient purple glow (from legacy onboardingAiChat spec)
+  // Ambient purple glow (§B1 ambientGlow — exact values)
   &::before {
     content: '';
     position: absolute;
-    top: -120px;
-    left: 50%;
-    transform: translateX(-50%);
-    width: 900px;
-    height: 220px;
+    top: -200px;
+    left: -420px;
+    width: 950px;
+    height: 199px;
     background: radial-gradient(
       50% 50% at 50% 50%,
-      rgba(143, 89, 249, 0.12) 0%,
-      rgba(143, 89, 249, 0.02) 70%,
-      transparent 100%
+      #{$chat-ambient-center} 0%,
+      rgba(143, 89, 249, 0.04) 100%
     );
-    filter: blur(60px);
+    filter: blur(74px);
     pointer-events: none;
-    z-index: 0;
+    z-index: -1;
   }
 
-  // Dot-pattern texture overlay (subtle)
+  // Dot-pattern texture overlay (§B1 dotPattern)
   &::after {
     content: '';
     position: absolute;
     top: 0;
     left: 0;
-    width: 100%;
+    width: 450px;
     height: 300px;
+    // CSS fallback for bg-dots.svg
     background-image: radial-gradient(
       circle,
       rgba(143, 89, 249, 0.06) 1px,
@@ -130,7 +129,7 @@
     );
     background-size: 24px 24px;
     pointer-events: none;
-    z-index: 0;
+    z-index: -2;
     mask-image: linear-gradient(to bottom, rgba(0,0,0,0.5) 0%, transparent 100%);
     -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,0.5) 0%, transparent 100%);
   }

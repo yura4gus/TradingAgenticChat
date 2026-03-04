@@ -101,7 +101,7 @@
 .rx-sidebar__logo {
   @include text-l-medium;
   font-weight: 700;
-  color: $faint-weak;
+  color: $base-weak;
   white-space: nowrap;
   letter-spacing: -0.3px;
 
@@ -140,7 +140,7 @@
   gap: $space-sm;
   margin: $space-md $space-md $space-sm;
   padding: 10px $space-md;
-  color: $faint-weak;
+  color: $base-weak;
   @include text-m-medium;
   font-family: $font-family;
   white-space: nowrap;
@@ -174,7 +174,7 @@
   border: none;
   outline: none;
   background: transparent;
-  color: $faint-weak;
+  color: $base-weak;
   @include text-s-regular;
   font-family: $font-family;
 
@@ -220,7 +220,7 @@
   background: transparent;
   border: 1px solid transparent;
   border-radius: $radius;
-  color: $faint-weak;
+  color: $base-weak;
   font-family: $font-family;
   cursor: pointer;
   transition: all $duration-fast;
@@ -292,7 +292,7 @@
   white-space: nowrap;
 
   &:hover {
-    color: $faint-weak;
+    color: $base-weak;
     background: $base-strong-up;
   }
 

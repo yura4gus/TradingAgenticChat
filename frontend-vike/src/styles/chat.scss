@@ -1,7 +1,7 @@
-// RateXAI Trading Chat — Chat Layout & Components
+// RateXAI Unified Design System v1.0 — Chat Layout & Components
 //
-// Full RateXAI design: purple gradient borders, glow effects,
-// branded message bubbles, and gradient-border input bar.
+// Source of truth: design-system.ts (§B1–§B8)
+// Purple gradient borders, glow effects, branded message bubbles.
 
 @use 'sass:color';
 @use 'colors' as *;
@@ -63,7 +63,7 @@
 .rx-chat__title {
   @include text-l-medium;
   font-weight: 700;
-  color: $faint-weak;
+  color: $base-weak;
   letter-spacing: -0.3px;
 
   // "AI" suffix glow
@@ -165,7 +165,7 @@
   align-items: center;
   gap: 8px;
   padding: 10px $space-lg;
-  color: $faint-weak;
+  color: $base-weak;
   @include text-m-medium;
   font-family: $font-family;
 
@@ -393,7 +393,7 @@
 
 .rx-markdown {
   line-height: 1.7;
-  color: $faint-weak;
+  color: $base-weak;
 
   // Paragraphs
   p {
@@ -406,7 +406,7 @@
 
   // Headings
   h1, h2, h3, h4 {
-    color: $faint-weak;
+    color: $base-weak;
     font-weight: 600;
     margin: 1em 0 0.5em;
     line-height: 1.3;
@@ -425,7 +425,7 @@
 
   // Bold & italic
   strong {
-    color: $faint-weak;
+    color: $base-weak;
     font-weight: 600;
   }
 
@@ -506,7 +506,7 @@
       border: 1px solid $border-subtle;
       border-radius: $radius;
       overflow-x: auto;
-      color: $faint-weak;
+      color: $base-weak;
     }
   }
 
@@ -537,7 +537,7 @@
   tbody td {
     padding: $space-sm $space-md;
     border-bottom: 1px solid $border-subtle;
-    color: $faint-weak;
+    color: $base-weak;
   }
 
   tbody tr:hover {
@@ -639,7 +639,7 @@
   &__btn {
     @include gradient-border-card($radius-lg);
     padding: 6px 14px;
-    color: $faint-weak;
+    color: $base-weak;
     @include text-s-regular;
     font-family: $font-family;
     white-space: nowrap;
@@ -720,7 +720,7 @@
     background: transparent;
     border: none;
     outline: none;
-    color: $faint-weak;
+    color: $base-weak;
     font-family: $font-family;
     font-size: 14px;
     line-height: 1.5;
@@ -820,7 +820,7 @@
   &__logo {
     font-size: 36px;
     font-weight: 700;
-    color: $faint-weak;
+    color: $base-weak;
     letter-spacing: -0.5px;
 
     span {
@@ -852,7 +852,7 @@
   &__chip {
     @include gradient-border-card($radius-pill);
     padding: 10px $space-lg;
-    color: $faint-weak;
+    color: $base-weak;
     @include text-m-regular;
     font-family: $font-family;
 
