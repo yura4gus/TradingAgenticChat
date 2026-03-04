@@ -5,6 +5,7 @@
  *   <ratexai-chat
  *     server-url="https://api.example.com"
  *     height="600px"
+ *     class="my-custom-class"
  *   ></ratexai-chat>
  *
  * Attributes:
@@ -12,6 +13,8 @@
  *   height      — Container height CSS value (default "600px")
  *
  * Events emitted:
+ *   ratexai:ready    — Widget mounted and connected
+ *   ratexai:error    — Unrecoverable error (detail: Error)
  *   ratexai:execute  — Trade execution payload
  *   ratexai:navigate — Navigation payload
  *
@@ -25,7 +28,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { RateXAIChatWidget } from "../lib/embed";
-import type { MountOptions } from "../lib/embed";
 
 export class RateXAIChatElement extends HTMLElement {
   private _root: ReactDOM.Root | null = null;
@@ -49,12 +51,19 @@ export class RateXAIChatElement extends HTMLElement {
   }
 
   attributeChangedCallback(
-    _name: string,
+    name: string,
     oldValue: string | null,
     newValue: string | null,
   ) {
     if (oldValue === newValue) return;
-    // Re-mount with new attributes
+
+    // Height change: update container style without remounting
+    if (name === "height" && this._container) {
+      this._container.style.height = newValue || "600px";
+      return;
+    }
+
+    // server-url change: full remount needed (new API client)
     if (this._root) {
       this._root.unmount();
       this._root = null;
@@ -66,34 +75,30 @@ export class RateXAIChatElement extends HTMLElement {
     }
   }
 
-  private _getOptions(): MountOptions {
-    return {
-      chainlitUrl: this.getAttribute("server-url") || undefined,
-      height: this.getAttribute("height") || "600px",
-      onExecute: (payload) => {
-        this.dispatchEvent(
-          new CustomEvent("ratexai:execute", { detail: payload, bubbles: true }),
-        );
-      },
-      onNavigate: (payload) => {
-        this.dispatchEvent(
-          new CustomEvent("ratexai:navigate", { detail: payload, bubbles: true }),
-        );
-      },
-    };
-  }
-
   private _mountWidget() {
     this._container = document.createElement("div");
-    this._container.className = "rx-app";
     this._container.style.height = this.getAttribute("height") || "600px";
     this._container.style.width = "100%";
     this.appendChild(this._container);
 
-    const opts = this._getOptions();
+    const dispatch = (name: string, detail?: unknown) => {
+      this.dispatchEvent(
+        new CustomEvent(name, { detail, bubbles: false, composed: true }),
+      );
+    };
+
     this._root = ReactDOM.createRoot(this._container);
     this._root.render(
-      React.createElement(RateXAIChatWidget, { ...opts, height: "100%" }),
+      React.createElement(RateXAIChatWidget, {
+        chainlitUrl: this.getAttribute("server-url") || undefined,
+        height: "100%",
+        onReady: () => dispatch("ratexai:ready"),
+        onError: (err: Error) => dispatch("ratexai:error", err),
+        onExecute: (payload: Record<string, string>) =>
+          dispatch("ratexai:execute", payload),
+        onNavigate: (payload: Record<string, string>) =>
+          dispatch("ratexai:navigate", payload),
+      }),
     );
   }
 }

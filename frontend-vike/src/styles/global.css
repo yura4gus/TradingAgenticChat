@@ -1,11 +1,18 @@
 /*
- * RateXAI Trading Chat — Global Styles & Design Tokens
+ * RateXAI Trading Chat — Design Tokens & Scoped Base Styles
+ *
+ * ALL styles are scoped to `.rx-app` to prevent leaking into host apps.
+ * CSS custom properties are defined on `.rx-app` (not :root) so host
+ * apps can override them per-instance.
  *
  * These CSS custom properties mirror widgets/html/tokens.py.
- * Override them to theme the chat for any host app.
+ * Override them to theme the chat for any host app:
+ *   <div class="rx-app" style="--rx-color-primary: #ff6600;">
  */
 
-:root {
+/* ─── Design tokens (scoped to widget container) ─── */
+
+.rx-app {
   /* ─── Background ─── */
   --rx-color-bg: #0d1117;
   --rx-color-bg-card: #161b22;
@@ -60,19 +67,22 @@
   --rx-shadow-hover: 0 4px 12px rgba(0, 0, 0, 0.5);
 }
 
-/* ─── Reset ─── */
+/* ─── Scoped reset (only inside .rx-app) ─── */
 
-*,
-*::before,
-*::after {
+.rx-app *,
+.rx-app *::before,
+.rx-app *::after {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
 }
 
-html,
-body {
+/* ─── App shell ─── */
+
+.rx-app {
   height: 100%;
+  display: flex;
+  overflow: hidden;
   background: var(--rx-color-bg);
   color: var(--rx-color-text);
   font-family: var(--rx-font-family);
@@ -82,35 +92,24 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-#root,
-#page-view {
-  height: 100%;
-}
+/* ─── Scoped element defaults (inside .rx-app only) ─── */
 
-a {
+.rx-app a {
   color: var(--rx-color-primary);
   text-decoration: none;
 }
 
-a:hover {
+.rx-app a:hover {
   color: var(--rx-color-primary-hover);
   text-decoration: underline;
 }
 
-code {
+.rx-app code {
   font-family: var(--rx-font-mono);
   font-size: 0.9em;
   padding: 2px 6px;
   background: var(--rx-color-bg-section);
   border-radius: 4px;
-}
-
-/* ─── App shell ─── */
-
-.rx-app {
-  height: 100%;
-  display: flex;
-  overflow: hidden;
 }
 
 /* ─── Layout (sidebar + main) ─── */
@@ -122,21 +121,21 @@ code {
   overflow: hidden;
 }
 
-/* ─── Scrollbar ─── */
+/* ─── Scrollbar (scoped to widget) ─── */
 
-::-webkit-scrollbar {
+.rx-app ::-webkit-scrollbar {
   width: 6px;
 }
 
-::-webkit-scrollbar-track {
+.rx-app ::-webkit-scrollbar-track {
   background: transparent;
 }
 
-::-webkit-scrollbar-thumb {
+.rx-app ::-webkit-scrollbar-thumb {
   background: var(--rx-color-border);
   border-radius: 3px;
 }
 
-::-webkit-scrollbar-thumb:hover {
+.rx-app ::-webkit-scrollbar-thumb:hover {
   background: var(--rx-color-text-muted);
 }

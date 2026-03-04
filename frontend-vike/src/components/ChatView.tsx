@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback, useContext, useMemo } from "react";
+import { uuid } from "@/lib/uuid";
 import {
   useChatSession,
   useChatMessages,
@@ -23,7 +24,8 @@ import { ConnectionStatus } from "./ConnectionStatus";
 import { TokenTabs } from "./TokenTabs";
 import { Sidebar } from "./Sidebar";
 
-const SESSIONS_KEY = "rx-chat-sessions";
+/** localStorage key — uses a unique prefix to avoid collisions with host apps. */
+const SESSIONS_KEY = "ratexai-chat-sessions";
 
 interface SavedSession {
   id: string;
@@ -284,7 +286,7 @@ export function ChatView() {
 
       if (askUser && askUser.spec.type === "text") {
         askUser.callback({
-          id: crypto.randomUUID(),
+          id: uuid(),
           name: "User",
           type: "user_message" as const,
           output: content.trim(),
@@ -295,7 +297,7 @@ export function ChatView() {
 
       if (disabled) return;
       const message = {
-        id: crypto.randomUUID(),
+        id: uuid(),
         name: "User",
         type: "user_message" as const,
         output: content.trim(),
