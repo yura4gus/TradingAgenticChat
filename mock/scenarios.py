@@ -213,35 +213,63 @@ class MockScenarios:
         )
 
     def compare_data(self) -> CompareData:
-        """Generate side-by-side comparison data."""
+        """Generate side-by-side comparison data using current asset."""
+        # Build per-asset mock data
+        _assets = {
+            "BTC": CompareAsset(
+                symbol="BTC", price=68000, change_24h_pct=2.4,
+                trend="Ranging (1d)", smart_money_flow="Accumulation (+$120M)",
+                risk_score=28, verdict="Consolidating, strong support",
+            ),
+            "ETH": CompareAsset(
+                symbol="ETH", price=3250, change_24h_pct=1.8,
+                trend="Uptrend (4h)", smart_money_flow="Accumulation (+$45M)",
+                risk_score=35, verdict="Bullish bias, good entry zone",
+            ),
+            "SOL": CompareAsset(
+                symbol="SOL", price=142, change_24h_pct=5.2,
+                trend="Strong uptrend (1d)", smart_money_flow="Heavy buying (+$82M)",
+                risk_score=42, verdict="Momentum play, extended",
+            ),
+            "BNB": CompareAsset(
+                symbol="BNB", price=620, change_24h_pct=-0.8,
+                trend="Sideways (4h)", smart_money_flow="Neutral (+$5M)",
+                risk_score=30, verdict="Low volatility, range-bound",
+            ),
+            "ARB": CompareAsset(
+                symbol="ARB", price=1.20, change_24h_pct=3.1,
+                trend="Recovery (4h)", smart_money_flow="Light buying (+$8M)",
+                risk_score=55, verdict="Higher risk, L2 narrative play",
+            ),
+        }
+
+        # Current asset is asset_a; pick a sensible comparison peer
+        _peers = {"BTC": "ETH", "ETH": "BTC", "SOL": "ETH", "BNB": "ETH", "ARB": "ETH"}
+        peer = _peers.get(self.asset, "BTC")
+
+        a = _assets.get(self.asset, _assets["ETH"])
+        b = _assets.get(peer, _assets["BTC"])
+
+        lower_risk = a if a.risk_score < b.risk_score else b
+        higher_mom = b if a.risk_score < b.risk_score else a
+        scalp_pick = (
+            a.symbol
+            if abs(a.change_24h_pct) > abs(b.change_24h_pct)
+            else b.symbol
+        )
+
         return CompareData(
-            asset_a=CompareAsset(
-                symbol="ETH",
-                price=3250,
-                change_24h_pct=1.8,
-                trend="Uptrend (4h)",
-                smart_money_flow="Accumulation (+$45M)",
-                risk_score=35,
-                verdict="Bullish bias, good entry zone",
-            ),
-            asset_b=CompareAsset(
-                symbol="SOL",
-                price=142,
-                change_24h_pct=5.2,
-                trend="Strong uptrend (1d)",
-                smart_money_flow="Heavy buying (+$82M)",
-                risk_score=42,
-                verdict="Momentum play, extended",
-            ),
+            asset_a=a,
+            asset_b=b,
             conclusion=(
-                "ETH has better risk/reward at current levels. "
-                "SOL has stronger momentum but is more extended. "
-                "For swing trades, ETH offers a safer entry."
+                f"{a.symbol} vs {b.symbol}: "
+                f"{lower_risk.symbol} has lower risk. "
+                f"{higher_mom.symbol} has stronger momentum."
             ),
             better_for_style={
-                "Scalp": "SOL (higher volatility)",
-                "Swing": "ETH (better support zone)",
-                "Position": "ETH (lower risk score)",
+                "Scalp": f"{scalp_pick} (higher volatility)",
+                "Swing": f"{lower_risk.symbol} (lower risk)",
+                "Position": f"{lower_risk.symbol} (better r/r)",
             },
         )
 

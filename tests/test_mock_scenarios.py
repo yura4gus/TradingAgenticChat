@@ -120,7 +120,7 @@ def test_risk_warning(mock):
 def test_compare_data(mock):
     data = mock.compare_data()
     assert data.asset_a.symbol == "ETH"
-    assert data.asset_b.symbol == "SOL"
+    assert data.asset_b.symbol == "BTC"
     assert data.conclusion
     assert len(data.better_for_style) == 3
 

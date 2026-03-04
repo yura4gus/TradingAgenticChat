@@ -1,0 +1,30 @@
+// Legacy RateXAI Onboarding — Step Transition Animation
+// Source: scss-spec/stepTransition.module.scss (preserved from production)
+
+@use 'vars' as *;
+
+$ob-duration: 400ms;
+$ob-easing: cubic-bezier(0.4, 0, 0.2, 1);
+
+@keyframes ob-fadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes ob-fadeOut {
+  from { opacity: 1; }
+  to   { opacity: 0; }
+}
+
+.stepTransition {
+  display: flex;
+  flex: 1;
+  width: 100%;
+  will-change: opacity;
+  animation: ob-fadeIn $ob-duration $ob-easing forwards;
+}
+
+.stepTransition--exit {
+  animation: ob-fadeOut $ob-duration $ob-easing forwards;
+  pointer-events: none;
+}

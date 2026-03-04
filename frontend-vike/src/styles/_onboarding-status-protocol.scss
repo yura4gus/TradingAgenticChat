@@ -1,0 +1,86 @@
+// Legacy RateXAI Onboarding — Status Protocol Bar
+// Source: scss-spec/statusProtocol.module.scss (preserved from production)
+
+@use 'colors' as *;
+@use 'media-queries' as *;
+@use 'vars' as *;
+@use 'text-size' as *;
+@use 'mixins' as *;
+
+.statusProtocol {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 61px;
+  padding: 11px 10px;
+  border-bottom: 1px solid $base-strong-down;
+
+  @include media($tablet-m) {
+    padding: 7px 14px;
+  }
+
+  .info {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+
+    .title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+
+      .label {
+        color: $success-weak-down;
+        @include text-s-medium;
+      }
+    }
+
+    .progress {
+      position: relative;
+      border-radius: 4px;
+      height: 14px;
+      width: 210px;
+      background-color: $base-strong-down;
+
+      .value {
+        position: absolute;
+        left: 4px;
+        z-index: 2;
+        color: $accent-text;
+        @include text-xs-regular;
+      }
+
+      .full {
+        position: absolute;
+        left: 0;
+        top: 0;
+        z-index: 1;
+        height: 14px;
+        width: 55px;
+        border-radius: 4px;
+        background-color: $accent-dark;
+        transition: width 0.4s ease-in-out;
+      }
+    }
+  }
+
+  .btnMore {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: opacity 0.2s ease-in-out;
+    background-color: $base-strong-down;
+
+    &:hover {
+      opacity: 0.8;
+    }
+
+    .icon {
+      width: 16px;
+      @include icon-faint-weak-down;
+    }
+  }
+}

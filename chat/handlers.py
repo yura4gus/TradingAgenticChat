@@ -212,10 +212,11 @@ async def handle_trade_ideas(asset: Asset, profile: UserProfile = None, params: 
 
 async def handle_compare(asset: Asset = None, profile: UserProfile = None, params: dict = None):
     """Show side-by-side asset comparison."""
-    mock = MockScenarios()
+    symbol = asset.symbol if isinstance(asset, Asset) else (asset or "ETH")
+    mock = MockScenarios(asset=symbol)
     data = mock.compare_data()
     html = render_compare_html(data)
-    await send_widget(html, "COMPARE")
+    await send_widget(html, "COMPARE", symbol)
 
 
 async def handle_risk_warning(asset, profile: UserProfile = None, params: dict = None):

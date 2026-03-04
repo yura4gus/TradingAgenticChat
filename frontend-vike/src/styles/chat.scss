@@ -351,7 +351,7 @@
     width: 28px;
     height: 28px;
     border: 1px solid $border-subtle;
-    border-radius: 6px;
+    border-radius: $radius;
     background: $base-strong-down;
     color: $faint-strong-up;
     cursor: pointer;

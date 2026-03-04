@@ -3,6 +3,7 @@ import { ChainlitProvider } from "@/lib/ChainlitProvider";
 import "@/styles/global.scss";
 import "@/styles/chat.scss";
 import "@/styles/widgets.scss";
+import "@/styles/onboarding.scss";
 
 /**
  * Root layout — wraps every page with the Chainlit provider stack.
