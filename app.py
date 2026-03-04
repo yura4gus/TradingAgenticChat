@@ -258,7 +258,7 @@ async def on_message(message: cl.Message):
         return
 
     if text_lower in ("compare", "vs"):
-        await handle_compare()
+        await handle_compare(asset)
         return
 
     if text_lower in ("risk", "risk warning", "warnings"):

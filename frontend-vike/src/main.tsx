@@ -6,6 +6,7 @@ import "@/styles/global.scss";
 import "@/styles/chat.scss";
 import "@/styles/sidebar.scss";
 import "@/styles/widgets.scss";
+import "@/styles/onboarding.scss";
 
 /**
  * Application entry point.

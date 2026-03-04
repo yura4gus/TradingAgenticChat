@@ -1,0 +1,52 @@
+// Legacy RateXAI Onboarding — Chat Shell
+// Source: scss-spec/onboardingAiChat.module.scss (preserved as-is from production)
+// Adapted imports for frontend-vike paths.
+
+@use 'colors' as *;
+@use 'media-queries' as *;
+@use 'vars' as *;
+@use 'scrollbar' as *;
+@use 'text-size' as *;
+
+.onboardingAiChat {
+  position: sticky;
+  top: $headerHeight;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - $headerHeight - 34px);
+  overflow: hidden;
+  max-width: 414px;
+  width: 100%;
+  background-color: $base-strong;
+  border-left: 1px solid $base-strong-down;
+  @include media($tablet-m) {
+    max-width: 100%;
+    padding-bottom: 100px;
+  }
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: -200px;
+    left: -420px;
+    width: 950px;
+    height: 199px;
+    background: radial-gradient(50% 50% at 50% 50%, #8f59f9 0%, rgba(143, 89, 249, 0.04) 100%);
+    filter: blur(74px);
+    pointer-events: none;
+    z-index: -1;
+  }
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 450px;
+    height: 300px;
+    background: url('/src/assets/icons/bg-dots.svg') left top / contain no-repeat;
+    pointer-events: none;
+    z-index: -2;
+  }
+}

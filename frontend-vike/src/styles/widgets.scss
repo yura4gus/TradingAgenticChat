@@ -181,12 +181,12 @@
   .rx-gauge {
     height: 6px;
     background: $border-subtle;
-    border-radius: 3px;
+    border-radius: 4px;
     overflow: hidden;
 
     &__fill {
       height: 100%;
-      border-radius: 3px;
+      border-radius: 4px;
       background: linear-gradient(90deg, $accent-dark, $accent-primary);
       transition: width 0.4s ease-in-out;
     }
@@ -204,7 +204,7 @@
   .rx-split-bar {
     display: flex;
     height: 6px;
-    border-radius: 3px;
+    border-radius: 4px;
     overflow: hidden;
 
     &__buy {
