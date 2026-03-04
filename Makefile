@@ -46,6 +46,12 @@ widget:  ## Build @ratexai/chat-widget npm package
 run:  ## Run Chainlit app locally
 	chainlit run app.py -w
 
+dev-all:  ## Run backend + frontend together (requires 'pip install -e .' first)
+	@echo "Starting Chainlit backend (port 8000) + Vite frontend (port 5175)..."
+	@chainlit run app.py -w --port 8000 & \
+	cd frontend-vike && npm run dev; \
+	kill %1 2>/dev/null
+
 # ─── Help ───────────────────────────────────────────────────────
 
 help:  ## Show this help
