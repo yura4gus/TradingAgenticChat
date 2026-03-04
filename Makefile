@@ -1,7 +1,7 @@
 # RateXAI Trading Chat — Development Commands
 # Usage: make lint | make test | make check | make fix
 
-.PHONY: lint test check fix format install dev frontend
+.PHONY: lint test check fix format install dev frontend widget
 
 # ─── Quality Gates ──────────────────────────────────────────────
 
@@ -35,6 +35,11 @@ frontend:  ## Build frontend-vike
 
 frontend-dev:  ## Start frontend-vike dev server
 	cd frontend-vike && npm run dev
+
+widget:  ## Build @ratexai/chat-widget npm package
+	cd frontend-vike && npm run build:widget
+	@echo "✓ Widget built: frontend-vike/dist-widget/"
+	@echo "  Publish: cd frontend-vike/dist-widget && npm publish"
 
 # ─── Chainlit ───────────────────────────────────────────────────
 

@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useMemo } from "react";
 import DOMPurify from "dompurify";
+import { uuid } from "@/lib/uuid";
 import { useWidgetAction, type ActionHandler } from "@/hooks/useWidgetAction";
 import { useChatInteract } from "@chainlit/react-client";
 
@@ -36,7 +37,7 @@ export function WidgetRenderer({ html, onAction, className = "" }: WidgetRendere
       if (!text) return;
       sendMessage(
         {
-          id: crypto.randomUUID(),
+          id: uuid(),
           name: "User",
           type: "user_message" as const,
           output: text,

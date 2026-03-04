@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:embed": "vite build --mode embed",
+    "build:widget": "vite build --config vite.widget.config.ts && vite build --config vite.widget-umd.config.ts && cp widget.package.json dist-widget/package.json && cp widget.d.ts dist-widget/index.d.ts",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"
   },

@@ -415,7 +415,7 @@
   font-size: 12.5px;
   line-height: 1.6;
   padding: var(--rx-space-md);
-  background: #0d1117;
+  background: var(--rx-color-bg);
   border: 1px solid var(--rx-color-border-subtle);
   border-radius: var(--rx-radius);
   overflow-x: auto;
@@ -479,27 +479,27 @@
  * Syntax highlighting (rehype-highlight / highlight.js GitHub Dark theme)
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-.hljs-comment,
-.hljs-quote { color: #8b949e; font-style: italic; }
-.hljs-keyword,
-.hljs-selector-tag { color: #ff7b72; }
-.hljs-string,
-.hljs-addition { color: #a5d6ff; }
-.hljs-number,
-.hljs-literal { color: #79c0ff; }
-.hljs-built_in,
-.hljs-type { color: #ffa657; }
-.hljs-function,
-.hljs-title { color: #d2a8ff; }
-.hljs-attr,
-.hljs-variable { color: #79c0ff; }
-.hljs-deletion { color: #ffa198; background: rgba(248,81,73,.1); }
-.hljs-addition { background: rgba(63,185,80,.1); }
-.hljs-symbol { color: #79c0ff; }
-.hljs-meta { color: #8b949e; }
-.hljs-name,
-.hljs-selector-id,
-.hljs-selector-class { color: #7ee787; }
+.rx-app .hljs-comment,
+.rx-app .hljs-quote { color: #8b949e; font-style: italic; }
+.rx-app .hljs-keyword,
+.rx-app .hljs-selector-tag { color: #ff7b72; }
+.rx-app .hljs-string,
+.rx-app .hljs-addition { color: #a5d6ff; }
+.rx-app .hljs-number,
+.rx-app .hljs-literal { color: #79c0ff; }
+.rx-app .hljs-built_in,
+.rx-app .hljs-type { color: #ffa657; }
+.rx-app .hljs-function,
+.rx-app .hljs-title { color: #d2a8ff; }
+.rx-app .hljs-attr,
+.rx-app .hljs-variable { color: #79c0ff; }
+.rx-app .hljs-deletion { color: #ffa198; background: rgba(248,81,73,.1); }
+.rx-app .hljs-addition { background: rgba(63,185,80,.1); }
+.rx-app .hljs-symbol { color: #79c0ff; }
+.rx-app .hljs-meta { color: #8b949e; }
+.rx-app .hljs-name,
+.rx-app .hljs-selector-id,
+.rx-app .hljs-selector-class { color: #7ee787; }
 
 /* ─── Error boundary ─── */
 

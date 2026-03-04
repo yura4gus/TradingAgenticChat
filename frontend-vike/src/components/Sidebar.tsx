@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from "react";
 
-const SESSIONS_KEY = "rx-chat-sessions";
+/** Must match the key in ChatView.tsx. */
+const SESSIONS_KEY = "ratexai-chat-sessions";
 
 interface SavedSession {
   id: string;
