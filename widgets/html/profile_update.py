@@ -3,14 +3,21 @@
 from __future__ import annotations
 
 from models.user_profile import UserProfile
+from widgets.html.actions import ActionGroup, ActionVariant, callback_action
 from widgets.html.base import (
-    CardHeader, WidgetCard, section, stat_row, kv_grid, tag, _esc,
+    CardHeader,
+    WidgetCard,
+    _esc,
+    kv_grid,
+    section,
+    stat_row,
+    tag,
 )
-from widgets.html.actions import ActionGroup, callback_action, ActionVariant
 
 
-def render_profile_update_html(profile: UserProfile, changes: dict | None = None,
-                               include_styles: bool = True) -> str:
+def render_profile_update_html(
+    profile: UserProfile, changes: dict | None = None, include_styles: bool = True
+) -> str:
     header = CardHeader(
         icon="👤",
         title="PROFILE UPDATE",
@@ -19,12 +26,15 @@ def render_profile_update_html(profile: UserProfile, changes: dict | None = None
     )
 
     # Current profile
-    body = kv_grid([
-        ("Style", profile.style.value.title()),
-        ("Risk Profile", profile.risk_profile.value.title()),
-        ("Experience", profile.experience_level.value.title()),
-        ("Goals", ", ".join(g.value.title() for g in profile.goals)),
-    ], columns=2)
+    body = kv_grid(
+        [
+            ("Style", profile.style.value.title()),
+            ("Risk Profile", profile.risk_profile.value.title()),
+            ("Experience", profile.experience_level.value.title()),
+            ("Goals", ", ".join(g.value.title() for g in profile.goals)),
+        ],
+        columns=2,
+    )
 
     # Risk config
     rc = profile.risk_config
@@ -50,19 +60,20 @@ def render_profile_update_html(profile: UserProfile, changes: dict | None = None
         for field_name, (old_val, new_val) in changes.items():
             changes_html += (
                 f'<div style="display:flex;align-items:center;gap:var(--rx-spacing-sm);'
-                f'padding:var(--rx-spacing-sm);background:var(--rx-color-info-bg);'
+                f"padding:var(--rx-spacing-sm);background:var(--rx-color-info-bg);"
                 f'border-radius:var(--rx-radius-sm);margin:var(--rx-spacing-xs) 0">'
                 f'<span style="font-weight:var(--rx-font-weight-medium)">{_esc(field_name)}</span>'
-                f'{tag(str(old_val), "danger")} <span>\u2192</span> {tag(str(new_val), "success")}'
-                f'</div>'
+                f"{tag(str(old_val), 'danger')} <span>\u2192</span> {tag(str(new_val), 'success')}"
+                f"</div>"
             )
         body += section("Changes Applied", changes_html)
 
-    actions = ActionGroup(actions=[
-        callback_action("Customize Further", "customize settings", icon="⚙️"),
-        callback_action("Start Trading", "dashboard",
-                        variant=ActionVariant.PRIMARY, icon="🚀"),
-    ])
+    actions = ActionGroup(
+        actions=[
+            callback_action("Customize Further", "customize settings", icon="⚙️"),
+            callback_action("Start Trading", "dashboard", variant=ActionVariant.PRIMARY, icon="🚀"),
+        ]
+    )
 
     widget = WidgetCard(
         widget_type="PROFILE_UPDATE",

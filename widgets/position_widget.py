@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from models.position import ExecutionStatus, Position
 
-
 _STATUS_ICONS = {
     ExecutionStatus.ACCEPTED: "Accepted",
     ExecutionStatus.PLACED: "Placed",
@@ -46,16 +45,21 @@ def render_position_status(position: Position) -> str:
         suggestion_items = "\n".join(f"- {s}" for s in position.suggestions)
         suggestions = f"\n### Suggestions\n\n{suggestion_items}\n"
 
+    pnl_cell = (
+        f"{pnl_sign}${position.unrealized_pnl:,.2f}"
+        f" ({pnl_pct_sign}{position.unrealized_pnl_pct:.2f}%)"
+    )
+
     return f"""\
 ## Position: {position.asset} — {position.side.upper()}
 
 | Detail | Value |
 |---|---|
-| **Status** | {position.status.value.replace('_', ' ').title()} |
+| **Status** | {position.status.value.replace("_", " ").title()} |
 | **Entry Avg** | ${position.entry_avg:,.2f} |
 | **Current Price** | ${position.current_price:,.2f} |
 | **Size** | {position.size} |
-| **Unrealized PnL** | {pnl_sign}${position.unrealized_pnl:,.2f} ({pnl_pct_sign}{position.unrealized_pnl_pct:.2f}%) |
+| **Unrealized PnL** | {pnl_cell} |
 
 ### Orders
 

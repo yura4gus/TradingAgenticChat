@@ -14,11 +14,7 @@ def render_token_onchain(card: TokenOnchainCard) -> str:
 
     # Creator info
     c = card.creator
-    last_sell = (
-        f"{c.last_team_sell_days} days ago"
-        if c.last_team_sell_days > 0
-        else "Never"
-    )
+    last_sell = f"{c.last_team_sell_days} days ago" if c.last_team_sell_days > 0 else "Never"
     creator_section = (
         f"| Creator | {c.address_short} |\n"
         f"| Twitter | {c.twitter} ({c.twitter_followers:,} followers) |\n"
@@ -28,15 +24,9 @@ def render_token_onchain(card: TokenOnchainCard) -> str:
     )
 
     # Buy/Sell pressure
-    pressure_header = "| Period |" + " ".join(
-        f" {p.period} |" for p in card.buy_sell_pressure
-    )
-    buy_row = "| Buy |" + " ".join(
-        f" {p.buy_pct}% |" for p in card.buy_sell_pressure
-    )
-    sell_row = "| Sell |" + " ".join(
-        f" {p.sell_pct}% |" for p in card.buy_sell_pressure
-    )
+    pressure_header = "| Period |" + " ".join(f" {p.period} |" for p in card.buy_sell_pressure)
+    buy_row = "| Buy |" + " ".join(f" {p.buy_pct}% |" for p in card.buy_sell_pressure)
+    sell_row = "| Sell |" + " ".join(f" {p.sell_pct}% |" for p in card.buy_sell_pressure)
     sep = "|---|" + "---|" * len(card.buy_sell_pressure)
 
     # Risk flags
@@ -48,7 +38,9 @@ def render_token_onchain(card: TokenOnchainCard) -> str:
     flags_str = "\n".join(flags) if flags else "- No flags available"
 
     # Safety score color
-    score_label = "HIGH" if card.safety_score >= 70 else "MEDIUM" if card.safety_score >= 40 else "LOW"
+    score_label = (
+        "HIGH" if card.safety_score >= 70 else "MEDIUM" if card.safety_score >= 40 else "LOW"
+    )
 
     return f"""\
 ## ONCHAIN DEEP DIVE — {card.asset}

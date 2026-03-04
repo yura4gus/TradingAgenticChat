@@ -19,6 +19,7 @@ def btc_mock():
 # Trade plan
 # ---------------------------------------------------------------------------
 
+
 def test_trade_plan(mock):
     plan = mock.trade_plan()
     assert plan.asset == "ETH"
@@ -42,6 +43,7 @@ def test_trade_plan_btc(btc_mock):
 # Position
 # ---------------------------------------------------------------------------
 
+
 def test_position(mock):
     pos = mock.position()
     assert pos.asset == "ETH"
@@ -61,6 +63,7 @@ def test_position_from_plan(mock):
 # ---------------------------------------------------------------------------
 # Confirm data
 # ---------------------------------------------------------------------------
+
 
 def test_confirm_data(mock):
     data = mock.confirm_data()
@@ -83,6 +86,7 @@ def test_confirm_data_from_plan(mock):
 # Trade receipt
 # ---------------------------------------------------------------------------
 
+
 def test_trade_receipt(mock):
     receipt = mock.trade_receipt()
     assert receipt.asset == "ETH"
@@ -98,6 +102,7 @@ def test_trade_receipt(mock):
 # Risk warning
 # ---------------------------------------------------------------------------
 
+
 def test_risk_warning(mock):
     warning = mock.risk_warning()
     assert warning.asset == "ETH"
@@ -111,6 +116,7 @@ def test_risk_warning(mock):
 # Compare data
 # ---------------------------------------------------------------------------
 
+
 def test_compare_data(mock):
     data = mock.compare_data()
     assert data.asset_a.symbol == "ETH"
@@ -122,6 +128,7 @@ def test_compare_data(mock):
 # ---------------------------------------------------------------------------
 # Decision trace
 # ---------------------------------------------------------------------------
+
 
 def test_decision_trace(mock):
     trace = mock.decision_trace()
@@ -143,6 +150,7 @@ def test_decision_trace_with_plan(mock):
 # Idea card
 # ---------------------------------------------------------------------------
 
+
 def test_idea_data(mock):
     idea = mock.idea_data()
     assert idea.asset == "ETH"
@@ -159,6 +167,7 @@ def test_idea_data(mock):
 # Orders status
 # ---------------------------------------------------------------------------
 
+
 def test_orders_status(mock):
     orders = mock.orders_status()
     assert orders.asset == "ETH"
@@ -171,6 +180,7 @@ def test_orders_status(mock):
 # ---------------------------------------------------------------------------
 # Cross-asset consistency
 # ---------------------------------------------------------------------------
+
 
 def test_different_assets():
     """All asset mocks should produce valid data."""

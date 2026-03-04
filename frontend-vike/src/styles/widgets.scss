@@ -105,7 +105,7 @@
 
   .rx-widget__title {
     @include text-m-medium;
-    color: $faint-weak;
+    color: $base-weak;
   }
 
   .rx-widget__icon {
@@ -232,7 +232,7 @@
 
     &__value {
       @include text-s-medium;
-      color: $faint-weak;
+      color: $base-weak;
       font-family: $font-mono;
     }
   }
@@ -312,7 +312,7 @@
     td {
       padding: $space-xs $space-sm;
       border-bottom: 1px solid $border-subtle;
-      color: $faint-weak;
+      color: $base-weak;
     }
 
     tr:last-child td {
@@ -396,7 +396,7 @@
     &--secondary {
       background: transparent;
       border-color: $border-default;
-      color: $faint-weak;
+      color: $base-weak;
 
       &:hover {
         border-color: rgba($accent-primary, 0.4);
@@ -429,7 +429,7 @@
       color: $faint-weak-down;
 
       &:hover {
-        color: $faint-weak;
+        color: $base-weak;
         background: $base-strong-up;
       }
     }

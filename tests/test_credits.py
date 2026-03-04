@@ -1,6 +1,6 @@
 """Tests for the credit economy and monetization system."""
 
-from credits.manager import CreditManager, CreditCost
+from credits.manager import CreditCost, CreditManager
 from models.user_profile import (
     AnalysisConfig,
     RiskConfig,
@@ -27,12 +27,18 @@ def _make_profile(
         subscription_tier=tier,
         deposit_amount_usd=deposit,
         risk_config=RiskConfig(
-            risk_per_trade_pct=1.0, max_drawdown_pct=5.0, max_daily_trades=8,
-            stop_loss_type="atr", trailing_stop=True, max_position_size_pct=12.0,
+            risk_per_trade_pct=1.0,
+            max_drawdown_pct=5.0,
+            max_daily_trades=8,
+            stop_loss_type="atr",
+            trailing_stop=True,
+            max_position_size_pct=12.0,
         ),
         analysis_config=AnalysisConfig(
-            default_timeframes=["1h"], analysis_depth="standard",
-            signal_strictness="standard", data_priority=["technical"],
+            default_timeframes=["1h"],
+            analysis_depth="standard",
+            signal_strictness="standard",
+            data_priority=["technical"],
         ),
         widget_config=WidgetConfig(),
     )

@@ -1,13 +1,19 @@
-// RateXAI Design System — Media Queries & Breakpoints
+// RateXAI Unified Design System v1.0 — Breakpoints & Media Queries
+//
+// Source of truth: design-system.ts (§A6 BREAKPOINTS)
 
-$mobile:    480px;
-$tablet-s:  640px;
-$tablet-m:  768px;
-$tablet-l:  1024px;
-$desktop:   1280px;
+$mobile-m:   450px;
+$tablet-s:   600px;
+$tablet-m:   834px;
+$tablet-l:   900px;
+$tablet-xl:  1040px;
+$laptop-s:   1280px;
+$laptop-m:   1440px;
+$desktop-s:  1680px;
+$desktop-m:  1920px;
 
 @mixin media($breakpoint) {
-  @media (max-width: $breakpoint) {
+  @media only screen and (max-width: $breakpoint) {
     @content;
   }
 }

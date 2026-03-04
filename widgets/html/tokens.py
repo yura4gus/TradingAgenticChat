@@ -3,6 +3,8 @@
 All visual styling is driven by CSS custom properties. Frontend teams
 override these tokens to apply their own design system.
 
+Source of truth: frontend-vike/src/design-system.ts (§A1 COLORS)
+
 Token categories:
   --rx-color-*       Colors (backgrounds, text, borders, accents)
   --rx-spacing-*     Spacing scale
@@ -15,44 +17,44 @@ Token categories:
 from __future__ import annotations
 
 # ---------------------------------------------------------------------------
-# Dark theme tokens (default)
+# Dark theme tokens (RateXAI Unified Design System v1.0)
 # ---------------------------------------------------------------------------
 
 TOKENS: dict[str, str] = {
-    # Core palette
-    "--rx-color-bg": "#0d1117",
-    "--rx-color-bg-card": "#161b22",
-    "--rx-color-bg-card-hover": "#1c2129",
-    "--rx-color-bg-section": "#1c2129",
-    "--rx-color-bg-input": "#0d1117",
-    "--rx-color-border": "#30363d",
-    "--rx-color-border-subtle": "#21262d",
-    "--rx-color-text": "#e6edf3",
-    "--rx-color-text-secondary": "#8b949e",
-    "--rx-color-text-muted": "#484f58",
-    # Accent colors (RateXAI purple)
-    "--rx-color-primary": "#8f59f9",
-    "--rx-color-primary-hover": "#ab58ff",
-    "--rx-color-success": "#3fb950",
-    "--rx-color-success-bg": "rgba(63,185,80,0.15)",
-    "--rx-color-danger": "#f85149",
-    "--rx-color-danger-bg": "rgba(248,81,73,0.15)",
-    "--rx-color-warning": "#d29922",
-    "--rx-color-warning-bg": "rgba(210,153,34,0.15)",
-    "--rx-color-info": "#8f59f9",
-    "--rx-color-info-bg": "rgba(143,89,249,0.15)",
+    # Core palette (§A1 Base)
+    "--rx-color-bg": "#11161b",
+    "--rx-color-bg-card": "#1d2732",
+    "--rx-color-bg-card-hover": "#414e5e",
+    "--rx-color-bg-section": "#161d26",
+    "--rx-color-bg-input": "#11161b",
+    "--rx-color-border": "#353742",
+    "--rx-color-border-subtle": "#1d2732",
+    "--rx-color-text": "#ffffff",
+    "--rx-color-text-secondary": "#a7abc3",
+    "--rx-color-text-muted": "#848798",
+    # Accent colors (complement purple)
+    "--rx-color-primary": "#901dea",
+    "--rx-color-primary-hover": "#b659ff",
+    "--rx-color-success": "#30fd82",
+    "--rx-color-success-bg": "rgba(21,57,43,1)",
+    "--rx-color-danger": "#ff495f",
+    "--rx-color-danger-bg": "rgba(80,37,37,1)",
+    "--rx-color-warning": "#ff9f44",
+    "--rx-color-warning-bg": "rgba(44,33,23,1)",
+    "--rx-color-info": "#901dea",
+    "--rx-color-info-bg": "rgba(144,29,234,0.15)",
     # Semantic: trading
-    "--rx-color-buy": "#3fb950",
-    "--rx-color-buy-bg": "rgba(63,185,80,0.12)",
-    "--rx-color-sell": "#f85149",
-    "--rx-color-sell-bg": "rgba(248,81,73,0.12)",
-    "--rx-color-neutral": "#8b949e",
+    "--rx-color-buy": "#30fd82",
+    "--rx-color-buy-bg": "rgba(48,253,130,0.12)",
+    "--rx-color-sell": "#ff495f",
+    "--rx-color-sell-bg": "rgba(255,73,95,0.12)",
+    "--rx-color-neutral": "#848798",
     # Sentiment gradient
-    "--rx-color-fear-extreme": "#f85149",
-    "--rx-color-fear": "#d29922",
-    "--rx-color-neutral-mood": "#8b949e",
-    "--rx-color-greed": "#3fb950",
-    "--rx-color-greed-extreme": "#56d364",
+    "--rx-color-fear-extreme": "#ff495f",
+    "--rx-color-fear": "#ff9f44",
+    "--rx-color-neutral-mood": "#848798",
+    "--rx-color-greed": "#30fd82",
+    "--rx-color-greed-extreme": "#94ffbf",
     # Spacing scale (4px base)
     "--rx-spacing-xs": "4px",
     "--rx-spacing-sm": "8px",
@@ -66,15 +68,20 @@ TOKENS: dict[str, str] = {
     "--rx-radius-md": "8px",
     "--rx-radius-lg": "12px",
     "--rx-radius-full": "9999px",
-    # Typography
-    "--rx-font-family": "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
-    "--rx-font-mono": "'JetBrains Mono', 'Fira Code', 'Consolas', monospace",
-    "--rx-font-size-xs": "11px",
-    "--rx-font-size-sm": "12px",
-    "--rx-font-size-md": "13px",
+    # Typography (§A3 — Work Sans)
+    "--rx-font-family": (
+        "'Work Sans', -apple-system, BlinkMacSystemFont, "
+        "'Segoe UI', sans-serif"
+    ),
+    "--rx-font-mono": (
+        "'JetBrains Mono', 'Fira Code', 'Consolas', monospace"
+    ),
+    "--rx-font-size-xs": "12px",
+    "--rx-font-size-sm": "14px",
+    "--rx-font-size-md": "16px",
     "--rx-font-size-base": "14px",
-    "--rx-font-size-lg": "16px",
-    "--rx-font-size-xl": "20px",
+    "--rx-font-size-lg": "18px",
+    "--rx-font-size-xl": "22px",
     "--rx-font-size-2xl": "24px",
     "--rx-font-weight-normal": "400",
     "--rx-font-weight-medium": "500",
@@ -85,13 +92,13 @@ TOKENS: dict[str, str] = {
     "--rx-shadow-sm": "0 1px 2px rgba(0,0,0,0.3)",
     "--rx-shadow-md": "0 2px 8px rgba(0,0,0,0.3)",
     "--rx-shadow-lg": "0 4px 16px rgba(0,0,0,0.4)",
-    # Transitions
-    "--rx-transition-fast": "150ms ease",
-    "--rx-transition-normal": "250ms ease",
+    # Transitions (§A8)
+    "--rx-transition-fast": "200ms ease",
+    "--rx-transition-normal": "300ms ease",
     # Progress bar / gauge
     "--rx-gauge-height": "6px",
-    "--rx-gauge-bg": "#21262d",
-    "--rx-gauge-track": "#30363d",
+    "--rx-gauge-bg": "#1d2732",
+    "--rx-gauge-track": "#353742",
 }
 
 

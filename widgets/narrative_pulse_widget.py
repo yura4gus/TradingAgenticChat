@@ -24,9 +24,7 @@ def render_narrative_pulse(card: NarrativePulseCard) -> str:
         sign = "+" if m.change_pct >= 0 else ""
         bar_len = min(int(abs(m.change_pct)), 20)
         bar = "=" * bar_len + "-" * (20 - bar_len)
-        mover_rows.append(
-            f"| {m.symbol} | {sign}{m.change_pct}% | [{bar}] | {m.label} |"
-        )
+        mover_rows.append(f"| {m.symbol} | {sign}{m.change_pct}% | [{bar}] | {m.label} |")
     movers_table = "\n".join(mover_rows) if mover_rows else "| — | — | — | — |"
 
     # Pattern & insight

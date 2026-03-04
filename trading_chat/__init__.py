@@ -26,10 +26,10 @@ Usage:
 from trading_chat.client import TradingChatClient
 from trading_chat.config import TradingChatConfig
 from trading_chat.types import (
-    UserProfile,
-    TradePlan,
-    Position,
     ContextSnapshot,
+    Position,
+    TradePlan,
+    UserProfile,
 )
 
 __all__ = [

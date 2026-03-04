@@ -26,12 +26,12 @@ Provides realistic mock data for every use case flow:
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from models.position import ExecutionStatus, OrderState, Position, PositionStatus
 from models.trade_plan import EntryOrder, OrderSide, TakeProfitLevel, TradePlan
-from widgets.html.confirm import ConfirmData
 from widgets.html.compare import CompareAsset, CompareData
+from widgets.html.confirm import ConfirmData
 from widgets.html.decision_trace import DecisionTraceData, TraceSignal
 from widgets.html.idea_card import IdeaData
 from widgets.html.orders_status import OrderInfo, OrdersStatusData
@@ -159,10 +159,7 @@ class MockScenarios:
             side=plan.side.value,
             entry_price=round(avg_entry, 2),
             stop_loss=plan.stop_loss,
-            take_profits=[
-                {"price": tp.price, "label": tp.label}
-                for tp in plan.take_profits
-            ],
+            take_profits=[{"price": tp.price, "label": tp.label} for tp in plan.take_profits],
             allocation_pct=plan.allocation_pct,
             allocation_usd=round(portfolio_value * plan.allocation_pct / 100, 2),
             risk_reward=plan.expected_rr,
@@ -184,10 +181,7 @@ class MockScenarios:
             filled_qty=1.5,
             total_cost_usd=round(avg_entry * 1.001 * 1.5, 2),
             stop_loss=plan.stop_loss,
-            take_profits=[
-                {"price": tp.price, "label": tp.label}
-                for tp in plan.take_profits
-            ],
+            take_profits=[{"price": tp.price, "label": tp.label} for tp in plan.take_profits],
             unrealized_pnl=round((current - avg_entry * 1.001) * 1.5, 2),
             unrealized_pnl_pct=round((current - avg_entry * 1.001) / (avg_entry * 1.001) * 100, 2),
             position_id=str(uuid.uuid4()),
@@ -262,28 +256,46 @@ class MockScenarios:
             confidence=78,
             signals=[
                 TraceSignal(
-                    source="Technical", indicator="MACD (4h)",
-                    value="Bullish cross", weight="high", direction="bullish",
+                    source="Technical",
+                    indicator="MACD (4h)",
+                    value="Bullish cross",
+                    weight="high",
+                    direction="bullish",
                 ),
                 TraceSignal(
-                    source="Technical", indicator="RSI (4h)",
-                    value="42 (recovering)", weight="medium", direction="bullish",
+                    source="Technical",
+                    indicator="RSI (4h)",
+                    value="42 (recovering)",
+                    weight="medium",
+                    direction="bullish",
                 ),
                 TraceSignal(
-                    source="On-chain", indicator="Whale flow (24h)",
-                    value="+$45M net inflow", weight="high", direction="bullish",
+                    source="On-chain",
+                    indicator="Whale flow (24h)",
+                    value="+$45M net inflow",
+                    weight="high",
+                    direction="bullish",
                 ),
                 TraceSignal(
-                    source="Sentiment", indicator="Social volume",
-                    value="Rising (top 5 CT)", weight="medium", direction="bullish",
+                    source="Sentiment",
+                    indicator="Social volume",
+                    value="Rising (top 5 CT)",
+                    weight="medium",
+                    direction="bullish",
                 ),
                 TraceSignal(
-                    source="Funding", indicator="Rate",
-                    value="-0.01%", weight="low", direction="bearish",
+                    source="Funding",
+                    indicator="Rate",
+                    value="-0.01%",
+                    weight="low",
+                    direction="bearish",
                 ),
                 TraceSignal(
-                    source="Macro", indicator="BTC correlation",
-                    value="0.87 (high)", weight="medium", direction="neutral",
+                    source="Macro",
+                    indicator="BTC correlation",
+                    value="0.87 (high)",
+                    weight="medium",
+                    direction="neutral",
                 ),
             ],
             critical_factors=[

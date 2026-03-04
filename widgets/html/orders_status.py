@@ -4,10 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from widgets.html.actions import ActionGroup, ActionVariant, callback_action
 from widgets.html.base import (
-    CardHeader, WidgetCard, section, stat_row, tag, format_usd, _esc,
+    CardHeader,
+    WidgetCard,
+    _esc,
+    format_usd,
+    tag,
 )
-from widgets.html.actions import ActionGroup, callback_action, ActionVariant
 
 
 @dataclass
@@ -48,62 +52,68 @@ def render_orders_status_html(data: OrdersStatusData, include_styles: bool = Tru
     # Summary
     body = (
         f'<div style="display:flex;justify-content:space-around;'
-        f'padding:var(--rx-spacing-md);background:var(--rx-color-bg-section);'
+        f"padding:var(--rx-spacing-md);background:var(--rx-color-bg-section);"
         f'border-radius:var(--rx-radius-sm);margin-bottom:var(--rx-spacing-md)">'
         f'<div style="text-align:center">'
         f'<div style="font-size:var(--rx-font-size-xl);font-weight:var(--rx-font-weight-bold);'
         f'color:var(--rx-color-warning)">{data.total_pending}</div>'
         f'<div style="font-size:var(--rx-font-size-xs);color:var(--rx-color-text-muted)">'
-        f'Pending</div></div>'
+        f"Pending</div></div>"
         f'<div style="text-align:center">'
         f'<div style="font-size:var(--rx-font-size-xl);font-weight:var(--rx-font-weight-bold);'
         f'color:var(--rx-color-success)">{data.total_filled}</div>'
         f'<div style="font-size:var(--rx-font-size-xs);color:var(--rx-color-text-muted)">'
-        f'Filled</div></div>'
+        f"Filled</div></div>"
     )
     if data.avg_fill_price > 0:
         body += (
             f'<div style="text-align:center">'
             f'<div style="font-size:var(--rx-font-size-xl);font-weight:var(--rx-font-weight-bold);'
             f'font-family:var(--rx-font-mono)">{format_usd(data.avg_fill_price, compact=False)}'
-            f'</div>'
+            f"</div>"
             f'<div style="font-size:var(--rx-font-size-xs);color:var(--rx-color-text-muted)">'
-            f'Avg Fill</div></div>'
+            f"Avg Fill</div></div>"
         )
-    body += '</div>'
+    body += "</div>"
 
     # Orders table
     if data.orders:
         table = (
             '<table class="rx-table">'
-            '<thead><tr><th>Type</th><th>Side</th><th>Price</th>'
-            '<th>Fill</th><th>Status</th></tr></thead>'
-            '<tbody>'
+            "<thead><tr><th>Type</th><th>Side</th><th>Price</th>"
+            "<th>Fill</th><th>Status</th></tr></thead>"
+            "<tbody>"
         )
         for o in data.orders:
             status_variant = {
-                "pending": "warning", "partially_filled": "info",
-                "filled": "success", "cancelled": "neutral", "error": "danger",
+                "pending": "warning",
+                "partially_filled": "info",
+                "filled": "success",
+                "cancelled": "neutral",
+                "error": "danger",
             }.get(o.status, "neutral")
             side_variant = "success" if o.side == "buy" else "danger"
             table += (
-                f'<tr>'
-                f'<td>{_esc(o.order_type)}</td>'
-                f'<td>{tag(o.side.upper(), side_variant)}</td>'
+                f"<tr>"
+                f"<td>{_esc(o.order_type)}</td>"
+                f"<td>{tag(o.side.upper(), side_variant)}</td>"
                 f'<td style="font-family:var(--rx-font-mono)">'
-                f'{format_usd(o.price, compact=False)}</td>'
-                f'<td>{o.filled_pct:.0f}%</td>'
-                f'<td>{tag(o.status, status_variant)}</td>'
-                f'</tr>'
+                f"{format_usd(o.price, compact=False)}</td>"
+                f"<td>{o.filled_pct:.0f}%</td>"
+                f"<td>{tag(o.status, status_variant)}</td>"
+                f"</tr>"
             )
-        table += '</tbody></table>'
+        table += "</tbody></table>"
         body += table
 
-    actions = ActionGroup(actions=[
-        callback_action("Cancel All", f"cancel all {data.asset}",
-                        variant=ActionVariant.DANGER, icon="❌"),
-        callback_action("Refresh", f"orders {data.asset}", icon="🔄"),
-    ])
+    actions = ActionGroup(
+        actions=[
+            callback_action(
+                "Cancel All", f"cancel all {data.asset}", variant=ActionVariant.DANGER, icon="❌"
+            ),
+            callback_action("Refresh", f"orders {data.asset}", icon="🔄"),
+        ]
+    )
 
     widget = WidgetCard(
         widget_type="ORDERS_STATUS",

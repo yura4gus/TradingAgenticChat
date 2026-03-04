@@ -30,12 +30,10 @@ Scalper-specific rules:
 - Consider liquidation clusters for stop placement
 """
 
-    def _demo_plan(
-        self, snapshot: ContextSnapshot, profile: UserProfile
-    ) -> TradePlan:
+    def _demo_plan(self, snapshot: ContextSnapshot, profile: UserProfile) -> TradePlan:
         p = self._base_plan_params(snapshot, profile)
         price, atr, side = p["price"], p["atr"], p["side"]
-        supports, resistances = p["supports"], p["resistances"]
+        _supports, _resistances = p["supports"], p["resistances"]
 
         # Scalper: tight stops (1 ATR), quick targets
         stop_distance = atr * 1.0

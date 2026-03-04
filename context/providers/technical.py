@@ -104,9 +104,7 @@ _DEFAULT = {
 }
 
 
-async def fetch_technical(
-    asset: str, timeframes: list[str]
-) -> dict[str, Any]:
+async def fetch_technical(asset: str, timeframes: list[str]) -> dict[str, Any]:
     """Fetch technical analysis data for an asset.
 
     TODO: Replace with real market data API call.

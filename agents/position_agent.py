@@ -67,8 +67,7 @@ class PositionAgent:
 
         if position.unrealized_pnl_pct < -max_dd:
             position.risk_warnings.append(
-                f"CRITICAL: Max drawdown limit ({max_dd}%) breached. "
-                "Consider closing position."
+                f"CRITICAL: Max drawdown limit ({max_dd}%) breached. Consider closing position."
             )
 
         # Snapshot risk flags passthrough
@@ -89,7 +88,6 @@ class PositionAgent:
         """Generate actionable suggestions for the position."""
 
         ta = snapshot.technical
-        price = ta.get("price", 0.0)
 
         # Profitable position — suggest partial take
         if position.unrealized_pnl_pct > 5:
@@ -100,9 +98,7 @@ class PositionAgent:
 
         # Move stop to breakeven
         if position.unrealized_pnl_pct > 3 and position.status == PositionStatus.OPEN:
-            position.suggestions.append(
-                "Move stop-loss to breakeven to protect profits."
-            )
+            position.suggestions.append("Move stop-loss to breakeven to protect profits.")
 
         # Trend reversal warning
         trend = ta.get("trend", "neutral")
@@ -118,6 +114,4 @@ class PositionAgent:
         # Volume drying up
         vol_change = ta.get("indicators", {}).get("volume_change_pct", 0)
         if vol_change < -30:
-            position.suggestions.append(
-                "Volume declining significantly. Move may lack conviction."
-            )
+            position.suggestions.append("Volume declining significantly. Move may lack conviction.")

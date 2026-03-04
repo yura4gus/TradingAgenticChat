@@ -17,55 +17,72 @@ import re
 import pytest
 
 from mcp_bus.orchestrator import MCPOrchestrator
-from widgets.html.base import (
-    CardHeader, CardMeta, WidgetCard, _esc, _esc_attr,
-    format_pct, format_usd, gauge_bar, kv_grid, section, signal_dot,
-    split_bar, stat_row, tag,
-)
-from widgets.html.actions import (
-    ActionGroup, ActionType, ActionVariant, WidgetAction,
-    callback_action, execute_action, navigate_action, toggle_action,
-    _escape_attr, _escape_text,
-)
+from models.position import ExecutionStatus, OrderState, Position, PositionStatus
+from models.trade_plan import EntryOrder, OrderSide, TakeProfitLevel, TradePlan
+from models.widgets import NewsCard, OnchainEventCard
 from widgets.html import (
-    render_market_mood_html,
-    render_whale_tracker_html,
-    render_token_onchain_html,
-    render_narrative_pulse_html,
-    render_portfolio_analysis_html,
     render_btc_analysis_html,
-    render_quick_stats_html,
+    render_compare_html,
+    render_confirm_html,
+    render_decision_trace_html,
     render_flow_pressure_html,
-    render_levels_html,
+    render_idea_card_html,
     render_indicators_html,
-    render_setup_card_html,
-    render_position_status_html,
+    render_levels_html,
+    render_market_mood_html,
+    render_narrative_pulse_html,
     render_news_html,
     render_onchain_event_html,
-    render_trade_receipt_html,
-    render_risk_warning_html,
-    render_compare_html,
-    render_decision_trace_html,
-    render_profile_update_html,
     render_orders_status_html,
-    render_idea_card_html,
-    render_confirm_html,
+    render_portfolio_analysis_html,
+    render_position_status_html,
+    render_profile_update_html,
+    render_quick_stats_html,
+    render_risk_warning_html,
+    render_setup_card_html,
+    render_token_onchain_html,
+    render_trade_receipt_html,
+    render_whale_tracker_html,
 )
+from widgets.html.actions import (
+    ActionGroup,
+    ActionType,
+    ActionVariant,
+    WidgetAction,
+    _escape_attr,
+    _escape_text,
+    callback_action,
+    execute_action,
+    navigate_action,
+    toggle_action,
+)
+from widgets.html.base import (
+    CardHeader,
+    CardMeta,
+    WidgetCard,
+    _esc,
+    _esc_attr,
+    format_pct,
+    format_usd,
+    gauge_bar,
+    kv_grid,
+    section,
+    split_bar,
+    stat_row,
+    tag,
+)
+from widgets.html.compare import CompareAsset, CompareData
 from widgets.html.confirm import ConfirmData
-from widgets.html.trade_receipt import TradeReceiptData
-from widgets.html.risk_warning import RiskWarningData
-from widgets.html.compare import CompareData, CompareAsset
 from widgets.html.decision_trace import DecisionTraceData, TraceSignal
-from widgets.html.orders_status import OrdersStatusData, OrderInfo
 from widgets.html.idea_card import IdeaData
-from models.position import Position, OrderState, ExecutionStatus, PositionStatus
-from models.widgets import NewsCard, OnchainEventCard
-from models.trade_plan import TradePlan, EntryOrder, TakeProfitLevel, OrderSide
-
+from widgets.html.orders_status import OrderInfo, OrdersStatusData
+from widgets.html.risk_warning import RiskWarningData
+from widgets.html.trade_receipt import TradeReceiptData
 
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
+
 
 @pytest.fixture
 def orchestrator():
@@ -111,9 +128,7 @@ def assert_no_html_entity_emojis(html: str, widget_name: str = ""):
 
 def assert_valid_widget_structure(html: str, widget_type: str):
     """Assert the widget has proper BEM HTML structure."""
-    assert f'data-widget="{widget_type}"' in html, (
-        f"Missing data-widget=\"{widget_type}\" attribute"
-    )
+    assert f'data-widget="{widget_type}"' in html, f'Missing data-widget="{widget_type}" attribute'
     assert 'class="rx-widget' in html, "Missing rx-widget class"
     assert "rx-widget__header" in html, "Missing rx-widget__header"
     assert "rx-widget__header-left" in html, "Missing rx-widget__header-left"
@@ -123,6 +138,7 @@ def assert_valid_widget_structure(html: str, widget_type: str):
 # ============================================================================
 # Unit tests: Escaping functions
 # ============================================================================
+
 
 class TestEscFunctions:
     """Test _esc() only escapes '<', nothing else."""
@@ -199,6 +215,7 @@ class TestActionsEscaping:
 # ============================================================================
 # Unit tests: HTML helper components
 # ============================================================================
+
 
 class TestStatRow:
     """Test stat_row helper rendering."""
@@ -337,6 +354,7 @@ class TestFormatHelpers:
 # Unit tests: WidgetAction rendering
 # ============================================================================
 
+
 class TestWidgetActions:
     """Test action button HTML rendering."""
 
@@ -393,8 +411,8 @@ class TestWidgetActions:
         )
         html = action.to_html()
         # Payload values must be attribute-escaped
-        assert '&amp;' in html
-        assert '&quot;' in html
+        assert "&amp;" in html
+        assert "&quot;" in html
 
     def test_action_escapes_label_text(self):
         action = WidgetAction(
@@ -467,12 +485,12 @@ class TestActionGroup:
 # Unit tests: CardHeader / CardMeta / WidgetCard
 # ============================================================================
 
+
 class TestCardHeader:
     """Test CardHeader rendering."""
 
     def test_header_structure(self):
-        h = CardHeader(icon="🐋", title="WHALE", asset="BTC", badge="Live",
-                       badge_variant="live")
+        h = CardHeader(icon="🐋", title="WHALE", asset="BTC", badge="Live", badge_variant="live")
         html = h.to_html()
         assert "rx-widget__header" in html
         assert "rx-widget__icon" in html
@@ -537,8 +555,8 @@ class TestWidgetCard:
             extra_data={"plan-id": "abc", "side": "buy"},
         )
         html = card.to_html(include_styles=False)
-        assert 'data-plan-id=' in html
-        assert 'data-side=' in html
+        assert "data-plan-id=" in html
+        assert "data-side=" in html
 
     def test_widget_extra_data_attr_escaping(self):
         card = WidgetCard(
@@ -549,8 +567,8 @@ class TestWidgetCard:
         )
         html = card.to_html(include_styles=False)
         # Attribute values must be escaped
-        assert '&quot;' in html
-        assert '&amp;' in html
+        assert "&quot;" in html
+        assert "&amp;" in html
 
     def test_widget_extra_classes(self):
         card = WidgetCard(
@@ -566,6 +584,7 @@ class TestWidgetCard:
 # ============================================================================
 # Integration tests: Full widget rendering — no double escaping
 # ============================================================================
+
 
 async def test_market_mood_no_double_escaping(orchestrator):
     card = await orchestrator.get_market_mood("BTC")
@@ -658,14 +677,20 @@ async def test_indicators_no_double_escaping(orchestrator):
 # Integration tests: Standalone widget renderers (no MCP fixture needed)
 # ============================================================================
 
+
 class TestConfirmWidgetRendering:
     """Test confirm widget renders correctly for frontend display."""
 
     def _make_confirm_data(self):
         return ConfirmData(
-            asset="ETH", side="buy", entry_price=3200, stop_loss=3000,
+            asset="ETH",
+            side="buy",
+            entry_price=3200,
+            stop_loss=3000,
             take_profits=[{"price": 3500, "label": "TP1"}],
-            allocation_pct=5.0, allocation_usd=2400, risk_reward=3.0,
+            allocation_pct=5.0,
+            allocation_usd=2400,
+            risk_reward=3.0,
             plan_id="plan-1",
         )
 
@@ -717,13 +742,19 @@ class TestSetupCardRendering:
 
     def _make_plan(self):
         return TradePlan(
-            plan_id="test-plan", snapshot_id="snap-1", asset="ETH",
-            side=OrderSide.BUY, timeframe="4h", allocation_pct=5.0,
+            plan_id="test-plan",
+            snapshot_id="snap-1",
+            asset="ETH",
+            side=OrderSide.BUY,
+            timeframe="4h",
+            allocation_pct=5.0,
             allocation_risk_units=1.0,
             entries=[EntryOrder(price=3200, size_pct=100)],
-            stop_loss=3000, expected_rr=3.0,
+            stop_loss=3000,
+            expected_rr=3.0,
             take_profits=[TakeProfitLevel(price=3500, close_pct=50, label="TP1")],
-            thesis="Breakout above resistance", invalidation="Lose $3000",
+            thesis="Breakout above resistance",
+            invalidation="Lose $3000",
             cancel_conditions=["Price drops below $2950"],
         )
 
@@ -766,10 +797,15 @@ class TestTradeReceiptRendering:
 
     def _make_receipt(self):
         return TradeReceiptData(
-            asset="ETH", side="buy", avg_fill_price=3200, filled_qty=1.5,
-            total_cost_usd=4800, stop_loss=3000,
+            asset="ETH",
+            side="buy",
+            avg_fill_price=3200,
+            filled_qty=1.5,
+            total_cost_usd=4800,
+            stop_loss=3000,
             take_profits=[{"price": 3500, "label": "TP1"}],
-            unrealized_pnl=75, unrealized_pnl_pct=1.6,
+            unrealized_pnl=75,
+            unrealized_pnl_pct=1.6,
             position_id="pos-1",
             review_conditions=["Check if RSI stays above 50"],
         )
@@ -788,11 +824,13 @@ class TestRiskWarningRendering:
 
     def _make_warning(self):
         return RiskWarningData(
-            severity="critical", title="Drawdown Alert",
+            severity="critical",
+            title="Drawdown Alert",
             description="Portfolio is down 8%",
             trigger="Exceeded 7% threshold",
             suggested_actions=["Reduce sizes", "Tighten stops"],
-            asset="BTC", position_id="pos-1",
+            asset="BTC",
+            position_id="pos-1",
         )
 
     def test_no_double_escaping(self):
@@ -809,12 +847,22 @@ class TestCompareWidgetRendering:
 
     def _make_compare(self):
         return CompareData(
-            asset_a=CompareAsset(symbol="ETH", price=3250, change_24h_pct=1.8,
-                                 trend="uptrend", smart_money_flow="+$2.1M",
-                                 risk_score=35),
-            asset_b=CompareAsset(symbol="SOL", price=142, change_24h_pct=5.2,
-                                 trend="bullish", smart_money_flow="+$800K",
-                                 risk_score=55),
+            asset_a=CompareAsset(
+                symbol="ETH",
+                price=3250,
+                change_24h_pct=1.8,
+                trend="uptrend",
+                smart_money_flow="+$2.1M",
+                risk_score=35,
+            ),
+            asset_b=CompareAsset(
+                symbol="SOL",
+                price=142,
+                change_24h_pct=5.2,
+                trend="bullish",
+                smart_money_flow="+$800K",
+                risk_score=55,
+            ),
             conclusion="ETH safer; SOL more upside",
             better_for_style={"Swing": "ETH", "Scalp": "SOL"},
         )
@@ -833,10 +881,17 @@ class TestDecisionTraceRendering:
 
     def _make_trace(self):
         return DecisionTraceData(
-            asset="BTC", decision="BUY", confidence=78,
+            asset="BTC",
+            decision="BUY",
+            confidence=78,
             signals=[
-                TraceSignal(source="technical", indicator="RSI", value="32",
-                            weight="high", direction="bullish"),
+                TraceSignal(
+                    source="technical",
+                    indicator="RSI",
+                    value="32",
+                    weight="high",
+                    direction="bullish",
+                ),
             ],
             critical_factors=["RSI oversold + whale accumulation"],
             risk_flags=["High volatility"],
@@ -856,10 +911,16 @@ class TestIdeaCardRendering:
 
     def _make_idea(self):
         return IdeaData(
-            asset="SOL", side="buy", timeframe="4h", entry_price=142,
-            stop_loss=135, take_profit=160, confidence=72,
+            asset="SOL",
+            side="buy",
+            timeframe="4h",
+            entry_price=142,
+            stop_loss=135,
+            take_profit=160,
+            confidence=72,
             thesis="Breakout above $140",
-            risk_reward=2.6, tags=["breakout", "momentum"],
+            risk_reward=2.6,
+            tags=["breakout", "momentum"],
         )
 
     def test_no_double_escaping(self):
@@ -882,10 +943,19 @@ class TestOrdersStatusRendering:
         return OrdersStatusData(
             asset="ETH",
             orders=[
-                OrderInfo(order_id="o1", order_type="entry", asset="ETH",
-                          side="buy", price=3200, filled_pct=0, status="pending"),
+                OrderInfo(
+                    order_id="o1",
+                    order_type="entry",
+                    asset="ETH",
+                    side="buy",
+                    price=3200,
+                    filled_pct=0,
+                    status="pending",
+                ),
             ],
-            total_pending=1, total_filled=0, avg_fill_price=0,
+            total_pending=1,
+            total_filled=0,
+            avg_fill_price=0,
         )
 
     def test_no_double_escaping(self):
@@ -902,12 +972,19 @@ class TestPositionStatusRendering:
 
     def _make_position(self):
         return Position(
-            position_id="pos-1", plan_id="plan-1", asset="ETH", side="buy",
-            status=PositionStatus.OPEN, entry_avg=3200, current_price=3350,
-            unrealized_pnl=150, unrealized_pnl_pct=4.7,
+            position_id="pos-1",
+            plan_id="plan-1",
+            asset="ETH",
+            side="buy",
+            status=PositionStatus.OPEN,
+            entry_avg=3200,
+            current_price=3350,
+            unrealized_pnl=150,
+            unrealized_pnl_pct=4.7,
             orders=[
-                OrderState(order_id="o1", order_type="entry", price=3200,
-                           status=ExecutionStatus.FILLED),
+                OrderState(
+                    order_id="o1", order_type="entry", price=3200, status=ExecutionStatus.FILLED
+                ),
             ],
             risk_warnings=["Near resistance"],
             suggestions=["Consider trailing stop"],
@@ -926,16 +1003,18 @@ class TestNewsRendering:
     """Test news and onchain event inline widgets."""
 
     def test_news_no_double_escaping(self):
-        card = NewsCard(headline="Fed holds rates", impact="medium",
-                        assets=["BTC", "ETH"], source="Reuters")
+        card = NewsCard(
+            headline="Fed holds rates", impact="medium", assets=["BTC", "ETH"], source="Reuters"
+        )
         html = render_news_html(card, age="15m ago", include_styles=False)
         assert_no_double_escaping(html, "NEWS")
         assert_valid_widget_structure(html, "NEWS")
 
     def test_onchain_event_no_double_escaping(self):
-        card = OnchainEventCard(description="$45M moved", amount_usd=45_000_000,
-                                context="Same wallets", asset="MULTI")
-        html = render_onchain_event_html(card, age="2m ago", include_styles=False)
+        _card = OnchainEventCard(
+            description="$45M moved", amount_usd=45_000_000, context="Same wallets", asset="MULTI"
+        )
+        html = render_onchain_event_html(_card, age="2m ago", include_styles=False)
         assert_no_double_escaping(html, "ONCHAIN_EVENT")
         assert_valid_widget_structure(html, "ONCHAIN_EVENT")
 
@@ -945,9 +1024,9 @@ class TestProfileUpdateRendering:
 
     def test_no_double_escaping(self):
         from trading_chat import TradingChatClient, TradingChatConfig
+
         client = TradingChatClient(TradingChatConfig())
-        profile = client.create_profile(style="swing", risk="balanced",
-                                        goals=["opportunities"])
+        profile = client.create_profile(style="swing", risk="balanced", goals=["opportunities"])
         html = render_profile_update_html(profile, include_styles=False)
         assert_no_double_escaping(html, "PROFILE_UPDATE")
         assert_valid_widget_structure(html, "PROFILE_UPDATE")
@@ -956,6 +1035,7 @@ class TestProfileUpdateRendering:
 # ============================================================================
 # Scan ALL widget renderers for double-escaping
 # ============================================================================
+
 
 async def test_all_dashboard_widgets_no_double_escaping(orchestrator):
     """Render all auto-dashboard widgets and assert no double-escaping."""
@@ -980,15 +1060,22 @@ async def test_all_dashboard_widgets_no_double_escaping(orchestrator):
 # Regression tests: specific bugs that were fixed
 # ============================================================================
 
+
 class TestRegressions:
     """Regression tests for previously fixed rendering bugs."""
 
     def test_confirm_ampersand_in_label(self):
         """Regression: 'Confirm &amp; Execute' displayed instead of 'Confirm & Execute'."""
         data = ConfirmData(
-            asset="ETH", side="buy", entry_price=3200, stop_loss=3000,
-            take_profits=[], allocation_pct=5, allocation_usd=2400,
-            risk_reward=3.0, plan_id="p1",
+            asset="ETH",
+            side="buy",
+            entry_price=3200,
+            stop_loss=3000,
+            take_profits=[],
+            allocation_pct=5,
+            allocation_usd=2400,
+            risk_reward=3.0,
+            plan_id="p1",
         )
         html = render_confirm_html(data, include_styles=False)
         # The label should contain a literal & in _escape_text output
@@ -997,8 +1084,7 @@ class TestRegressions:
 
     def test_token_onchain_creator_team_section(self):
         """Regression: 'Creator &amp; Team' displayed instead of 'Creator & Team'."""
-        card = OnchainEventCard(description="test", amount_usd=100,
-                                context="ctx", asset="T")
+        OnchainEventCard(description="test", amount_usd=100, context="ctx", asset="T")
         # Can't easily construct full TokenOnchainCard without MCP,
         # but we can test the section helper directly
         html = section("Creator & Team", "<div>content</div>")
@@ -1021,7 +1107,6 @@ class TestRegressions:
     def test_narrative_pulse_apostrophe(self):
         """Regression: &#x27; replacement broke f-string quoting."""
         # Just verify the module imports and renders without SyntaxError
-        from widgets.html.narrative_pulse import render_narrative_pulse_html as _
         # If we got here, no SyntaxError
 
     def test_format_usd_no_entity_in_dollar_sign(self):

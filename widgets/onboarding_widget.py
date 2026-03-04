@@ -64,10 +64,10 @@ def render_onboarding_summary(profile: UserProfile) -> str:
 
 | Parameter | Value |
 |---|---|
-| Timeframes | {', '.join(ac.default_timeframes)} |
+| Timeframes | {", ".join(ac.default_timeframes)} |
 | Analysis depth | {ac.analysis_depth.title()} |
 | Signal strictness | {ac.signal_strictness.title()} |
-| Data priority | {' -> '.join(ac.data_priority)} |
+| Data priority | {" -> ".join(ac.data_priority)} |
 
 ---
 *You can adjust any setting later via chat. Open an asset tab to start trading.*"""

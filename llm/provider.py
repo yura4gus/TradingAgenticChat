@@ -60,6 +60,7 @@ class ClaudeProvider(LLMProvider):
         if self._client is None:
             try:
                 from anthropic import AsyncAnthropic
+
                 self._client = AsyncAnthropic(api_key=self.api_key)
             except ImportError:
                 return None
@@ -129,6 +130,7 @@ class QwenProvider(LLMProvider):
         if self._client is None:
             try:
                 import httpx
+
                 self._client = httpx.AsyncClient(
                     base_url=self.base_url,
                     timeout=120.0,

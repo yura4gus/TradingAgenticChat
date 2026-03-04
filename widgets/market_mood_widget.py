@@ -55,13 +55,13 @@ def render_market_mood(card: MarketMoodCard) -> str:
 
 def _side_by_side(left: str, right: str) -> str:
     """Format two signal columns side-by-side in a table."""
-    left_items = [l.strip() for l in left.strip().split("\n") if l.strip()]
+    left_items = [ln.strip() for ln in left.strip().split("\n") if ln.strip()]
     right_items = [r.strip() for r in right.strip().split("\n") if r.strip()]
     max_len = max(len(left_items), len(right_items), 1)
 
     rows = []
     for i in range(max_len):
-        l = left_items[i] if i < len(left_items) else ""
-        r = right_items[i] if i < len(right_items) else ""
-        rows.append(f"| {l} | {r} |")
+        left_val = left_items[i] if i < len(left_items) else ""
+        right_val = right_items[i] if i < len(right_items) else ""
+        rows.append(f"| {left_val} | {right_val} |")
     return "\n".join(rows)

@@ -9,6 +9,8 @@ All business logic lives in the ``chat/`` package:
 
 from __future__ import annotations
 
+import logging
+
 import chainlit as cl
 
 # Import chat package (registers all @cl.action_callback via side-effect)
@@ -42,10 +44,14 @@ from chat.session_state import (
     template_registry,
     update_profile,
 )
+from logging_config import setup_logging
 from models.asset import Asset
 from models.user_profile import UserProfile
 from onboarding.flow import create_default_profile, run_onboarding
 from widgets.html import render_profile_update_html
+
+setup_logging()
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Chat profiles — one per asset (tabs)
@@ -131,27 +137,48 @@ async def _show_welcome(asset: Asset, profile: UserProfile):
             f"Credits: {credits_status}"
         ),
         actions=[
-            cl.Action(name="show_dashboard", label="Dashboard",
-                      payload={"value": asset.symbol},
-                      tooltip="Auto-widget dashboard for this token"),
-            cl.Action(name="qa_sentiment", label="Market Mood (1cr)",
-                      payload={"value": "sentiment"},
-                      tooltip="Current market sentiment"),
-            cl.Action(name="qa_whale_tracker", label="Whale Moves (2cr)",
-                      payload={"value": "whale_tracker"},
-                      tooltip="Whale activity and flows"),
-            cl.Action(name="qa_daily_alpha", label="Trade Setup (2cr)",
-                      payload={"value": "daily_alpha"},
-                      tooltip="AI-generated trade setups"),
-            cl.Action(name="qa_btc_analysis", label="Full Analysis (5cr)",
-                      payload={"value": "btc_analysis"},
-                      tooltip="Comprehensive analysis report"),
-            cl.Action(name="qa_trade_ideas", label="Trade Ideas (1cr)",
-                      payload={"value": "trade_ideas"},
-                      tooltip="AI-generated trade ideas"),
-            cl.Action(name="qa_compare", label="Compare (2cr)",
-                      payload={"value": "compare"},
-                      tooltip="Side-by-side asset comparison"),
+            cl.Action(
+                name="show_dashboard",
+                label="Dashboard",
+                payload={"value": asset.symbol},
+                tooltip="Auto-widget dashboard for this token",
+            ),
+            cl.Action(
+                name="qa_sentiment",
+                label="Market Mood (1cr)",
+                payload={"value": "sentiment"},
+                tooltip="Current market sentiment",
+            ),
+            cl.Action(
+                name="qa_whale_tracker",
+                label="Whale Moves (2cr)",
+                payload={"value": "whale_tracker"},
+                tooltip="Whale activity and flows",
+            ),
+            cl.Action(
+                name="qa_daily_alpha",
+                label="Trade Setup (2cr)",
+                payload={"value": "daily_alpha"},
+                tooltip="AI-generated trade setups",
+            ),
+            cl.Action(
+                name="qa_btc_analysis",
+                label="Full Analysis (5cr)",
+                payload={"value": "btc_analysis"},
+                tooltip="Comprehensive analysis report",
+            ),
+            cl.Action(
+                name="qa_trade_ideas",
+                label="Trade Ideas (1cr)",
+                payload={"value": "trade_ideas"},
+                tooltip="AI-generated trade ideas",
+            ),
+            cl.Action(
+                name="qa_compare",
+                label="Compare (2cr)",
+                payload={"value": "compare"},
+                tooltip="Side-by-side asset comparison",
+            ),
         ],
     ).send()
 

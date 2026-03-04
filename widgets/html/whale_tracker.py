@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 from models.widgets import WhaleTrackerCard
-from widgets.html.base import (
-    CardHeader, CardMeta, WidgetCard, gauge_bar, section, stat_row, format_usd, _esc,
-)
 from widgets.html.actions import ActionGroup, callback_action
+from widgets.html.base import (
+    CardHeader,
+    CardMeta,
+    WidgetCard,
+    _esc,
+    format_usd,
+    gauge_bar,
+    section,
+    stat_row,
+)
 
-
-TIER_EMOJIS = {"Whales": "🐋", "Sharks": "🦈", "Fish": "🐟",
-               "Shrimp": "🦐"}
-SIGNAL_ICONS = {"warning": "⚠️", "check": "🔒",
-                "question": "❓"}
+TIER_EMOJIS = {"Whales": "🐋", "Sharks": "🦈", "Fish": "🐟", "Shrimp": "🦐"}
+SIGNAL_ICONS = {"warning": "⚠️", "check": "🔒", "question": "❓"}
 
 
 def render_whale_tracker_html(card: WhaleTrackerCard, include_styles: bool = True) -> str:
@@ -29,7 +33,9 @@ def render_whale_tracker_html(card: WhaleTrackerCard, include_styles: bool = Tru
     for tier in card.supply_distribution:
         emoji = TIER_EMOJIS.get(tier.label, "")
         dist_rows += gauge_bar(
-            tier.pct, 100, variant="primary",
+            tier.pct,
+            100,
+            variant="primary",
             label=f"{emoji} {tier.label} ({tier.range_label})",
         )
     body = section("Supply Distribution", dist_rows)
@@ -48,26 +54,30 @@ def render_whale_tracker_html(card: WhaleTrackerCard, include_styles: bool = Tru
     tx_html = ""
     for tx in card.notable_txs[:5]:
         icon = SIGNAL_ICONS.get(tx.signal_icon, "")
-        signal_cls = "success" if "accum" in tx.signal.lower() else (
-            "danger" if "sell" in tx.signal.lower() else "warning"
+        signal_cls = (
+            "success"
+            if "accum" in tx.signal.lower()
+            else ("danger" if "sell" in tx.signal.lower() else "warning")
         )
         tx_html += (
             f'<div class="rx-tx">'
             f'<span class="rx-tx__icon">{icon}</span>'
             f'<div class="rx-tx__details">'
             f'<span class="rx-tx__address">{_esc(tx.address_short)}</span>'
-            f' \u2192 {_esc(tx.destination)}'
-            f'</div>'
+            f" \u2192 {_esc(tx.destination)}"
+            f"</div>"
             f'<span class="rx-tx__amount">{format_usd(tx.amount_usd)}</span>'
             f'<span class="rx-tag rx-tag--{signal_cls}">{_esc(tx.signal)}</span>'
-            f'</div>'
+            f"</div>"
         )
     body += section("Notable Transactions", tx_html)
 
     meta = CardMeta(confidence=card.meta.confidence, updated_ago=card.meta.updated_ago)
-    actions = ActionGroup(actions=[
-        callback_action("View All Whales", "show whales detailed", icon="🐋"),
-    ])
+    actions = ActionGroup(
+        actions=[
+            callback_action("View All Whales", "show whales detailed", icon="🐋"),
+        ]
+    )
 
     widget = WidgetCard(
         widget_type="WHALE_TRACKER",

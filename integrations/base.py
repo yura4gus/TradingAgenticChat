@@ -18,6 +18,7 @@ class IntegrationStatus(str, Enum):
 
 class IntegrationHealth(BaseModel):
     """Health status of an integration."""
+
     name: str
     status: IntegrationStatus = IntegrationStatus.DISCONNECTED
     latency_ms: float = 0

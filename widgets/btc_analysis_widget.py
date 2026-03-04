@@ -39,9 +39,7 @@ def render_btc_analysis(card: BtcAnalysisCard) -> str:
     # Scenarios
     scenario_rows = []
     for s in card.scenarios:
-        scenario_rows.append(
-            f"| {s.emoji} {s.name} ({s.probability_pct}%) | {s.description} |"
-        )
+        scenario_rows.append(f"| {s.emoji} {s.name} ({s.probability_pct}%) | {s.description} |")
     scenarios_table = "\n".join(scenario_rows) if scenario_rows else "| — | — |"
 
     conf = card.meta.confidence

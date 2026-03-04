@@ -4,11 +4,11 @@ import pytest
 
 from trading_chat import TradingChatClient, TradingChatConfig
 from trading_chat.types import (
-    UserProfile,
+    RiskProfile,
     TradePlan,
     TradingStyle,
-    RiskProfile,
     UserGoal,
+    UserProfile,
 )
 
 
@@ -54,10 +54,10 @@ def test_create_profile_scalper():
 def test_get_agent_matches_profile():
     client = TradingChatClient()
 
-    from agents.scalper_agent import ScalperAgent
     from agents.day_trader_agent import DayTraderAgent
-    from agents.swing_agent import SwingAgent
     from agents.institutional_agent import InstitutionalAgent
+    from agents.scalper_agent import ScalperAgent
+    from agents.swing_agent import SwingAgent
 
     scalp_profile = client.create_profile(style="scalp", risk="balanced")
     assert isinstance(client.get_agent(scalp_profile), ScalperAgent)

@@ -3,12 +3,12 @@
 import pytest
 
 from mcp_bus.orchestrator import MCPOrchestrator
-from widgets.quick_stats_widget import render_quick_stats
-from widgets.flow_pressure_widget import render_flow_pressure
-from widgets.levels_widget import render_levels
-from widgets.indicators_widget import render_indicators
-from widgets.setup_widget import render_setup_card
 from models.trade_plan import EntryOrder, OrderSide, TakeProfitLevel, TradePlan
+from widgets.flow_pressure_widget import render_flow_pressure
+from widgets.indicators_widget import render_indicators
+from widgets.levels_widget import render_levels
+from widgets.quick_stats_widget import render_quick_stats
+from widgets.setup_widget import render_setup_card
 
 
 @pytest.fixture

@@ -29,9 +29,7 @@ Researcher specific rules:
 - Mark plans as "RESEARCH ONLY — NOT FOR EXECUTION"
 """
 
-    def _demo_plan(
-        self, snapshot: ContextSnapshot, profile: UserProfile
-    ) -> TradePlan:
+    def _demo_plan(self, snapshot: ContextSnapshot, profile: UserProfile) -> TradePlan:
         p = self._base_plan_params(snapshot, profile)
         price, atr, side = p["price"], p["atr"], p["side"]
         supports, resistances = p["supports"], p["resistances"]
@@ -42,15 +40,27 @@ Researcher specific rules:
         if side == OrderSide.BUY:
             entry_price = supports[0] if supports else price * 0.97
             stop = entry_price - stop_distance
-            tp_prices = resistances[:3] if len(resistances) >= 3 else [
-                price * 1.05, price * 1.12, price * 1.20,
-            ]
+            tp_prices = (
+                resistances[:3]
+                if len(resistances) >= 3
+                else [
+                    price * 1.05,
+                    price * 1.12,
+                    price * 1.20,
+                ]
+            )
         else:
             entry_price = resistances[0] if resistances else price * 1.03
             stop = entry_price + stop_distance
-            tp_prices = list(reversed(supports[:3])) if len(supports) >= 3 else [
-                price * 0.95, price * 0.88, price * 0.80,
-            ]
+            tp_prices = (
+                list(reversed(supports[:3]))
+                if len(supports) >= 3
+                else [
+                    price * 0.95,
+                    price * 0.88,
+                    price * 0.80,
+                ]
+            )
 
         rr = abs(tp_prices[-1] - entry_price) / stop_distance if stop_distance > 0 else 0
         indicators = snapshot.technical.get("indicators", {})
@@ -76,7 +86,8 @@ Researcher specific rules:
                 f"Trend: {p['trend']}. RSI(14): {indicators.get('RSI_14', 'N/A')}. "
                 f"MACD: {indicators.get('MACD_signal', 'N/A')}. "
                 f"Key levels mapped for scenario analysis. "
-                f"On-chain data suggests {'accumulation' if side == OrderSide.BUY else 'distribution'} phase."
+                f"On-chain data suggests "
+                f"{'accumulation' if side == OrderSide.BUY else 'distribution'} phase."
             ),
             invalidation=(
                 f"Thesis invalidated if structure breaks "

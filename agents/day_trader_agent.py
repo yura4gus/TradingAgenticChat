@@ -29,9 +29,7 @@ Day Trader specific rules:
 - Watch for key support/resistance level reactions
 """
 
-    def _demo_plan(
-        self, snapshot: ContextSnapshot, profile: UserProfile
-    ) -> TradePlan:
+    def _demo_plan(self, snapshot: ContextSnapshot, profile: UserProfile) -> TradePlan:
         p = self._base_plan_params(snapshot, profile)
         price, atr, side = p["price"], p["atr"], p["side"]
         supports, resistances = p["supports"], p["resistances"]
@@ -46,15 +44,27 @@ Day Trader specific rules:
         if side == OrderSide.BUY:
             entry_price = supports[0] if supports else price * 0.99
             stop = entry_price - stop_distance
-            tp_prices = resistances[:3] if len(resistances) >= 3 else [
-                price * 1.03, price * 1.06, price * 1.10,
-            ]
+            tp_prices = (
+                resistances[:3]
+                if len(resistances) >= 3
+                else [
+                    price * 1.03,
+                    price * 1.06,
+                    price * 1.10,
+                ]
+            )
         else:
             entry_price = resistances[0] if resistances else price * 1.01
             stop = entry_price + stop_distance
-            tp_prices = list(reversed(supports[:3])) if len(supports) >= 3 else [
-                price * 0.97, price * 0.94, price * 0.90,
-            ]
+            tp_prices = (
+                list(reversed(supports[:3]))
+                if len(supports) >= 3
+                else [
+                    price * 0.97,
+                    price * 0.94,
+                    price * 0.90,
+                ]
+            )
 
         rr = abs(tp_prices[-1] - entry_price) / stop_distance if stop_distance > 0 else 0
         indicators = snapshot.technical.get("indicators", {})
@@ -65,7 +75,8 @@ Day Trader specific rules:
             asset=snapshot.asset,
             side=side,
             timeframe=profile.analysis_config.default_timeframes[1]
-            if len(profile.analysis_config.default_timeframes) > 1 else "1h",
+            if len(profile.analysis_config.default_timeframes) > 1
+            else "1h",
             allocation_pct=round(allocation_pct, 2),
             allocation_risk_units=round(p["risk_pct"], 2),
             entries=[EntryOrder(price=round(entry_price, 2), size_pct=100.0)],
@@ -77,7 +88,8 @@ Day Trader specific rules:
             ],
             expected_rr=round(rr, 2),
             thesis=(
-                f"{'Bullish' if side == OrderSide.BUY else 'Bearish'} day trade on {snapshot.asset}. "
+                f"{'Bullish' if side == OrderSide.BUY else 'Bearish'} day trade on "
+                f"{snapshot.asset}. "
                 f"Trend: {p['trend']}. MACD: {indicators.get('MACD_signal', 'N/A')}. "
                 f"Price near {'support' if side == OrderSide.BUY else 'resistance'} with "
                 f"{'positive' if side == OrderSide.BUY else 'negative'} on-chain flow."

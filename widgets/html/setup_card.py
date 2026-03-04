@@ -4,15 +4,22 @@ from __future__ import annotations
 
 from models.trade_plan import TradePlan
 from models.user_profile import UserProfile
+from widgets.html.actions import ActionGroup, callback_action, execute_action
 from widgets.html.base import (
-    CardHeader, CardMeta, WidgetCard, section, stat_row, kv_grid,
-    format_usd, format_pct, tag, _esc,
+    CardHeader,
+    WidgetCard,
+    _esc,
+    format_usd,
+    kv_grid,
+    section,
+    stat_row,
+    tag,
 )
-from widgets.html.actions import ActionGroup, execute_action, callback_action
 
 
-def render_setup_card_html(plan: TradePlan, profile: UserProfile | None = None,
-                           include_styles: bool = True) -> str:
+def render_setup_card_html(
+    plan: TradePlan, profile: UserProfile | None = None, include_styles: bool = True
+) -> str:
     side_label = "BUY" if plan.side.value == "buy" else "SELL"
     side_variant = "buy" if plan.side.value == "buy" else "sell"
     avg_entry = plan.avg_entry_price()
@@ -34,7 +41,7 @@ def render_setup_card_html(plan: TradePlan, profile: UserProfile | None = None,
         f'font-family:var(--rx-font-mono)">{format_usd(avg_entry, compact=False)}</div>'
         f'<div style="font-size:var(--rx-font-size-sm);color:var(--rx-color-text-secondary);'
         f'margin-top:var(--rx-spacing-xs)">\U0001f4a1 {_esc(plan.thesis)}</div>'
-        f'</div>'
+        f"</div>"
     )
 
     # Entry / Stop / TP grid
@@ -55,13 +62,13 @@ def render_setup_card_html(plan: TradePlan, profile: UserProfile | None = None,
     sl_pct = abs(plan.stop_loss - avg_entry) / avg_entry * 100 if avg_entry > 0 else 0
     sl_html = (
         f'<div style="display:flex;align-items:center;justify-content:space-between;'
-        f'padding:var(--rx-spacing-sm);background:var(--rx-color-danger-bg);'
+        f"padding:var(--rx-spacing-sm);background:var(--rx-color-danger-bg);"
         f'border-radius:var(--rx-radius-sm);border-left:3px solid var(--rx-color-danger)">'
         f'<span style="font-weight:var(--rx-font-weight-semibold);color:var(--rx-color-danger)">'
-        f'STOP</span>'
+        f"STOP</span>"
         f'<span style="font-family:var(--rx-font-mono);font-weight:var(--rx-font-weight-semibold)">'
-        f'{format_usd(plan.stop_loss, compact=False)} (-{sl_pct:.1f}%)</span>'
-        f'</div>'
+        f"{format_usd(plan.stop_loss, compact=False)} (-{sl_pct:.1f}%)</span>"
+        f"</div>"
     )
     body += sl_html
 
@@ -71,14 +78,14 @@ def render_setup_card_html(plan: TradePlan, profile: UserProfile | None = None,
         tp_pct = abs(tp.price - avg_entry) / avg_entry * 100 if avg_entry > 0 else 0
         tp_html += (
             f'<div style="display:flex;align-items:center;justify-content:space-between;'
-            f'padding:var(--rx-spacing-xs) var(--rx-spacing-sm);'
+            f"padding:var(--rx-spacing-xs) var(--rx-spacing-sm);"
             f'border-bottom:1px solid var(--rx-color-border-subtle)">'
-            f'<span>{tag(tp.label, "success")}</span>'
+            f"<span>{tag(tp.label, 'success')}</span>"
             f'<span style="font-family:var(--rx-font-mono)">'
-            f'{format_usd(tp.price, compact=False)} (+{tp_pct:.1f}%)</span>'
+            f"{format_usd(tp.price, compact=False)} (+{tp_pct:.1f}%)</span>"
             f'<span style="font-size:var(--rx-font-size-xs);color:var(--rx-color-text-muted)">'
-            f'close {tp.close_pct:.0f}%</span>'
-            f'</div>'
+            f"close {tp.close_pct:.0f}%</span>"
+            f"</div>"
         )
     body += section("Take Profits", tp_html)
 
@@ -95,12 +102,12 @@ def render_setup_card_html(plan: TradePlan, profile: UserProfile | None = None,
     # Invalidation
     body += (
         f'<div class="rx-alert rx-alert--warning">'
-        f'<span>⚠️</span>'
-        f'<div>'
+        f"<span>⚠️</span>"
+        f"<div>"
         f'<div style="font-weight:var(--rx-font-weight-semibold)">Invalidation</div>'
         f'<div style="font-size:var(--rx-font-size-sm)">{_esc(plan.invalidation)}</div>'
-        f'</div>'
-        f'</div>'
+        f"</div>"
+        f"</div>"
     )
 
     # Cancel conditions
@@ -110,14 +117,16 @@ def render_setup_card_html(plan: TradePlan, profile: UserProfile | None = None,
             conditions_html += (
                 f'<div style="font-size:var(--rx-font-size-sm);'
                 f'padding:var(--rx-spacing-xs) 0;color:var(--rx-color-text-secondary)">'
-                f'\u2022 {_esc(cond)}</div>'
+                f"\u2022 {_esc(cond)}</div>"
             )
         body += section("Auto-Cancel If", conditions_html)
 
-    actions = ActionGroup(actions=[
-        callback_action("Modify", f"modify plan {plan.plan_id}", icon="⚙️"),
-        execute_action("Apply to Order", plan.plan_id, icon="🚀"),
-    ])
+    actions = ActionGroup(
+        actions=[
+            callback_action("Modify", f"modify plan {plan.plan_id}", icon="⚙️"),
+            execute_action("Apply to Order", plan.plan_id, icon="🚀"),
+        ]
+    )
 
     widget = WidgetCard(
         widget_type="SETUP",

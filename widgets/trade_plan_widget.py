@@ -12,7 +12,7 @@ def render_trade_plan(plan: TradePlan) -> str:
     """Render a trade plan as a structured widget (markdown)."""
 
     side_emoji = "LONG" if plan.side.value == "buy" else "SHORT"
-    side_color = "green" if plan.side.value == "buy" else "red"
+    _side_color = "green" if plan.side.value == "buy" else "red"  # noqa: F841
 
     # Entry lines
     entry_lines = []

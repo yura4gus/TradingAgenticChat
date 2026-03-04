@@ -15,8 +15,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from widgets.html.tokens import build_css_tokens
 from widgets.html.actions import ActionGroup
+from widgets.html.tokens import build_css_tokens
 
 
 @dataclass
@@ -48,9 +48,7 @@ class CardHeader:
             parts.append(f'    <span class="rx-widget__subtitle">{_esc(self.subtitle)}</span>')
         if self.badge:
             variant_cls = f" rx-badge--{self.badge_variant}" if self.badge_variant else ""
-            parts.append(
-                f'    <span class="rx-badge{variant_cls}">{_esc(self.badge)}</span>'
-            )
+            parts.append(f'    <span class="rx-badge{variant_cls}">{_esc(self.badge)}</span>')
         parts.append("  </div>")
 
         parts.append("</div>")
@@ -122,7 +120,7 @@ class WidgetCard:
         parts.append(self.header.to_html())
 
         if self.body_html:
-            parts.append(f'<div class="rx-widget__body">')
+            parts.append('<div class="rx-widget__body">')
             parts.append(self.body_html)
             parts.append("</div>")
 
@@ -148,24 +146,24 @@ class WidgetCard:
 # ---------------------------------------------------------------------------
 
 
-def gauge_bar(value: float, max_val: float = 100, variant: str = "primary",
-              label: str = "") -> str:
+def gauge_bar(value: float, max_val: float = 100, variant: str = "primary", label: str = "") -> str:
     """Render a horizontal gauge/progress bar."""
     pct = min(100, max(0, (value / max_val) * 100)) if max_val > 0 else 0
     label_html = f'<span class="rx-gauge__label">{_esc(label)}</span>' if label else ""
     return (
         f'<div class="rx-gauge rx-gauge--{variant}">'
-        f'{label_html}'
+        f"{label_html}"
         f'<div class="rx-gauge__track">'
         f'<div class="rx-gauge__fill" style="width:{pct:.0f}%"></div>'
-        f'</div>'
+        f"</div>"
         f'<span class="rx-gauge__value">{value:.0f}</span>'
-        f'</div>'
+        f"</div>"
     )
 
 
-def split_bar(left_pct: float, right_pct: float, left_label: str = "",
-              right_label: str = "") -> str:
+def split_bar(
+    left_pct: float, right_pct: float, left_label: str = "", right_label: str = ""
+) -> str:
     """Render a buy/sell split bar (green left, red right)."""
     return (
         f'<div class="rx-split-bar">'
@@ -173,14 +171,13 @@ def split_bar(left_pct: float, right_pct: float, left_label: str = "",
         f'<div class="rx-split-bar__track">'
         f'<div class="rx-split-bar__buy" style="width:{left_pct:.0f}%"></div>'
         f'<div class="rx-split-bar__sell" style="width:{right_pct:.0f}%"></div>'
-        f'</div>'
+        f"</div>"
         f'<span class="rx-split-bar__label rx-split-bar__label--right">{_esc(right_label)}</span>'
-        f'</div>'
+        f"</div>"
     )
 
 
-def stat_row(label: str, value: str, variant: str = "", icon: str = "",
-             raw: bool = False) -> str:
+def stat_row(label: str, value: str, variant: str = "", icon: str = "", raw: bool = False) -> str:
     """Render a single stat key-value row.
 
     Args:
@@ -191,10 +188,10 @@ def stat_row(label: str, value: str, variant: str = "", icon: str = "",
     val_html = value if raw else _esc(value)
     return (
         f'<div class="rx-stat{v_cls}">'
-        f'{icon_html}'
+        f"{icon_html}"
         f'<span class="rx-stat__label">{_esc(label)}</span>'
         f'<span class="rx-stat__value">{val_html}</span>'
-        f'</div>'
+        f"</div>"
     )
 
 
@@ -206,7 +203,7 @@ def kv_grid(items: list[tuple[str, str]], columns: int = 2) -> str:
             f'<div class="rx-kv-grid__item">'
             f'<span class="rx-kv-grid__label">{_esc(label)}</span>'
             f'<span class="rx-kv-grid__value">{_esc(value)}</span>'
-            f'</div>'
+            f"</div>"
         )
     parts.append("</div>")
     return "\n".join(parts)
@@ -219,7 +216,7 @@ def section(title: str, body: str, collapsible: bool = False) -> str:
         f'<div class="rx-section{collapse_cls}">'
         f'<div class="rx-section__title">{_esc(title)}</div>'
         f'<div class="rx-section__content">{body}</div>'
-        f'</div>'
+        f"</div>"
     )
 
 
@@ -544,7 +541,10 @@ def _base_styles() -> str:
   font-size: var(--rx-font-size-xs);
   font-weight: var(--rx-font-weight-medium);
 }}
-.rx-tag--neutral {{ background: var(--rx-color-bg-section); color: var(--rx-color-text-secondary); }}
+.rx-tag--neutral {{
+  background: var(--rx-color-bg-section);
+  color: var(--rx-color-text-secondary);
+}}
 .rx-tag--success {{ background: var(--rx-color-success-bg); color: var(--rx-color-success); }}
 .rx-tag--danger {{ background: var(--rx-color-danger-bg); color: var(--rx-color-danger); }}
 .rx-tag--warning {{ background: var(--rx-color-warning-bg); color: var(--rx-color-warning); }}
@@ -718,7 +718,10 @@ def _base_styles() -> str:
 .rx-level:last-child {{ border-bottom: none; }}
 .rx-level--resistance {{ border-left: 3px solid var(--rx-color-sell); }}
 .rx-level--support {{ border-left: 3px solid var(--rx-color-buy); }}
-.rx-level--current {{ border-left: 3px solid var(--rx-color-primary); background: var(--rx-color-info-bg); }}
+.rx-level--current {{
+  border-left: 3px solid var(--rx-color-primary);
+  background: var(--rx-color-info-bg);
+}}
 .rx-level__price {{
   font-family: var(--rx-font-mono);
   font-weight: var(--rx-font-weight-semibold);

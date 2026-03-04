@@ -54,9 +54,7 @@ class TradePlanAgent:
 
     def __init__(self, api_key: str = ""):
         self.client = (
-            AsyncAnthropic(api_key=api_key)
-            if api_key and AsyncAnthropic is not None
-            else None
+            AsyncAnthropic(api_key=api_key) if api_key and AsyncAnthropic is not None else None
         )
 
     async def generate_plan(
@@ -73,9 +71,7 @@ class TradePlanAgent:
             return await self._llm_plan(snapshot, profile)
         return self._demo_plan(snapshot, profile)
 
-    async def _llm_plan(
-        self, snapshot: ContextSnapshot, profile: UserProfile
-    ) -> TradePlan:
+    async def _llm_plan(self, snapshot: ContextSnapshot, profile: UserProfile) -> TradePlan:
         """Generate plan using Claude."""
         user_msg = (
             f"Context snapshot:\n{json.dumps(snapshot.model_dump(), indent=2, default=str)}\n\n"
@@ -115,9 +111,7 @@ class TradePlanAgent:
             cancel_conditions=data["cancel_conditions"],
         )
 
-    def _demo_plan(
-        self, snapshot: ContextSnapshot, profile: UserProfile
-    ) -> TradePlan:
+    def _demo_plan(self, snapshot: ContextSnapshot, profile: UserProfile) -> TradePlan:
         """Rule-based demo plan for when no LLM is available."""
         ta = snapshot.technical
         price = ta.get("price", 100.0)
@@ -143,15 +137,17 @@ class TradePlanAgent:
         if side == OrderSide.BUY:
             entry_price = supports[0] if supports else price * 0.98
             stop = entry_price - stop_distance
-            tp_prices = resistances[:3] if resistances else [
-                price * 1.03, price * 1.06, price * 1.10
-            ]
+            tp_prices = (
+                resistances[:3] if resistances else [price * 1.03, price * 1.06, price * 1.10]
+            )
         else:
             entry_price = resistances[0] if resistances else price * 1.02
             stop = entry_price + stop_distance
-            tp_prices = list(reversed(supports[:3])) if supports else [
-                price * 0.97, price * 0.94, price * 0.90
-            ]
+            tp_prices = (
+                list(reversed(supports[:3]))
+                if supports
+                else [price * 0.97, price * 0.94, price * 0.90]
+            )
 
         rr = abs(tp_prices[-1] - entry_price) / stop_distance if stop_distance > 0 else 0
 
@@ -172,21 +168,28 @@ class TradePlanAgent:
             take_profits=[
                 TakeProfitLevel(price=round(tp_prices[0], 2), close_pct=40.0, label="TP1"),
                 TakeProfitLevel(
-                    price=round(tp_prices[1], 2) if len(tp_prices) > 1 else round(tp_prices[0] * 1.03, 2),
+                    price=round(tp_prices[1], 2)
+                    if len(tp_prices) > 1
+                    else round(tp_prices[0] * 1.03, 2),
                     close_pct=30.0,
                     label="TP2",
                 ),
                 TakeProfitLevel(
-                    price=round(tp_prices[2], 2) if len(tp_prices) > 2 else round(tp_prices[0] * 1.06, 2),
+                    price=round(tp_prices[2], 2)
+                    if len(tp_prices) > 2
+                    else round(tp_prices[0] * 1.06, 2),
                     close_pct=30.0,
                     label="TP3",
                 ),
             ],
             expected_rr=round(rr, 2),
-            thesis=f"{'Bullish' if side == OrderSide.BUY else 'Bearish'} setup on {snapshot.asset}. "
-            f"Trend: {trend}. MACD: {ta.get('indicators', {}).get('MACD_signal', 'N/A')}. "
-            f"Price near {'support' if side == OrderSide.BUY else 'resistance'} with "
-            f"{'positive' if side == OrderSide.BUY else 'negative'} on-chain flow.",
+            thesis=(
+                f"{'Bullish' if side == OrderSide.BUY else 'Bearish'} setup on "
+                f"{snapshot.asset}. "
+                f"Trend: {trend}. MACD: {ta.get('indicators', {}).get('MACD_signal', 'N/A')}. "
+                f"Price near {'support' if side == OrderSide.BUY else 'resistance'} with "
+                f"{'positive' if side == OrderSide.BUY else 'negative'} on-chain flow."
+            ),
             invalidation=f"{'Break below' if side == OrderSide.BUY else 'Break above'} "
             f"${stop:.2f} invalidates the scenario. "
             f"Watch for reversal in smart money sentiment.",
