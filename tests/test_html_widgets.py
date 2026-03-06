@@ -2,14 +2,17 @@
 
 import pytest
 
+from context.snapshot import ContextSnapshot
 from mcp_bus.orchestrator import MCPOrchestrator
 from models.position import ExecutionStatus, OrderState, Position, PositionStatus
-from models.widgets import NewsCard, OnchainEventCard
+from models.widgets import CardMeta as DexAlertMeta
+from models.widgets import DexAlertCard, NewsCard, OnchainEventCard
 from widgets.html import (
     render_btc_analysis_html,
     render_compare_html,
     render_confirm_html,
     render_decision_trace_html,
+    render_dex_alert_html,
     render_flow_pressure_html,
     render_idea_card_html,
     render_indicators_html,
@@ -25,6 +28,7 @@ from widgets.html import (
     render_quick_stats_html,
     render_risk_warning_html,
     render_setup_card_html,
+    render_snapshot_html,
     render_token_onchain_html,
     render_trade_receipt_html,
     render_whale_tracker_html,
@@ -335,6 +339,72 @@ async def test_confirm_html():
     _assert_widget(html, "CONFIRM")
     assert 'data-action="execute"' in html
     assert 'data-confirm="true"' in html
+
+
+async def test_snapshot_html():
+    snapshot = ContextSnapshot(
+        asset="BTC",
+        technical={
+            "indicators": {"RSI_14": 55, "MACD": "bullish"},
+            "support_levels": [60000, 58000],
+            "resistance_levels": [65000],
+        },
+        onchain={"whale_transactions_24h": 32, "exchange_net_flow": -120.5},
+        news=[
+            {"title": "BTC ETF inflows surge", "sentiment": "positive"},
+            {"title": "Regulatory crackdown fears", "sentiment": "negative"},
+        ],
+        risk_flags=["RSI approaching overbought territory"],
+        portfolio={"available_risk_pct": 8.5, "total_equity_usd": 50000},
+    )
+    html = render_snapshot_html(snapshot)
+    _assert_widget(html, "SNAPSHOT")
+    assert "Technical Analysis" in html
+    assert "Key Levels" in html
+    assert "On-Chain Metrics" in html
+    assert "News &amp; Social" in html
+    assert "Risk Flags" in html
+    assert "Portfolio &amp; Risk" in html
+    # Verify support/resistance rendering
+    assert "rx-level--support" in html
+    assert "rx-level--resistance" in html
+
+
+async def test_snapshot_html_minimal():
+    """Snapshot with no optional data still renders."""
+    snapshot = ContextSnapshot(asset="ETH")
+    html = render_snapshot_html(snapshot)
+    _assert_widget(html, "SNAPSHOT")
+    assert "CONTEXT SNAPSHOT" in html
+
+
+async def test_dex_alert_html():
+    card = DexAlertCard(
+        description="Large liquidity removal on Uniswap V3 ETH/USDC pool",
+        asset="ETH",
+        liquidity_change=-2_500_000,
+        meta=DexAlertMeta(source_count=3, confidence=82, updated_ago="1m ago"),
+    )
+    html = render_dex_alert_html(card)
+    _assert_widget(html, "DEX_ALERT")
+    assert "rx-widget--inline" in html
+    assert "Large liquidity removal" in html
+    assert "Liquidity Change" in html
+    # High severity for >= $1M change
+    assert "HIGH" in html
+
+
+async def test_dex_alert_html_low_severity():
+    """DEX alert with small liquidity change should be low severity."""
+    card = DexAlertCard(
+        description="Minor swap on PancakeSwap",
+        asset="BNB",
+        liquidity_change=5_000,
+        meta=DexAlertMeta(source_count=1, confidence=60, updated_ago="5m ago"),
+    )
+    html = render_dex_alert_html(card)
+    _assert_widget(html, "DEX_ALERT")
+    assert "LOW" in html
 
 
 async def test_include_styles_flag(orchestrator):
