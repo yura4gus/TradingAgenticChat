@@ -24,9 +24,14 @@ import { ChatInput } from "./ChatInput";
 import { ConnectionStatus } from "./ConnectionStatus";
 import { TokenTabs } from "./TokenTabs";
 import { Sidebar } from "./Sidebar";
+import { WelcomeScreen } from "./WelcomeScreen";
 
 /** localStorage key — uses a unique prefix to avoid collisions with host apps. */
 const SESSIONS_KEY = "ratexai-chat-sessions";
+
+/** Coin cache limits to prevent unbounded memory growth. */
+const MAX_CACHED_COINS = 10;
+const MAX_MESSAGES_PER_COIN = 200;
 
 interface SavedSession {
   id: string;
@@ -210,13 +215,28 @@ export function ChatView() {
       // Save current session to sidebar history
       saveCurrentSession();
 
-      // Cache current coin's full message state
+      // Cache current coin's full message state (with eviction limits)
       const currentCoin = chatProfile || "ETH";
+      const cachedMessages = messages.length > MAX_MESSAGES_PER_COIN
+        ? messages.slice(-MAX_MESSAGES_PER_COIN)
+        : [...messages];
       coinCacheRef.current.set(currentCoin, {
-        messages: [...messages],
+        messages: cachedMessages,
         elements: [...elements],
         actions: [...actions],
       });
+
+      // Evict oldest cached coins if we exceed the limit
+      if (coinCacheRef.current.size > MAX_CACHED_COINS) {
+        const keys = Array.from(coinCacheRef.current.keys());
+        // Remove the first (oldest) entries that aren't the current or target coin
+        for (const key of keys) {
+          if (coinCacheRef.current.size <= MAX_CACHED_COINS) break;
+          if (key !== currentCoin && key !== symbol) {
+            coinCacheRef.current.delete(key);
+          }
+        }
+      }
 
       // Disconnect old socket IMMEDIATELY to prevent stale messages
       // from being appended to Recoil state during the switch gap.
@@ -311,6 +331,37 @@ export function ChatView() {
 
   const handleStop = useCallback(() => { stopTask(); }, [stopTask]);
 
+  // Handle clicking a saved session in the sidebar.
+  // Sessions only store metadata (not full messages), so we can't
+  // restore the conversation verbatim.  Instead we:
+  //   1. Switch to the session's asset tab (which restores coinCacheRef if available)
+  //   2. If the session IS the current one, just close the sidebar.
+  const handleSelectSession = useCallback(
+    (sessionId: string) => {
+      // Already viewing this session — do nothing
+      if (sessionId === (sessionId ?? "current")) {
+        setSidebarOpen(false);
+        return;
+      }
+
+      // Look up the saved session to find its asset
+      try {
+        const saved: SavedSession[] = JSON.parse(
+          localStorage.getItem(SESSIONS_KEY) || "[]",
+        );
+        const target = saved.find((s) => s.id === sessionId);
+        if (target && target.asset !== chatProfile) {
+          handleTokenSelect(target.asset);
+        }
+      } catch {
+        // ignore localStorage errors
+      }
+
+      setSidebarOpen(false);
+    },
+    [chatProfile, handleTokenSelect],
+  );
+
   // Classify actions into ask-related (onboarding buttons etc.) vs quick actions.
   //
   // IAction.forId is a required (non-optional) string in @chainlit/react-client,
@@ -351,7 +402,7 @@ export function ChatView() {
         isOpen={sidebarOpen}
         onToggle={() => setSidebarOpen(!sidebarOpen)}
         onNewChat={handleNewChat}
-        onSelectSession={() => {}}
+        onSelectSession={handleSelectSession}
         currentSessionId={sessionId}
         messages={flatMessages}
         activeAsset={chatProfile}
@@ -380,12 +431,14 @@ export function ChatView() {
         </header>
 
         <main className="rx-chat__messages">
-          {flatMessages.length === 0 && (
+          {flatMessages.length === 0 && connected && (
+            <WelcomeScreen onSuggestion={handleSend} />
+          )}
+
+          {flatMessages.length === 0 && !connected && (
             <div className="rx-chat__thinking">
               <span className="rx-chat__thinking-icon" />
-              <span className="rx-chat__thinking-text">
-                {connected ? "Waiting for agent..." : "Connecting..."}
-              </span>
+              <span className="rx-chat__thinking-text">Connecting...</span>
             </div>
           )}
 

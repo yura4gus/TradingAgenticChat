@@ -6,6 +6,8 @@ HTML widget via Chainlit CustomElement.
 
 from __future__ import annotations
 
+import re
+
 import chainlit as cl
 
 from agents.base import BaseAgent
@@ -463,40 +465,40 @@ async def handle_model_info():
 
 
 async def handle_natural_language(text: str, asset: Asset, profile: UserProfile):
-    """Handle free-form messages by interpreting intent."""
+    """Handle free-form messages by interpreting intent.
 
-    analyze_keywords = {
-        "what",
-        "how",
-        "look",
-        "check",
-        "show",
-        "tell",
-        "market",
-        "price",
-    }
-    plan_keywords = {
-        "buy",
-        "sell",
-        "long",
-        "short",
-        "entry",
-        "trade",
-        "open",
-        "setup",
-    }
-    manage_keywords = {"stop", "close", "exit", "move", "take profit", "tp", "sl"}
+    Uses word-boundary regex matching (\\b) instead of naive split()
+    to prevent false positives like "don't stop" matching "stop" or
+    "marketplace" matching "market".
+    Multi-word phrases (e.g. "take profit") are checked first.
+    """
 
-    words = set(text.split())
+    analyze_keywords = [
+        "what", "how", "look", "check", "show", "tell", "market", "price",
+    ]
+    plan_keywords = [
+        "buy", "sell", "long", "short", "entry", "trade", "open", "setup",
+    ]
+    # Multi-word phrases must come before single words in the pattern
+    manage_keywords = ["take profit", "stop", "close", "exit", "move", "tp", "sl"]
 
-    if words & plan_keywords:
+    lowered = text.lower()
+
+    def _match(keywords: list[str]) -> bool:
+        """Return True if any keyword matches as a whole word in the text."""
+        for kw in keywords:
+            if re.search(rf"\b{re.escape(kw)}\b", lowered):
+                return True
+        return False
+
+    if _match(plan_keywords):
         if await check_credits(profile, "trade_plan"):
             await handle_trade_plan(asset, profile)
             profile = credit_manager.spend(profile, "trade_plan")
             update_profile(profile)
-    elif words & manage_keywords:
+    elif _match(manage_keywords):
         await handle_status()
-    elif words & analyze_keywords:
+    elif _match(analyze_keywords):
         if await check_credits(profile, "analyze"):
             await handle_analyze(asset, profile)
             profile = credit_manager.spend(profile, "analyze")
