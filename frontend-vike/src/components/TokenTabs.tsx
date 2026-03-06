@@ -9,6 +9,8 @@ const DEFAULT_TOKENS: Token[] = [
   { symbol: "BTC", name: "Bitcoin" },
   { symbol: "ETH", name: "Ethereum" },
   { symbol: "SOL", name: "Solana" },
+  { symbol: "BNB", name: "BNB" },
+  { symbol: "ARB", name: "Arbitrum" },
 ];
 
 interface TokenTabsProps {

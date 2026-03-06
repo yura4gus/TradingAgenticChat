@@ -552,4 +552,11 @@ export type AnyWidgetCard =
   | NewsCard
   | OnchainEventCard
   | DexAlertCard
-  | SetupCard;
+  | SetupCard
+  | TradeReceipt
+  | RiskWarning
+  | CompareData
+  | DecisionTrace
+  | OrdersStatus
+  | IdeaCard
+  | ConfirmOrder;

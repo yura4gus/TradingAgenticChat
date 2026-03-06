@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from "react";
+import { truncate } from "@/lib/utils";
 
 /** Must match the key in ChatView.tsx. */
 const SESSIONS_KEY = "ratexai-chat-sessions";
@@ -160,12 +161,6 @@ export function Sidebar({
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────
-
-function truncate(text: string, max: number): string {
-  if (!text) return "";
-  const clean = text.replace(/\s+/g, " ").trim();
-  return clean.length > max ? clean.slice(0, max) + "..." : clean;
-}
 
 function loadSessions(): SavedSession[] {
   try {

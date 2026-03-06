@@ -258,30 +258,39 @@ async def handle_dashboard(asset: Asset, profile: UserProfile):
         dashboard = await mcp.get_auto_widgets(asset.symbol)
 
     sym = asset.symbol
+    # Track whether CSS has already been included so we don't duplicate ~750 lines
+    styles_sent = False
 
     if "QUICK_STATS" in dashboard:
-        html = render_quick_stats_html(dashboard["QUICK_STATS"])
+        html = render_quick_stats_html(dashboard["QUICK_STATS"], include_styles=not styles_sent)
         await send_widget(html, "QUICK_STATS", sym)
+        styles_sent = True
 
     if "FLOW_PRESSURE" in dashboard:
-        html = render_flow_pressure_html(dashboard["FLOW_PRESSURE"])
+        html = render_flow_pressure_html(dashboard["FLOW_PRESSURE"], include_styles=not styles_sent)
         await send_widget(html, "FLOW_PRESSURE", sym)
+        styles_sent = True
 
     if "MARKET_MOOD" in dashboard:
-        html = render_market_mood_html(dashboard["MARKET_MOOD"])
+        html = render_market_mood_html(dashboard["MARKET_MOOD"], include_styles=not styles_sent)
         await send_widget(html, "MARKET_MOOD", sym)
+        styles_sent = True
 
     if "LEVELS" in dashboard:
-        html = render_levels_html(dashboard["LEVELS"])
+        html = render_levels_html(dashboard["LEVELS"], include_styles=not styles_sent)
         await send_widget(html, "LEVELS", sym)
+        styles_sent = True
 
     if "INDICATORS" in dashboard:
-        html = render_indicators_html(dashboard["INDICATORS"])
+        html = render_indicators_html(dashboard["INDICATORS"], include_styles=not styles_sent)
         await send_widget(html, "INDICATORS", sym)
+        styles_sent = True
 
     if "WHALE_ACTIVITY" in dashboard:
-        html = render_whale_tracker_html(dashboard["WHALE_ACTIVITY"])
+        card = dashboard["WHALE_ACTIVITY"]
+        html = render_whale_tracker_html(card, include_styles=not styles_sent)
         await send_widget(html, "WHALE_TRACKER", sym)
+        styles_sent = True
 
     agent: BaseAgent = cl.user_session.get("trade_agent")
     persona = agent.persona_name if agent else "Agent"
@@ -482,16 +491,16 @@ async def handle_natural_language(text: str, asset: Asset, profile: UserProfile)
 
     if words & plan_keywords:
         if await check_credits(profile, "trade_plan"):
+            await handle_trade_plan(asset, profile)
             profile = credit_manager.spend(profile, "trade_plan")
             update_profile(profile)
-            await handle_trade_plan(asset, profile)
     elif words & manage_keywords:
         await handle_status()
     elif words & analyze_keywords:
         if await check_credits(profile, "analyze"):
+            await handle_analyze(asset, profile)
             profile = credit_manager.spend(profile, "analyze")
             update_profile(profile)
-            await handle_analyze(asset, profile)
     else:
         credits_status = credit_manager.render_credits_status(profile)
         await cl.Message(

@@ -19,7 +19,6 @@ interface MessageBubbleProps {
   elements?: any[];
   /** Handler for message-attached action clicks */
   onActionClick?: (action: IAction) => void;
-  onReply?: (text: string) => void;
 }
 
 /**
@@ -34,7 +33,6 @@ export function MessageBubble({
   message,
   elements,
   onActionClick,
-  onReply,
 }: MessageBubbleProps) {
   const isUser = message.type === "user_message";
   const [copied, setCopied] = useState(false);
@@ -46,10 +44,15 @@ export function MessageBubble({
 
   const handleCopy = useCallback(() => {
     const text = message.output || "";
-    navigator.clipboard.writeText(text).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
+    navigator.clipboard.writeText(text).then(
+      () => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      },
+      () => {
+        // Clipboard access denied (non-HTTPS or permission denied) — silently ignore
+      },
+    );
   }, [message.output]);
 
   // Find non-widget elements attached to this message (images, files, etc.)
@@ -136,15 +139,6 @@ export function MessageBubble({
             >
               {copied ? <CheckIcon /> : <CopyIcon />}
             </button>
-            {!isUser && onReply && (
-              <button
-                className="rx-bubble__action-btn"
-                onClick={() => onReply(message.output)}
-                title="Quote in reply"
-              >
-                <ReplyIcon />
-              </button>
-            )}
           </div>
         )}
 
@@ -188,10 +182,9 @@ export function MessageBubble({
 function hasHtmlWidget(output: string): boolean {
   if (!output) return false;
   const trimmed = output.trimStart();
-  // Detect HTML that contains widget classes (may start with <style>, <div>, etc.)
+  // Only detect HTML that contains known RX widget classes or data attributes
   if (trimmed.includes("rx-card") || trimmed.includes("rx-widget")) return true;
-  // Detect any output that starts with an HTML tag and contains structured HTML
-  if (trimmed.startsWith("<") && (trimmed.includes("class=") || trimmed.includes("style="))) return true;
+  if (trimmed.includes('data-widget="')) return true;
   return false;
 }
 
@@ -214,11 +207,4 @@ function CheckIcon() {
   );
 }
 
-function ReplyIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <polyline points="9 17 4 12 9 7" />
-      <path d="M20 18v-2a4 4 0 00-4-4H4" />
-    </svg>
-  );
-}
+

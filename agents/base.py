@@ -121,23 +121,37 @@ Required JSON schema:
         elif "```" in text:
             text = text.split("```")[1].split("```")[0]
 
-        data = json.loads(text.strip())
-        return TradePlan(
-            plan_id=str(uuid.uuid4()),
-            snapshot_id=snapshot.snapshot_id,
-            asset=data["asset"],
-            side=OrderSide(data["side"]),
-            timeframe=data["timeframe"],
-            allocation_pct=data["allocation_pct"],
-            allocation_risk_units=data["allocation_risk_units"],
-            entries=[EntryOrder(**e, order_type="limit") for e in data["entries"]],
-            stop_loss=data["stop_loss"],
-            take_profits=[TakeProfitLevel(**tp) for tp in data["take_profits"]],
-            expected_rr=data["expected_rr"],
-            thesis=data["thesis"],
-            invalidation=data["invalidation"],
-            cancel_conditions=data["cancel_conditions"],
-        )
+        try:
+            data = json.loads(text.strip())
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(
+                f"LLM returned invalid JSON. Provider: {self.llm.name}, "
+                f"model: {self.llm.model_id}. Parse error: {exc}. "
+                f"Raw response (first 500 chars): {text[:500]!r}"
+            ) from exc
+
+        try:
+            return TradePlan(
+                plan_id=str(uuid.uuid4()),
+                snapshot_id=snapshot.snapshot_id,
+                asset=data["asset"],
+                side=OrderSide(data["side"]),
+                timeframe=data["timeframe"],
+                allocation_pct=data["allocation_pct"],
+                allocation_risk_units=data["allocation_risk_units"],
+                entries=[EntryOrder(**e, order_type="limit") for e in data["entries"]],
+                stop_loss=data["stop_loss"],
+                take_profits=[TakeProfitLevel(**tp) for tp in data["take_profits"]],
+                expected_rr=data["expected_rr"],
+                thesis=data["thesis"],
+                invalidation=data["invalidation"],
+                cancel_conditions=data["cancel_conditions"],
+            )
+        except (KeyError, ValueError, TypeError) as exc:
+            raise RuntimeError(
+                f"LLM response JSON is missing required fields or has invalid values. "
+                f"Error: {exc}. Keys received: {list(data.keys())}"
+            ) from exc
 
     @abstractmethod
     def _demo_plan(self, snapshot: ContextSnapshot, profile: UserProfile) -> TradePlan:

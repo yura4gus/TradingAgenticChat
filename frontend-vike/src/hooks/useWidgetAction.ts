@@ -58,10 +58,21 @@ export function useWidgetAction(options: UseWidgetActionOptions = {}) {
     // Check for disabled state
     if (target.hasAttribute("disabled")) return;
 
-    // Check for confirmation
+    // Check for confirmation — mark the element as pending and dispatch
+    // a confirmation event so the host app can show a proper dialog.
+    // Falls back to window.confirm only as a last resort.
     if (target.dataset.confirm === "true") {
-      const confirmed = window.confirm("Are you sure you want to proceed?");
-      if (!confirmed) return;
+      const confirmEvent = new CustomEvent("ratexai:confirm-request", {
+        detail: { element: target, actionType },
+        bubbles: true,
+        cancelable: true,
+      });
+      const handled = !target.dispatchEvent(confirmEvent);
+      if (!handled) {
+        // No listener prevented the event — fall back to native confirm
+        const confirmed = window.confirm("Are you sure you want to proceed?");
+        if (!confirmed) return;
+      }
     }
 
     // Extract all data-* attributes as payload

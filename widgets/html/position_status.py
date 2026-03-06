@@ -15,7 +15,6 @@ from widgets.html.base import (
 
 
 def render_position_status_html(position: Position, include_styles: bool = True) -> str:
-    _side_variant = "buy" if position.side == "buy" else "sell"  # noqa: F841
     pnl_variant = "success" if position.unrealized_pnl >= 0 else "danger"
     pnl_sign = "+" if position.unrealized_pnl >= 0 else ""
 
