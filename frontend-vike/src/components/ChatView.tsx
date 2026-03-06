@@ -88,6 +88,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [progressStep, setProgressStep] = useState(0);
 
   // Per-coin message cache — survives tab switches, stores full message
   // state for each coin so switching back restores the conversation.
@@ -173,6 +174,51 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     () => flattenMessages(messages, elements),
     [messages, elements],
   );
+
+  const latestUserPrompt = useMemo(() => {
+    const msg = [...flatMessages].reverse().find((m) => m.type === "user_message");
+    return msg?.output?.toLowerCase() || "";
+  }, [flatMessages]);
+
+  const progressStages = useMemo(() => {
+    if (latestUserPrompt.includes("dashboard") || latestUserPrompt.includes("widgets")) {
+      return ["Syncing market feeds", "Building dashboard cards", "Composing compact layout"];
+    }
+    if (latestUserPrompt.includes("plan") || latestUserPrompt.includes("setup") || latestUserPrompt.includes("trade")) {
+      return ["Collecting context snapshot", "Running AI trade analysis", "Building execution widgets"];
+    }
+    if (latestUserPrompt.includes("analy") || latestUserPrompt.includes("snapshot")) {
+      return ["Fetching context sources", "Calculating indicators", "Rendering final report"];
+    }
+    return ["Analyzing request", "Generating answer", "Rendering widgets"];
+  }, [latestUserPrompt]);
+
+  useEffect(() => {
+    if (!loading) {
+      setProgressStep(0);
+      return;
+    }
+    setProgressStep(0);
+    const timer = setInterval(() => {
+      setProgressStep((prev) => {
+        if (prev >= progressStages.length - 1) return prev;
+        return prev + 1;
+      });
+    }, 900);
+    return () => clearInterval(timer);
+  }, [loading, progressStages]);
+
+  const creditsLabel = useMemo(() => {
+    for (let i = flatMessages.length - 1; i >= 0; i -= 1) {
+      const text = flatMessages[i].output || "";
+      if (!/credit/i.test(text)) continue;
+      const lineMatch = text.match(/credits?:\s*([^\n]+)/i);
+      if (lineMatch?.[1]) return lineMatch[1].trim();
+      const numberMatch = text.match(/(\d+)\s*(credits?|cr)/i);
+      if (numberMatch?.[1]) return `${numberMatch[1]} cr`;
+    }
+    return "--";
+  }, [flatMessages]);
 
   // Save current session to localStorage before switching away
   const saveCurrentSession = useCallback(() => {
@@ -448,6 +494,9 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
           {!compact && tokenCount > 0 && (
             <span className="rx-chat__tokens">{tokenCount} tokens</span>
           )}
+          <span className="rx-chat__credits" title="Credit balance">
+            Credits: {creditsLabel}
+          </span>
         </header>
 
         <main className="rx-chat__messages">
@@ -473,9 +522,27 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
           ))}
 
           {loading && flatMessages.length > 0 && !flatMessages.some((m) => m.streaming) && (
-            <div className="rx-chat__thinking">
-              <span className="rx-chat__thinking-icon" />
-              <span className="rx-chat__thinking-text">Thinking...</span>
+            <div className="rx-chat__progress" aria-live="polite">
+              <div className="rx-chat__progress-head">
+                <span className="rx-chat__thinking-icon" />
+                <span className="rx-chat__thinking-text">AI is working on your request</span>
+              </div>
+              <div className="rx-chat__progress-bar">
+                <span
+                  className="rx-chat__progress-fill"
+                  style={{ width: `${((progressStep + 1) / progressStages.length) * 100}%` }}
+                />
+              </div>
+              <ul className="rx-chat__progress-list">
+                {progressStages.map((stage, idx) => (
+                  <li
+                    key={stage}
+                    className={idx <= progressStep ? "is-active" : ""}
+                  >
+                    {stage}
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
 
@@ -565,7 +632,7 @@ function flattenMessages(steps: any[], elements: any[]): FlatMessage[] {
         createdAt: step.createdAt ?? new Date().toISOString(),
         streaming: step.streaming,
       });
-    } else if (hasContent || hasWidget) {
+    } else if ((hasContent || hasWidget) && step.type !== "tool" && step.type !== "llm") {
       result.push({
         id: step.id,
         name: step.name || "AI",

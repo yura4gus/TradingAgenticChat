@@ -31,7 +31,8 @@
   padding: $space-md $space-lg;
   flex-shrink: 0;
   background: $base-strong;
-  position: relative;
+  position: sticky;
+  top: 0;
   z-index: 2;
 
   // Gradient bottom border (purple → transparent)
@@ -79,6 +80,17 @@
   font-family: $font-mono;
 }
 
+.rx-chat__credits {
+  @include text-s-regular;
+  color: $accent-text;
+  font-family: $font-mono;
+  background: rgba($accent-primary, 0.12);
+  border: 1px solid rgba($accent-primary, 0.26);
+  border-radius: $radius-pill;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
 // ─── Connection status ──────────────────────────────────────────────
 
 .rx-status {
@@ -108,6 +120,7 @@
   flex: 1;
   overflow-y: auto;
   padding: $space-lg;
+  padding-bottom: calc($space-lg + 88px);
   display: flex;
   flex-direction: column;
   gap: $space-lg;
@@ -138,6 +151,54 @@
 .rx-chat__thinking-text {
   animation: rx-pulse-text 2s ease-in-out infinite;
   color: $accent-text;
+}
+
+.rx-chat__progress {
+  border: 1px solid $border-default;
+  background: rgba($accent-primary, 0.06);
+  border-radius: $radius;
+  padding: $space-sm $space-md;
+}
+
+.rx-chat__progress-head {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  margin-bottom: $space-xs;
+}
+
+.rx-chat__progress-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: $border-subtle;
+  overflow: hidden;
+  margin-bottom: $space-xs;
+}
+
+.rx-chat__progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, $accent-primary, $accent-primary-hover);
+  transition: width 260ms ease;
+}
+
+.rx-chat__progress-list {
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  @include text-s-regular;
+  color: $faint-strong-up;
+
+  li {
+    opacity: 0.5;
+    transition: opacity $duration-fast;
+  }
+
+  li.is-active {
+    opacity: 1;
+    color: $base-weak;
+  }
 }
 
 @keyframes rx-spin {
@@ -635,6 +696,9 @@
   padding: $space-sm $space-lg;
   border-top: 1px solid $border-subtle;
   background: $base-strong;
+  position: sticky;
+  bottom: 76px;
+  z-index: 4;
 
   &__btn {
     @include gradient-border-card($radius-lg);
@@ -656,7 +720,9 @@
   flex-shrink: 0;
   padding: $space-md $space-lg;
   background: $base-strong;
-  position: relative;
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
 
   // Gradient top border
   &::before {
