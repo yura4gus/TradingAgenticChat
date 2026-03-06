@@ -67,6 +67,34 @@ async def send_widget(html: str, widget_type: str = "", asset: str = ""):
     await cl.Message(content="", elements=[element]).send()
 
 
+class WidgetBatch:
+    """Collect multiple widgets and send them in a single assistant message."""
+
+    def __init__(self) -> None:
+        self._elements: list[cl.CustomElement] = []
+        self._lines: list[str] = []
+
+    def add_widget(self, html: str, widget_type: str = "", asset: str = "") -> None:
+        logger.info(
+            "Widget rendered",
+            extra={"event": "widget_rendered", "widget_type": widget_type, "asset": asset},
+        )
+        self._elements.append(
+            cl.CustomElement(
+                name="WidgetCard",
+                props={"html": html, "widgetType": widget_type, "asset": asset},
+                display="inline",
+            )
+        )
+
+    def add_note(self, text: str) -> None:
+        self._lines.append(text)
+
+    async def send(self, *, actions: list[cl.Action] | None = None) -> None:
+        content = "\n\n".join(self._lines)
+        await cl.Message(content=content, elements=self._elements, actions=actions or []).send()
+
+
 # ---------------------------------------------------------------------------
 # Credit check helper
 # ---------------------------------------------------------------------------
@@ -115,30 +143,30 @@ async def handle_token_safety(asset: Asset, profile: UserProfile, params: dict):
         step.output = f"Running on-chain analysis for {token}..."
         card = await mcp.get_token_onchain(token)
 
+    batch = WidgetBatch()
     html = render_token_onchain_html(card)
-    await send_widget(html, "TOKEN_ONCHAIN", token)
+    batch.add_widget(html, "TOKEN_ONCHAIN", token)
 
+    actions: list[cl.Action] = []
     if card.safety_score >= 70:
-        await cl.Message(
-            content=(
-                f"Safety score: **{card.safety_score}/100** — looks reasonable. "
-                f"Want a trade setup for {token}?"
-            ),
-            actions=[
-                cl.Action(
-                    name="quick_action",
-                    label="Generate Setup",
-                    payload={"value": "daily_alpha"},
-                ),
-            ],
-        ).send()
-    elif card.safety_score < 50:
-        await cl.Message(
-            content=(
-                f"Safety score: **{card.safety_score}/100** — proceed with caution. "
-                "Multiple risk flags detected."
+        batch.add_note(
+            f"Safety score: **{card.safety_score}/100** — looks reasonable. "
+            f"Want a trade setup for {token}?"
+        )
+        actions = [
+            cl.Action(
+                name="quick_action",
+                label="Generate Setup",
+                payload={"value": "daily_alpha"},
             )
-        ).send()
+        ]
+    elif card.safety_score < 50:
+        batch.add_note(
+            f"Safety score: **{card.safety_score}/100** — proceed with caution. "
+            "Multiple risk flags detected."
+        )
+
+    await batch.send(actions=actions)
 
 
 async def handle_daily_alpha(asset: Asset, profile: UserProfile, params: dict):
@@ -167,21 +195,23 @@ async def handle_portfolio_analysis(asset: Asset, profile: UserProfile, params: 
         step.output = "Analyzing portfolio..."
         card = await mcp.get_portfolio_analysis(profile.user_id)
 
+    batch = WidgetBatch()
     html = render_portfolio_analysis_html(card)
-    await send_widget(html, "PORTFOLIO_ANALYSIS")
+    batch.add_widget(html, "PORTFOLIO_ANALYSIS")
 
+    actions: list[cl.Action] = []
     if card.rebalance_suggestions:
-        await cl.Message(
-            content="Want to execute the suggested rebalance?",
-            actions=[
-                cl.Action(
-                    name="quick_action",
-                    label="Execute Rebalance",
-                    payload={"value": "rebalance"},
-                ),
-                cl.Action(name="dismiss", label="Not now", payload={"value": "dismiss"}),
-            ],
-        ).send()
+        batch.add_note("Want to execute the suggested rebalance?")
+        actions = [
+            cl.Action(
+                name="quick_action",
+                label="Execute Rebalance",
+                payload={"value": "rebalance"},
+            ),
+            cl.Action(name="dismiss", label="Not now", payload={"value": "dismiss"}),
+        ]
+
+    await batch.send(actions=actions)
 
 
 async def handle_rebalance(asset: Asset, profile: UserProfile, params: dict):
@@ -205,18 +235,21 @@ async def handle_trade_ideas(asset: Asset, profile: UserProfile = None, params: 
     """Show AI-generated trade ideas."""
     mock = MockScenarios(asset=asset.symbol if isinstance(asset, Asset) else asset)
     idea = mock.idea_data()
+    symbol = asset.symbol if isinstance(asset, Asset) else asset
     html = render_idea_card_html(idea)
-    await send_widget(html, "IDEA_CARD", asset.symbol if isinstance(asset, Asset) else asset)
-
-    await cl.Message(
-        content="Like this idea? Generate a full setup with risk management.",
+    batch = WidgetBatch()
+    batch.add_widget(html, "IDEA_CARD", symbol)
+    batch.add_note("Like this idea? Generate a full setup with risk management.")
+    await batch.send(
         actions=[
             cl.Action(
-                name="quick_action", label="Generate Setup", payload={"value": "daily_alpha"}
+                name="quick_action",
+                label="Generate Setup",
+                payload={"value": "daily_alpha"},
             ),
             cl.Action(name="dismiss", label="Skip", payload={"value": "dismiss"}),
-        ],
-    ).send()
+        ]
+    )
 
 
 async def handle_compare(asset: Asset = None, profile: UserProfile = None, params: dict = None):
@@ -269,51 +302,60 @@ async def handle_dashboard(asset: Asset, profile: UserProfile):
     sym = asset.symbol
     # Track whether CSS has already been included so we don't duplicate ~750 lines
     styles_sent = False
+    cards: list[str] = []
 
     if "QUICK_STATS" in dashboard:
         html = render_quick_stats_html(dashboard["QUICK_STATS"], include_styles=not styles_sent)
-        await send_widget(html, "QUICK_STATS", sym)
+        cards.append(html)
         styles_sent = True
 
     if "FLOW_PRESSURE" in dashboard:
         html = render_flow_pressure_html(dashboard["FLOW_PRESSURE"], include_styles=not styles_sent)
-        await send_widget(html, "FLOW_PRESSURE", sym)
+        cards.append(html)
         styles_sent = True
 
     if "MARKET_MOOD" in dashboard:
         html = render_market_mood_html(dashboard["MARKET_MOOD"], include_styles=not styles_sent)
-        await send_widget(html, "MARKET_MOOD", sym)
+        cards.append(html)
         styles_sent = True
 
     if "LEVELS" in dashboard:
         html = render_levels_html(dashboard["LEVELS"], include_styles=not styles_sent)
-        await send_widget(html, "LEVELS", sym)
+        cards.append(html)
         styles_sent = True
 
     if "INDICATORS" in dashboard:
         html = render_indicators_html(dashboard["INDICATORS"], include_styles=not styles_sent)
-        await send_widget(html, "INDICATORS", sym)
+        cards.append(html)
         styles_sent = True
 
     if "WHALE_ACTIVITY" in dashboard:
         card = dashboard["WHALE_ACTIVITY"]
         html = render_whale_tracker_html(card, include_styles=not styles_sent)
-        await send_widget(html, "WHALE_TRACKER", sym)
+        cards.append(html)
         styles_sent = True
 
     agent: BaseAgent = cl.user_session.get("trade_agent")
     persona = agent.persona_name if agent else "Agent"
-    await cl.Message(
-        content=f"Dashboard loaded. **{persona}** is ready to generate a setup.",
+    if cards:
+        grid_html = '<div class="rx-widget-grid">' + "".join(cards) + "</div>"
+    else:
+        grid_html = ""
+
+    batch = WidgetBatch()
+    if grid_html:
+        batch.add_widget(grid_html, "DASHBOARD", sym)
+    batch.add_note(f"Dashboard loaded. **{persona}** is ready to generate a setup.")
+    await batch.send(
         actions=[
             cl.Action(
                 name="generate_setup",
                 label="Generate Setup (5cr)",
                 payload={"value": asset.symbol},
                 tooltip="Generate a trade setup based on dashboard data",
-            ),
-        ],
-    ).send()
+            )
+        ]
+    )
 
 
 async def handle_analyze(asset: Asset, profile: UserProfile):
@@ -371,17 +413,12 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile):
     cl.user_session.set("pending_plan", plan)
     await save_coin_context()
 
-    # Step 1: Show Setup Card (HTML)
+    # Show setup + confirm in a single assistant message
     setup_html = render_setup_card_html(plan, profile)
-    await send_widget(setup_html, "SETUP", asset.symbol)
-
-    # Step 2: Show Confirm Dialog (HTML)
     mock = MockScenarios(asset=asset.symbol)
     confirm_data = mock.confirm_data(plan)
     confirm_html = render_confirm_html(confirm_data)
-    await send_widget(confirm_html, "CONFIRM", asset.symbol)
 
-    # Step 3: Chainlit action buttons for confirm/cancel
     actions = [
         cl.Action(
             name="confirm_execute",
@@ -403,10 +440,11 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile):
         ),
     ]
 
-    await cl.Message(
-        content="**Ready for execution.** Review the setup above, then confirm or cancel.",
-        actions=actions,
-    ).send()
+    batch = WidgetBatch()
+    batch.add_widget(setup_html, "SETUP", asset.symbol)
+    batch.add_widget(confirm_html, "CONFIRM", asset.symbol)
+    batch.add_note("**Ready for execution.** Review the setup above, then confirm or cancel.")
+    await batch.send(actions=actions)
 
 
 async def handle_status():
@@ -417,9 +455,11 @@ async def handle_status():
         await cl.Message(content="No active positions for this asset.").send()
         return
 
-    for pos_id, position in positions.items():
+    batch = WidgetBatch()
+    for _pos_id, position in positions.items():
         html = render_position_status_html(position)
-        await send_widget(html, "POSITION_STATUS", position.asset)
+        batch.add_widget(html, "POSITION_STATUS", position.asset)
+    await batch.send()
 
 
 async def handle_global_feed():
@@ -428,32 +468,40 @@ async def handle_global_feed():
         step.output = "Loading global feed..."
         feed_items = await mcp.get_global_feed()
 
+    batch = WidgetBatch()
+
+    first_setup_asset = ""
     for item in feed_items:
         card = item["content"]
 
         if item["type"] == "ONCHAIN_EVENT":
             html = render_onchain_event_html(card)
-            await send_widget(html, "ONCHAIN_EVENT")
+            batch.add_widget(html, "ONCHAIN_EVENT")
         elif item["type"] == "NEWS":
             html = render_news_html(card)
-            await send_widget(html, "NEWS")
+            batch.add_widget(html, "NEWS")
         elif item["type"] == "SETUP":
-            await cl.Message(
-                content=(
-                    f"**SETUP** — {card.asset} {card.side} — {item['age']}\n\n"
-                    f'"{card.thesis_short}"\n'
-                    f"Entry: ${card.entry_price:,.0f} | SL: {card.sl_pct}%\n"
-                    f"Conf: {card.confidence}"
-                ),
-                actions=[
-                    cl.Action(
-                        name="apply_setup",
-                        label="Apply Order",
-                        payload={"value": card.asset},
-                        tooltip="Apply this setup to the order panel",
-                    ),
-                ],
-            ).send()
+            if not first_setup_asset:
+                first_setup_asset = card.asset
+            batch.add_note(
+                f"**SETUP** — {card.asset} {card.side} — {item['age']}\n\n"
+                f'"{card.thesis_short}"\n'
+                f"Entry: ${card.entry_price:,.0f} | SL: {card.sl_pct}%\n"
+                f"Conf: {card.confidence}"
+            )
+
+    actions: list[cl.Action] = []
+    if first_setup_asset:
+        actions.append(
+            cl.Action(
+                name="apply_setup",
+                label="Apply Order",
+                payload={"value": first_setup_asset},
+                tooltip="Apply this setup to the order panel",
+            )
+        )
+
+    await batch.send(actions=actions)
 
 
 async def handle_model_info():

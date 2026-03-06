@@ -16,6 +16,13 @@
   width: 100%;
   overflow-x: auto;
 
+  .rx-widget-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 10px;
+    align-items: start;
+  }
+
   // Ensure server-rendered cards look correct
   .rx-card {
     margin: 0;
@@ -32,6 +39,7 @@
     background-clip: padding-box, border-box;
     border-radius: $radius-lg;
     transition: box-shadow $duration-normal ease;
+    animation: rx-widget-enter 260ms ease both;
 
     // Gradient border via mask (same as stepOption from scss-spec)
     &::before {
@@ -88,7 +96,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: $space-md;
+    padding: $space-sm $space-md;
     position: relative;
 
     // Bottom border
@@ -128,14 +136,15 @@
 
   // ─── Widget body ────────────────────────────────────────────────
   .rx-widget__body {
-    padding: $space-md;
+    padding: $space-sm $space-md;
     position: relative;
     z-index: 1;
+    line-height: 1.45;
   }
 
   // ─── Widget footer ──────────────────────────────────────────────
   .rx-widget__footer {
-    padding: $space-sm $space-md;
+    padding: $space-xs $space-md;
     position: relative;
 
     &::before {
@@ -223,7 +232,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: $space-xs 0;
+    padding: 3px 0;
 
     &__label {
       @include text-s-regular;
@@ -342,6 +351,24 @@
     border-radius: 4px;
     background: linear-gradient(90deg, $sell-color, $warning-strong, $faint-strong-up, $success-strong);
     position: relative;
+  }
+}
+
+.rx-widget-container .rx-widget-grid > *:nth-child(1) .rx-widget { animation-delay: 0ms; }
+.rx-widget-container .rx-widget-grid > *:nth-child(2) .rx-widget { animation-delay: 70ms; }
+.rx-widget-container .rx-widget-grid > *:nth-child(3) .rx-widget { animation-delay: 120ms; }
+.rx-widget-container .rx-widget-grid > *:nth-child(4) .rx-widget { animation-delay: 170ms; }
+.rx-widget-container .rx-widget-grid > *:nth-child(5) .rx-widget { animation-delay: 220ms; }
+.rx-widget-container .rx-widget-grid > *:nth-child(6) .rx-widget { animation-delay: 270ms; }
+
+@keyframes rx-widget-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 

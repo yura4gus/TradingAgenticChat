@@ -9,6 +9,7 @@ from __future__ import annotations
 import chainlit as cl
 
 from chat.handlers import (
+    WidgetBatch,
     check_credits,
     handle_dashboard,
     handle_trade_plan,
@@ -155,18 +156,13 @@ async def on_confirm_execute(action: cl.Action):
     cl.user_session.set("pending_plan", None)
     await save_coin_context()
 
-    # Step 1: Trade Receipt (HTML)
+    # Show receipt + position status in a single assistant message
     mock = MockScenarios(asset=plan.asset)
     receipt = mock.trade_receipt(plan)
     receipt.position_id = position.position_id
     receipt_html = render_trade_receipt_html(receipt)
-    await send_widget(receipt_html, "TRADE_RECEIPT", plan.asset)
-
-    # Step 2: Position Status (HTML)
     pos_html = render_position_status_html(position)
-    await send_widget(pos_html, "POSITION_STATUS", plan.asset)
 
-    # Step 3: Position management actions
     actions = [
         cl.Action(
             name="check_position",
@@ -195,10 +191,11 @@ async def on_confirm_execute(action: cl.Action):
         ),
     ]
 
-    await cl.Message(
-        content="**Position is live.** Use the buttons below to manage it.",
-        actions=actions,
-    ).send()
+    batch = WidgetBatch()
+    batch.add_widget(receipt_html, "TRADE_RECEIPT", plan.asset)
+    batch.add_widget(pos_html, "POSITION_STATUS", plan.asset)
+    batch.add_note("**Position is live.** Use the buttons below to manage it.")
+    await batch.send(actions=actions)
 
 
 @cl.action_callback("show_trace")
@@ -410,9 +407,6 @@ async def _execute_template(template, params: dict, asset: Asset, profile: UserP
         },
     )
     await update_profile(profile)
-
-    credits_left = credit_manager.render_credits_status(profile)
-    await cl.Message(content=f"*{credits_left}*").send()
 
     if profile.credits_balance <= 5 and profile.credits_balance > 0:
         if profile.deposit_amount_usd < 100:
