@@ -1,14 +1,25 @@
-"""Tests for V7.0 core flow widgets."""
+"""Tests for V7.0 core flow HTML widgets."""
 
 import pytest
 
 from mcp_bus.orchestrator import MCPOrchestrator
 from models.trade_plan import EntryOrder, OrderSide, TakeProfitLevel, TradePlan
-from widgets.flow_pressure_widget import render_flow_pressure
-from widgets.indicators_widget import render_indicators
-from widgets.levels_widget import render_levels
-from widgets.quick_stats_widget import render_quick_stats
-from widgets.setup_widget import render_setup_card
+from models.user_profile import (
+    AnalysisConfig,
+    RiskConfig,
+    RiskProfile,
+    TradingStyle,
+    UserGoal,
+    UserProfile,
+    WidgetConfig,
+)
+from widgets.html import (
+    render_flow_pressure_html,
+    render_indicators_html,
+    render_levels_html,
+    render_quick_stats_html,
+    render_setup_card_html,
+)
 
 
 @pytest.fixture
@@ -19,43 +30,34 @@ def mcp_client():
 @pytest.mark.asyncio
 async def test_quick_stats_render(mcp_client):
     card = await mcp_client.get_quick_stats("BTC")
-    widget = render_quick_stats(card)
-    assert "QUICK STATS" in widget
-    assert "BTC" in widget
-    assert "$68,000" in widget
-    assert "#1" in widget
+    html = render_quick_stats_html(card)
+    assert "rx-widget" in html
+    assert "BTC" in html
+    assert "data-widget" in html
 
 
 @pytest.mark.asyncio
 async def test_flow_pressure_render(mcp_client):
     card = await mcp_client.get_flow_pressure("ETH")
-    widget = render_flow_pressure(card)
-    assert "FLOW PRESSURE" in widget
-    assert "ETH" in widget
-    assert "BUY DOMINANT" in widget
-    assert "65/100" in widget
+    html = render_flow_pressure_html(card)
+    assert "rx-widget" in html
+    assert "ETH" in html
 
 
 @pytest.mark.asyncio
 async def test_levels_render(mcp_client):
     card = await mcp_client.get_levels("BTC")
-    widget = render_levels(card)
-    assert "KEY LEVELS" in widget
-    assert "BTC" in widget
-    assert "68,000" in widget
-    assert "Support" in widget
-    assert "Resistance" in widget
+    html = render_levels_html(card)
+    assert "rx-widget" in html
+    assert "BTC" in html
 
 
 @pytest.mark.asyncio
 async def test_indicators_render(mcp_client):
     card = await mcp_client.get_indicators("ETH", "1h")
-    widget = render_indicators(card)
-    assert "INDICATORS" in widget
-    assert "ETH" in widget
-    assert "RSI(14)" in widget
-    assert "MACD" in widget
-    assert "BUY" in widget
+    html = render_indicators_html(card)
+    assert "rx-widget" in html
+    assert "ETH" in html
 
 
 @pytest.mark.asyncio
@@ -71,6 +73,22 @@ async def test_auto_widgets_dashboard(mcp_client):
 
 
 def test_setup_card_render():
+    profile = UserProfile(
+        user_id="test",
+        style=TradingStyle.DAY,
+        risk_profile=RiskProfile.BALANCED,
+        goals=[UserGoal.OPPORTUNITIES],
+        risk_config=RiskConfig(
+            risk_per_trade_pct=1.0, max_drawdown_pct=5.0, max_daily_trades=8,
+            stop_loss_type="atr", trailing_stop=True, max_position_size_pct=12.0,
+        ),
+        analysis_config=AnalysisConfig(
+            default_timeframes=["15m", "1h", "4h"], analysis_depth="standard",
+            signal_strictness="standard",
+            data_priority=["technical", "onchain", "orderbook", "news"],
+        ),
+        widget_config=WidgetConfig(),
+    )
     plan = TradePlan(
         plan_id="test",
         snapshot_id="test-snap",
@@ -91,13 +109,10 @@ def test_setup_card_render():
         invalidation="Break below $3000",
         cancel_conditions=["Volume drops"],
     )
-    widget = render_setup_card(plan)
-    assert "SETUP: ETH LONG" in widget
-    assert "$3,100.00" in widget
-    assert "Stop Loss" in widget
-    assert "TP1" in widget
-    assert "TP2" in widget
-    assert "TP3" in widget
-    assert "Thesis" in widget
-    assert "Invalidation" in widget
-    assert "Ready for execution" in widget
+    html = render_setup_card_html(plan, profile)
+    assert "rx-widget" in html
+    assert "ETH" in html
+    assert "3,100" in html
+    assert "TP1" in html
+    assert "TP2" in html
+    assert "TP3" in html

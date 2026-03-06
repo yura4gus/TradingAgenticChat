@@ -123,8 +123,9 @@ def test_template_handlers_registered():
 @pytest.mark.skipif(not chainlit_available, reason="chainlit not installed")
 def test_singletons_created():
     """Singletons are instantiated at import time."""
-    from chat.session_state import credit_manager, mcp, template_registry
+    from chat.session_state import credit_manager, mcp, rate_limiter, template_registry
 
     assert credit_manager is not None
     assert mcp is not None
     assert template_registry is not None
+    assert rate_limiter is not None

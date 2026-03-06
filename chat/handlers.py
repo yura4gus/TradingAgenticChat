@@ -21,7 +21,6 @@ from context.snapshot import build_snapshot
 from mock.scenarios import MockScenarios
 from models.asset import Asset
 from models.user_profile import UserProfile
-from widgets import render_snapshot
 from widgets.html import (
     render_btc_analysis_html,
     render_compare_html,
@@ -41,6 +40,7 @@ from widgets.html import (
     render_quick_stats_html,
     render_risk_warning_html,
     render_setup_card_html,
+    render_snapshot_html,
     render_token_onchain_html,
     render_whale_tracker_html,
 )
@@ -321,8 +321,8 @@ async def handle_analyze(asset: Asset, profile: UserProfile):
         cl.user_session.set("last_snapshot", snapshot)
         save_coin_context()
 
-    widget = render_snapshot(snapshot)
-    await cl.Message(content=widget).send()
+    html = render_snapshot_html(snapshot)
+    await send_widget(html, "SNAPSHOT", asset.symbol)
 
 
 async def handle_trade_plan(asset: Asset, profile: UserProfile):

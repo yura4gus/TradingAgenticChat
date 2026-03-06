@@ -25,7 +25,7 @@ from models.user_profile import (
     UserProfile,
 )
 from onboarding.auto_config import build_auto_config, build_hotkeys, build_rm_defaults
-from widgets.onboarding_widget import render_onboarding_summary
+from widgets.html import render_profile_update_html
 
 
 def create_default_profile() -> UserProfile:
@@ -261,9 +261,14 @@ async def run_onboarding() -> UserProfile:
         hotkeys=hotkeys,
     )
 
-    # Display the generated config as a widget
-    summary = render_onboarding_summary(profile)
-    await cl.Message(content=summary).send()
+    # Display the generated config as a rich HTML widget
+    html = render_profile_update_html(profile)
+    element = cl.CustomElement(
+        name="WidgetCard",
+        props={"html": html, "widgetType": "PROFILE_UPDATE", "asset": ""},
+        display="inline",
+    )
+    await cl.Message(content="", elements=[element]).send()
 
     return profile
 

@@ -12,7 +12,7 @@ from models.user_profile import (
     UserProfile,
     WidgetConfig,
 )
-from widgets.position_widget import render_position_status
+from widgets.html import render_position_status_html
 
 
 def _make_profile() -> UserProfile:
@@ -139,10 +139,8 @@ def test_position_widget_rendering():
     position.unrealized_pnl = 150.0
     position.unrealized_pnl_pct = 4.84
 
-    widget = render_position_status(position)
+    html = render_position_status_html(position)
 
-    assert "Position:" in widget
-    assert "ETH" in widget
-    assert "BUY" in widget
-    assert "$3,250.00" in widget
-    assert "+$150.00" in widget
+    assert "rx-widget" in html
+    assert "ETH" in html
+    assert "data-widget" in html

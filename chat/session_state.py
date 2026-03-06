@@ -149,8 +149,11 @@ class RateLimiter:
 
 # Module-level singletons
 _store = SessionStore()
-# Rate limiter: 10 LLM-triggering requests per 60 seconds per user
-rate_limiter = RateLimiter(max_requests=10, window_seconds=60.0)
+# Rate limiter — configurable via environment variables
+rate_limiter = RateLimiter(
+    max_requests=int(os.environ.get("RATE_LIMIT_MAX_REQUESTS", "10")),
+    window_seconds=float(os.environ.get("RATE_LIMIT_WINDOW_SECONDS", "60")),
+)
 
 
 # ---------------------------------------------------------------------------

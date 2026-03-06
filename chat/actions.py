@@ -102,6 +102,9 @@ async def on_qa_compare(action: cl.Action):
 async def on_confirm_execute(action: cl.Action):
     """V7.0: Confirm → Execute → Trade Receipt → Position Management."""
     profile: UserProfile = cl.user_session.get("profile")
+    if not profile:
+        await cl.Message(content="Session expired. Please refresh.").send()
+        return
 
     if credit_manager.requires_deposit(profile, "confirm_execute"):
         await cl.Message(content=credit_manager.render_deposit_prompt()).send()
@@ -113,6 +116,9 @@ async def on_confirm_execute(action: cl.Action):
         return
 
     financial_layer: FinancialLayer = cl.user_session.get("financial_layer")
+    if not financial_layer:
+        await cl.Message(content="Financial layer not initialized.").send()
+        return
 
     async with cl.Step(name="Execution", type="tool") as step:
         step.output = "Sending orders to financial layer..."
@@ -190,6 +196,9 @@ async def on_show_trace(action: cl.Action):
 async def on_show_risk_warning(action: cl.Action):
     """Show risk warning for a position."""
     asset: Asset = cl.user_session.get("asset")
+    if not asset:
+        await cl.Message(content="No active asset. Please select a token.").send()
+        return
     mock = MockScenarios(asset=asset.symbol)
     warning = mock.risk_warning()
     warning.position_id = action.payload.get("value", "")
@@ -252,14 +261,20 @@ async def on_check_position(action: cl.Action):
 
     profile: UserProfile = cl.user_session.get("profile")
     asset: Asset = cl.user_session.get("asset")
+    if not profile or not asset:
+        await cl.Message(content="Session expired. Please refresh.").send()
+        return
+
+    position_agent: PositionAgent = cl.user_session.get("position_agent")
+    if not position_agent:
+        await cl.Message(content="Position agent not initialized.").send()
+        return
 
     snapshot = await build_snapshot(
         asset=asset.symbol,
         user_id=profile.user_id,
         timeframes=profile.analysis_config.default_timeframes,
     )
-
-    position_agent: PositionAgent = cl.user_session.get("position_agent")
     position = position_agent.evaluate(position, snapshot, profile)
     positions[action_value] = position
     save_coin_context()
@@ -278,6 +293,9 @@ async def on_move_stop_breakeven(action: cl.Action):
         return
 
     financial_layer: FinancialLayer = cl.user_session.get("financial_layer")
+    if not financial_layer:
+        await cl.Message(content="Financial layer not initialized.").send()
+        return
     async with cl.Step(name="Modify Stop", type="tool") as step:
         step.output = f"Moving stop to breakeven (${position.entry_avg:,.2f})..."
         result = await financial_layer.modify_stop(action_value, position.entry_avg)
@@ -294,6 +312,9 @@ async def on_move_stop_breakeven(action: cl.Action):
 async def on_partial_close(action: cl.Action):
     action_value = action.payload.get("value", "")
     financial_layer: FinancialLayer = cl.user_session.get("financial_layer")
+    if not financial_layer:
+        await cl.Message(content="Financial layer not initialized.").send()
+        return
     async with cl.Step(name="Partial Close", type="tool") as step:
         step.output = "Closing 50% of position..."
         result = await financial_layer.partial_close(action_value, 50.0)
@@ -310,6 +331,9 @@ async def on_partial_close(action: cl.Action):
 async def on_cancel_position(action: cl.Action):
     action_value = action.payload.get("value", "")
     financial_layer: FinancialLayer = cl.user_session.get("financial_layer")
+    if not financial_layer:
+        await cl.Message(content="Financial layer not initialized.").send()
+        return
     async with cl.Step(name="Cancel Orders", type="tool") as step:
         step.output = "Cancelling all orders..."
         result = await financial_layer.cancel_orders(action_value)

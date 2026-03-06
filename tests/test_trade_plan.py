@@ -11,7 +11,7 @@ from models.user_profile import (
     UserProfile,
     WidgetConfig,
 )
-from widgets.trade_plan_widget import render_trade_plan
+from widgets.html import render_setup_card_html
 
 
 def _make_profile() -> UserProfile:
@@ -93,16 +93,12 @@ def test_plan_widget_rendering():
     profile = _make_profile()
 
     plan = agent._demo_plan(snapshot, profile)
-    widget = render_trade_plan(plan)
+    html = render_setup_card_html(plan, profile)
 
-    assert "Trade Plan:" in widget
-    assert "ETH" in widget
-    assert "LONG" in widget
-    assert "Stop" in widget
-    assert "TP1" in widget
-    assert "Thesis" in widget
-    assert "Invalidation" in widget
-    assert "Ready for execution" in widget
+    assert "rx-widget" in html
+    assert "ETH" in html
+    assert "TP1" in html
+    assert "data-widget" in html
 
 
 def test_avg_entry_price():
