@@ -214,10 +214,10 @@ async def on_message(message: cl.Message):
     text = message.content.strip()
     text_lower = text.lower()
     profile: UserProfile | None = cl.user_session.get("profile")
-    asset: Asset = cl.user_session.get("asset")
+    asset: Asset | None = cl.user_session.get("asset")
 
-    if not profile:
-        await cl.Message(content="Please complete onboarding first.").send()
+    if not profile or not asset:
+        await cl.Message(content="Session not ready. Please refresh.").send()
         return
 
     # Rate limiting — prevent spam/abuse of LLM and MCP requests

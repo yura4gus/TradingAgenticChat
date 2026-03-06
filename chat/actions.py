@@ -51,6 +51,8 @@ async def _handle_quick_action(action: cl.Action):
     """Handle quick action button clicks from welcome state."""
     profile: UserProfile = cl.user_session.get("profile")
     asset: Asset = cl.user_session.get("asset")
+    if not profile or not asset:
+        return
 
     template = template_registry.get(action.payload.get("value", ""))
     if template:
