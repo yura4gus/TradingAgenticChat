@@ -63,7 +63,12 @@ interface SavedSession {
  * We do NOT use clear() because it emits "clear_session" to the
  * backend which can prevent on_chat_start from firing on reconnect.
  */
-export function ChatView() {
+interface ChatViewProps {
+  /** Compact mode — hides sidebar, simplifies header. Used in drawer/embed. */
+  compact?: boolean;
+}
+
+export function ChatView({ compact = false }: ChatViewProps = {}) {
   const apiClient = useContext(ChainlitContext);
   const { connect, disconnect, sessionId, chatProfile, setChatProfile } = useChatSession();
   const { messages, firstInteraction } = useChatMessages();
@@ -184,6 +189,7 @@ export function ChatView() {
     };
 
     try {
+      if (typeof localStorage === "undefined") return;
       const saved: SavedSession[] = JSON.parse(localStorage.getItem(SESSIONS_KEY) || "[]");
       const rest = saved.filter((s) => s.id !== session.id);
       const updated = [session, ...rest].slice(0, 50);
@@ -346,6 +352,7 @@ export function ChatView() {
 
       // Look up the saved session to find its asset
       try {
+        if (typeof localStorage === "undefined") return;
         const saved: SavedSession[] = JSON.parse(
           localStorage.getItem(SESSIONS_KEY) || "[]",
         );
@@ -396,36 +403,49 @@ export function ChatView() {
 
   const inputDisabled = askUser?.spec.type === "text" ? false : disabled;
 
+  const layoutClasses = compact ? "rx-layout rx-layout--compact" : "rx-layout";
+
   return (
-    <div className="rx-layout">
-      <Sidebar
-        isOpen={sidebarOpen}
-        onToggle={() => setSidebarOpen(!sidebarOpen)}
-        onNewChat={handleNewChat}
-        onSelectSession={handleSelectSession}
-        currentSessionId={sessionId}
-        messages={flatMessages}
-        activeAsset={chatProfile}
-        filterByAsset={true}
-      />
+    <div className={layoutClasses}>
+      {!compact && (
+        <Sidebar
+          isOpen={sidebarOpen}
+          onToggle={() => setSidebarOpen(!sidebarOpen)}
+          onNewChat={handleNewChat}
+          onSelectSession={handleSelectSession}
+          currentSessionId={sessionId}
+          messages={flatMessages}
+          activeAsset={chatProfile}
+          filterByAsset={true}
+        />
+      )}
 
       <div className="rx-chat">
-        <header className="rx-chat__header">
-          <div className="rx-chat__header-left">
-            <button
-              className="rx-chat__menu-btn"
-              onClick={() => setSidebarOpen(!sidebarOpen)}
-              title="Toggle sidebar"
-            >
-              <MenuIcon />
-            </button>
-            <h1 className="rx-chat__title">RateXAI</h1>
-            <ConnectionStatus connected={!!connected} />
-          </div>
+        <header className={compact ? "rx-chat__header rx-chat__header--compact" : "rx-chat__header"}>
+          {!compact && (
+            <div className="rx-chat__header-left">
+              <button
+                className="rx-chat__menu-btn"
+                onClick={() => setSidebarOpen(!sidebarOpen)}
+                title="Toggle sidebar"
+              >
+                <MenuIcon />
+              </button>
+              <h1 className="rx-chat__title">RateXAI</h1>
+              <ConnectionStatus connected={!!connected} />
+            </div>
+          )}
+
+          {compact && (
+            <div className="rx-chat__header-left">
+              <h1 className="rx-chat__title">RateXAI</h1>
+              <ConnectionStatus connected={!!connected} />
+            </div>
+          )}
 
           <TokenTabs activeToken={activeToken} onSelect={handleTokenSelect} />
 
-          {tokenCount > 0 && (
+          {!compact && tokenCount > 0 && (
             <span className="rx-chat__tokens">{tokenCount} tokens</span>
           )}
         </header>

@@ -1,101 +1,90 @@
-"""Tests for the per-user RateLimiter in session_state."""
+"""Tests for rate limiting via the MemoryBackend storage layer."""
 
-import threading
-import time
+import asyncio
 
-from chat.session_state import RateLimiter
+import pytest
 
-
-def test_allows_within_limit():
-    rl = RateLimiter(max_requests=3, window_seconds=10.0)
-    assert rl.is_allowed("user1") is True
-    assert rl.is_allowed("user1") is True
-    assert rl.is_allowed("user1") is True
+from chat.storage import MemoryBackend
 
 
-def test_denies_over_limit():
-    rl = RateLimiter(max_requests=2, window_seconds=10.0)
-    assert rl.is_allowed("user1") is True
-    assert rl.is_allowed("user1") is True
-    assert rl.is_allowed("user1") is False
+@pytest.fixture
+def backend():
+    return MemoryBackend()
 
 
-def test_users_are_isolated():
-    rl = RateLimiter(max_requests=1, window_seconds=10.0)
-    assert rl.is_allowed("user1") is True
-    assert rl.is_allowed("user1") is False
+async def test_allows_within_limit(backend):
+    assert await backend.rate_limit_check("user1", max_requests=3, window_seconds=10.0) is True
+    assert await backend.rate_limit_check("user1", max_requests=3, window_seconds=10.0) is True
+    assert await backend.rate_limit_check("user1", max_requests=3, window_seconds=10.0) is True
+
+
+async def test_denies_over_limit(backend):
+    assert await backend.rate_limit_check("user1", max_requests=2, window_seconds=10.0) is True
+    assert await backend.rate_limit_check("user1", max_requests=2, window_seconds=10.0) is True
+    assert await backend.rate_limit_check("user1", max_requests=2, window_seconds=10.0) is False
+
+
+async def test_users_are_isolated(backend):
+    assert await backend.rate_limit_check("user1", max_requests=1, window_seconds=10.0) is True
+    assert await backend.rate_limit_check("user1", max_requests=1, window_seconds=10.0) is False
     # Different user should still be allowed
-    assert rl.is_allowed("user2") is True
+    assert await backend.rate_limit_check("user2", max_requests=1, window_seconds=10.0) is True
 
 
-def test_sliding_window_expires():
-    rl = RateLimiter(max_requests=1, window_seconds=0.1)
-    assert rl.is_allowed("user1") is True
-    assert rl.is_allowed("user1") is False
+async def test_sliding_window_expires(backend):
+    assert await backend.rate_limit_check("user1", max_requests=1, window_seconds=0.1) is True
+    assert await backend.rate_limit_check("user1", max_requests=1, window_seconds=0.1) is False
     # Wait for window to expire
-    time.sleep(0.15)
-    assert rl.is_allowed("user1") is True
+    await asyncio.sleep(0.15)
+    assert await backend.rate_limit_check("user1", max_requests=1, window_seconds=0.1) is True
 
 
-def test_cleanup_user():
-    rl = RateLimiter(max_requests=1, window_seconds=10.0)
-    assert rl.is_allowed("user1") is True
-    assert rl.is_allowed("user1") is False
+async def test_cleanup_user(backend):
+    assert await backend.rate_limit_check("user1", max_requests=1, window_seconds=10.0) is True
+    assert await backend.rate_limit_check("user1", max_requests=1, window_seconds=10.0) is False
     # Cleanup resets the user
-    rl.cleanup_user("user1")
-    assert rl.is_allowed("user1") is True
+    await backend.cleanup_user("user1")
+    assert await backend.rate_limit_check("user1", max_requests=1, window_seconds=10.0) is True
 
 
-def test_cleanup_nonexistent_user():
-    rl = RateLimiter(max_requests=5, window_seconds=10.0)
+async def test_cleanup_nonexistent_user(backend):
     # Should not raise
-    rl.cleanup_user("nobody")
+    await backend.cleanup_user("nobody")
 
 
-def test_zero_max_requests_denies_all():
-    rl = RateLimiter(max_requests=0, window_seconds=10.0)
-    assert rl.is_allowed("user1") is False
+async def test_zero_max_requests_denies_all(backend):
+    assert await backend.rate_limit_check("user1", max_requests=0, window_seconds=10.0) is False
 
 
-def test_thread_safety():
-    """Verify no crashes under concurrent access."""
-    rl = RateLimiter(max_requests=100, window_seconds=10.0)
-    errors: list[Exception] = []
+async def test_profile_storage(backend):
+    """Verify profile get/set via MemoryBackend."""
+    from trading_chat import TradingChatClient, TradingChatConfig
 
-    def worker(user_id: str):
-        try:
-            for _ in range(50):
-                rl.is_allowed(user_id)
-        except Exception as exc:
-            errors.append(exc)
+    client = TradingChatClient(TradingChatConfig())
+    profile = client.create_profile(style="swing", risk="balanced", goals=["opportunities"])
 
-    threads = [threading.Thread(target=worker, args=(f"user{i}",)) for i in range(10)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-
-    assert errors == [], f"Thread safety errors: {errors}"
+    assert await backend.get_profile("user1") is None
+    await backend.set_profile("user1", profile)
+    restored = await backend.get_profile("user1")
+    assert restored is not None
+    assert restored.user_id == profile.user_id
 
 
-def test_concurrent_same_user():
-    """Multiple threads hitting the same user — total allowed should equal max_requests."""
-    rl = RateLimiter(max_requests=10, window_seconds=10.0)
-    allowed_count = 0
-    lock = threading.Lock()
+async def test_coin_context_storage(backend):
+    """Verify coin context save/restore via MemoryBackend."""
+    ctx = {"positions": {"pos1": "long-eth"}, "last_snapshot": {"price": 3000}}
+    await backend.save_coin_context("user1", "ETH", ctx)
+    restored = await backend.restore_coin_context("user1", "ETH")
+    assert restored == ctx
 
-    def worker():
-        nonlocal allowed_count
-        for _ in range(5):
-            if rl.is_allowed("shared"):
-                with lock:
-                    allowed_count += 1
+    # Unknown symbol returns empty dict
+    assert await backend.restore_coin_context("user1", "UNKNOWN") == {}
 
-    threads = [threading.Thread(target=worker) for _ in range(10)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
 
-    # Exactly 10 should be allowed (max_requests=10)
-    assert allowed_count == 10
+async def test_cleanup_preserves_other_users(backend):
+    """Cleanup for one user should not affect another."""
+    assert await backend.rate_limit_check("user1", max_requests=1, window_seconds=10.0) is True
+    assert await backend.rate_limit_check("user2", max_requests=1, window_seconds=10.0) is True
+    await backend.cleanup_user("user1")
+    # user2 rate limit data should be intact
+    assert await backend.rate_limit_check("user2", max_requests=1, window_seconds=10.0) is False

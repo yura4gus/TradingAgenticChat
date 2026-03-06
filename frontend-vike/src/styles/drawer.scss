@@ -1,0 +1,205 @@
+// RateXAI Unified Design System v1.0 — Drawer / Floating Chat Panel
+//
+// Sidebar-style drawer for embedding the chat widget (à la Intercom).
+// All classes prefixed with `rx-drawer` for namespace isolation.
+// Uses CSS custom properties for runtime configuration.
+
+@use 'colors' as *;
+@use 'vars' as *;
+
+// ─── Container ──────────────────────────────────────────────────────
+
+.rx-drawer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  z-index: var(--rx-drawer-z, 9999);
+  pointer-events: none;
+
+  // All interactive children opt back in
+  > * {
+    pointer-events: auto;
+  }
+}
+
+// ─── Backdrop (semi-transparent overlay) ────────────────────────────
+
+.rx-drawer__backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  z-index: var(--rx-drawer-z, 9999);
+  animation: rx-drawer-fade-in $duration-fast ease-out;
+}
+
+@keyframes rx-drawer-fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+// ─── Panel ──────────────────────────────────────────────────────────
+
+.rx-drawer__panel {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  width: var(--rx-drawer-width, 400px);
+  max-width: 100vw;
+  z-index: calc(var(--rx-drawer-z, 9999) + 1);
+  display: flex;
+  flex-direction: column;
+  background: $base-strong;
+  box-shadow: -4px 0 24px rgba(0, 0, 0, 0.5);
+  transition: transform $duration-normal $easing-default;
+  overflow: hidden;
+
+  // Right position (default)
+  .rx-drawer--right & {
+    right: 0;
+    transform: translateX(100%);
+
+    &--open {
+      transform: translateX(0);
+    }
+  }
+
+  // Left position
+  .rx-drawer--left & {
+    left: 0;
+    transform: translateX(-100%);
+    box-shadow: 4px 0 24px rgba(0, 0, 0, 0.5);
+
+    &--open {
+      transform: translateX(0);
+    }
+  }
+}
+
+// ─── Drawer header ──────────────────────────────────────────────────
+
+.rx-drawer__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: $space-sm $space-md;
+  flex-shrink: 0;
+  background: $base-strong;
+  border-bottom: 1px solid $faint-strong;
+}
+
+.rx-drawer__header-title {
+  font-family: $font-family;
+  font-size: 15px;
+  font-weight: 600;
+  color: $base-weak;
+  letter-spacing: -0.2px;
+}
+
+.rx-drawer__close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: $radius;
+  background: transparent;
+  color: $faint-strong-up;
+  cursor: pointer;
+  transition: background $duration-fast $easing-default,
+              color $duration-fast $easing-default;
+
+  &:hover {
+    background: $base-strong-up;
+    color: $base-weak;
+  }
+}
+
+// ─── Drawer body (chat widget fills this) ───────────────────────────
+
+.rx-drawer__body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+
+  // The rx-app container inside must fill the body
+  .rx-app {
+    height: 100% !important;
+  }
+}
+
+// ─── FAB (Floating Action Button) ───────────────────────────────────
+
+.rx-drawer__fab {
+  position: fixed;
+  bottom: var(--rx-drawer-fab-bottom, 24px);
+  z-index: var(--rx-drawer-z, 9999);
+  width: 56px;
+  height: 56px;
+  border: none;
+  border-radius: 50%;
+  background: $accent-primary;
+  color: #fff;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 16px rgba(144, 29, 234, 0.4),
+              0 2px 4px rgba(0, 0, 0, 0.3);
+  transition: transform $duration-fast $easing-default,
+              box-shadow $duration-fast $easing-default,
+              opacity $duration-fast $easing-default;
+
+  .rx-drawer--right & {
+    right: var(--rx-drawer-fab-side, 24px);
+  }
+
+  .rx-drawer--left & {
+    left: var(--rx-drawer-fab-side, 24px);
+  }
+
+  &:hover {
+    transform: scale(1.08);
+    box-shadow: 0 6px 24px rgba(144, 29, 234, 0.5),
+                0 4px 8px rgba(0, 0, 0, 0.3);
+  }
+
+  &:active {
+    transform: scale(0.95);
+  }
+
+  &--hidden {
+    opacity: 0;
+    pointer-events: none;
+    transform: scale(0.6);
+  }
+}
+
+// ─── Compact layout overrides ───────────────────────────────────────
+// Applied when ChatView runs in compact mode (inside drawer or embed).
+
+.rx-layout--compact {
+  // No need for the sidebar gap
+  .rx-chat__header {
+    padding: $space-sm $space-md;
+  }
+
+  .rx-chat__title {
+    font-size: 14px;
+  }
+}
+
+// ─── Responsive — collapse to full width on small screens ───────────
+
+@media (max-width: 480px) {
+  .rx-drawer__panel {
+    width: 100vw !important;
+  }
+
+  .rx-drawer__fab {
+    width: 48px;
+    height: 48px;
+  }
+}

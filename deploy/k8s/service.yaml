@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ratexai-chat
+  namespace: ratexai-chat
+  labels:
+    app.kubernetes.io/name: ratexai-chat
+    app.kubernetes.io/part-of: ratexai
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: ratexai-chat
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+      protocol: TCP

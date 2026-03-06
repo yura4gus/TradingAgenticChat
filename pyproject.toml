@@ -12,9 +12,20 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+redis = [
+    "redis[hiredis]>=5.0.0",
+]
+postgres = [
+    "asyncpg>=0.29.0",
+]
+production = [
+    "redis[hiredis]>=5.0.0",
+    "asyncpg>=0.29.0",
+]
 dev = [
     "pytest>=8.0.0",
     "pytest-asyncio>=0.24.0",
+    "pytest-cov>=6.0.0",
     "ruff>=0.8.0",
 ]
 
@@ -46,3 +57,22 @@ select = ["E", "F", "I", "W"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+addopts = "--cov=chat --cov=credits --cov=execution --cov=context --cov=integrations --cov=mcp_bus --cov=agents --cov=models --cov=widgets --cov=llm --cov=templates --cov=mock --cov=onboarding --cov=trading_chat --cov-report=term-missing --cov-report=xml:coverage.xml --cov-fail-under=70"
+
+[tool.coverage.run]
+source = [
+    "chat", "credits", "execution", "context", "integrations", "mcp_bus",
+    "agents", "models", "widgets", "llm", "templates", "mock", "onboarding",
+    "trading_chat",
+]
+omit = ["*/tests/*", "*/__pycache__/*"]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "if __name__ ==",
+    "@abstractmethod",
+    "\\.\\.\\.",
+]
+show_missing = true

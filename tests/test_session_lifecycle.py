@@ -7,6 +7,7 @@ Validates that:
   - Edge cases: rapid switches, unknown symbols, empty context
 
 These tests mock out chainlit so they run without the chainlit package.
+All state functions are async — tests use pytest-asyncio.
 """
 
 from __future__ import annotations
@@ -63,9 +64,10 @@ def ss(_mock_chainlit):
     if "chat.session_state" in sys.modules:
         del sys.modules["chat.session_state"]
     mod = importlib.import_module("chat.session_state")
-    # Reset the per-user store
-    mod._store._profiles.clear()
-    mod._store._coin_contexts.clear()
+    # Reset the per-user store (MemoryBackend)
+    mod._backend._profiles.clear()
+    mod._backend._coin_contexts.clear()
+    mod._backend._rate_buckets.clear()
     return mod
 
 
@@ -112,133 +114,134 @@ def sample_profile():
 class TestCoinContextPersistence:
     """Tests for per-coin context save and restore."""
 
-    def test_save_and_restore_basic(self, ss, session_store):
+    async def test_save_and_restore_basic(self, ss, session_store):
         session_store["asset"] = MagicMock(symbol="ETH")
         session_store["positions"] = {"pos1": "long-eth"}
         session_store["last_snapshot"] = {"price": 3000}
         session_store["pending_plan"] = {"plan_id": "abc"}
 
-        ss.save_coin_context("ETH")
+        await ss.save_coin_context("ETH")
 
         # Clear session (simulating tab switch)
         session_store["positions"] = {}
         session_store["last_snapshot"] = None
         session_store["pending_plan"] = None
 
-        ss.restore_coin_context("ETH")
+        await ss.restore_coin_context("ETH")
 
         assert session_store["positions"] == {"pos1": "long-eth"}
         assert session_store["last_snapshot"] == {"price": 3000}
         assert session_store["pending_plan"] == {"plan_id": "abc"}
 
-    def test_restore_unknown_symbol_gives_defaults(self, ss, session_store):
-        ss.restore_coin_context("DOGE")
+    async def test_restore_unknown_symbol_gives_defaults(self, ss, session_store):
+        await ss.restore_coin_context("DOGE")
 
         assert session_store["positions"] == {}
         assert session_store["last_snapshot"] is None
         assert session_store["pending_plan"] is None
 
-    def test_multiple_coins_isolated(self, ss, session_store):
+    async def test_multiple_coins_isolated(self, ss, session_store):
         # Save ETH context
         session_store["positions"] = {"eth-pos": "data"}
         session_store["last_snapshot"] = {"eth": True}
         session_store["pending_plan"] = None
-        ss.save_coin_context("ETH")
+        await ss.save_coin_context("ETH")
 
         # Save BTC context
         session_store["positions"] = {"btc-pos": "data"}
         session_store["last_snapshot"] = {"btc": True}
         session_store["pending_plan"] = {"btc-plan": True}
-        ss.save_coin_context("BTC")
+        await ss.save_coin_context("BTC")
 
         # Restore ETH — should NOT contain BTC data
-        ss.restore_coin_context("ETH")
+        await ss.restore_coin_context("ETH")
         assert session_store["positions"] == {"eth-pos": "data"}
         assert session_store["last_snapshot"] == {"eth": True}
         assert session_store["pending_plan"] is None
 
         # Restore BTC — should NOT contain ETH data
-        ss.restore_coin_context("BTC")
+        await ss.restore_coin_context("BTC")
         assert session_store["positions"] == {"btc-pos": "data"}
         assert session_store["last_snapshot"] == {"btc": True}
         assert session_store["pending_plan"] == {"btc-plan": True}
 
-    def test_save_uses_current_asset_when_no_symbol(self, ss, session_store):
+    async def test_save_uses_current_asset_when_no_symbol(self, ss, session_store):
         session_store["asset"] = MagicMock(symbol="SOL")
         session_store["positions"] = {"sol-pos": True}
         session_store["last_snapshot"] = None
         session_store["pending_plan"] = None
 
         # Save without explicit symbol — should use session's asset
-        ss.save_coin_context()
+        await ss.save_coin_context()
 
         # Verify saved under SOL
-        ss.restore_coin_context("SOL")
+        await ss.restore_coin_context("SOL")
         assert session_store["positions"] == {"sol-pos": True}
 
-    def test_save_noop_when_no_asset_and_no_symbol(self, ss, session_store):
+    async def test_save_noop_when_no_asset_and_no_symbol(self, ss, session_store):
         session_store["positions"] = {"orphan": True}
         # No asset in session, no symbol passed — should be a no-op
-        ss.save_coin_context()
-        assert len(ss._store.coin_contexts.get("anon", {})) == 0
+        await ss.save_coin_context()
+        ctx = ss._backend._coin_contexts.get("anon", {})
+        assert len(ctx) == 0
 
-    def test_save_overwrites_previous_context(self, ss, session_store):
+    async def test_save_overwrites_previous_context(self, ss, session_store):
         # First save
         session_store["positions"] = {"v1": True}
         session_store["last_snapshot"] = None
         session_store["pending_plan"] = None
-        ss.save_coin_context("ETH")
+        await ss.save_coin_context("ETH")
 
         # Second save overwrites
         session_store["positions"] = {"v2": True}
-        ss.save_coin_context("ETH")
+        await ss.save_coin_context("ETH")
 
-        ss.restore_coin_context("ETH")
+        await ss.restore_coin_context("ETH")
         assert session_store["positions"] == {"v2": True}
 
-    def test_rapid_save_restore_cycle(self, ss, session_store):
+    async def test_rapid_save_restore_cycle(self, ss, session_store):
         """Simulate rapid tab switching: ETH -> BTC -> SOL -> ETH."""
         # ETH session
         session_store["positions"] = {"eth": 1}
         session_store["last_snapshot"] = "snap-eth"
         session_store["pending_plan"] = None
-        ss.save_coin_context("ETH")
+        await ss.save_coin_context("ETH")
 
         # Switch to BTC
         session_store["positions"] = {"btc": 2}
         session_store["last_snapshot"] = "snap-btc"
         session_store["pending_plan"] = None
-        ss.save_coin_context("BTC")
+        await ss.save_coin_context("BTC")
 
         # Switch to SOL
         session_store["positions"] = {"sol": 3}
         session_store["last_snapshot"] = "snap-sol"
         session_store["pending_plan"] = None
-        ss.save_coin_context("SOL")
+        await ss.save_coin_context("SOL")
 
         # Switch back to ETH — should restore original ETH state
-        ss.restore_coin_context("ETH")
+        await ss.restore_coin_context("ETH")
         assert session_store["positions"] == {"eth": 1}
         assert session_store["last_snapshot"] == "snap-eth"
 
         # Switch back to BTC
-        ss.restore_coin_context("BTC")
+        await ss.restore_coin_context("BTC")
         assert session_store["positions"] == {"btc": 2}
         assert session_store["last_snapshot"] == "snap-btc"
 
         # Switch back to SOL
-        ss.restore_coin_context("SOL")
+        await ss.restore_coin_context("SOL")
         assert session_store["positions"] == {"sol": 3}
         assert session_store["last_snapshot"] == "snap-sol"
 
-    def test_context_keys_are_complete(self, ss, session_store):
+    async def test_context_keys_are_complete(self, ss, session_store):
         """Verify that save captures all three expected keys."""
         session_store["positions"] = {"p": 1}
         session_store["last_snapshot"] = "snap"
         session_store["pending_plan"] = "plan"
-        ss.save_coin_context("X")
+        await ss.save_coin_context("X")
 
-        ctx = ss._store.coin_contexts["anon"]["X"]
+        ctx = ss._backend._coin_contexts["anon"]["X"]
         assert set(ctx.keys()) == {"positions", "last_snapshot", "pending_plan"}
 
 
@@ -250,32 +253,37 @@ class TestCoinContextPersistence:
 class TestProfileManagement:
     """Tests for global profile persistence."""
 
-    def test_update_and_get_profile(self, ss, session_store, sample_profile):
-        assert ss.get_global_profile() is None
-        ss.update_profile(sample_profile)
-        assert ss.get_global_profile() is sample_profile
+    async def test_update_and_get_profile(self, ss, session_store, sample_profile):
+        assert await ss.get_global_profile() is None
+        await ss.update_profile(sample_profile)
+        assert await ss.get_global_profile() is sample_profile
         assert session_store["profile"] is sample_profile
 
-    def test_profile_survives_coin_context_changes(self, ss, session_store, sample_profile):
-        ss.update_profile(sample_profile)
+    async def test_profile_survives_coin_context_changes(
+        self, ss, session_store, sample_profile,
+    ):
+        await ss.update_profile(sample_profile)
 
         # Save and restore different coins — profile should remain
         session_store["positions"] = {}
         session_store["last_snapshot"] = None
         session_store["pending_plan"] = None
-        ss.save_coin_context("ETH")
-        ss.restore_coin_context("BTC")
-        ss.restore_coin_context("ETH")
+        await ss.save_coin_context("ETH")
+        await ss.restore_coin_context("BTC")
+        await ss.restore_coin_context("ETH")
 
-        assert ss.get_global_profile() is sample_profile
+        assert await ss.get_global_profile() is sample_profile
 
-    def test_profile_update_replaces_previous(self, ss, session_store, sample_profile):
-        ss.update_profile(sample_profile)
+    async def test_profile_update_replaces_previous(
+        self, ss, session_store, sample_profile,
+    ):
+        await ss.update_profile(sample_profile)
 
         new_profile = sample_profile.model_copy(update={"user_id": "updated"})
-        ss.update_profile(new_profile)
+        await ss.update_profile(new_profile)
 
-        assert ss.get_global_profile().user_id == "updated"
+        result = await ss.get_global_profile()
+        assert result.user_id == "updated"
 
 
 # ---------------------------------------------------------------------------
@@ -306,12 +314,12 @@ class TestKnownAssets:
 class TestTabSwitchFlow:
     """Simulate the full on_chat_start flow for tab switches."""
 
-    def test_first_visit_no_resume(self, ss, session_store, sample_profile):
+    async def test_first_visit_no_resume(self, ss, session_store, sample_profile):
         """First visit to a coin: is_resuming should be False."""
         asset = ss.KNOWN_ASSETS["ETH"]
         ss.init_session_services(asset)
-        ss.restore_coin_context("ETH")
-        ss.update_profile(sample_profile)
+        await ss.restore_coin_context("ETH")
+        await ss.update_profile(sample_profile)
         ss.init_agent(sample_profile)
 
         # Simulate user_env check (no resuming flag)
@@ -319,33 +327,35 @@ class TestTabSwitchFlow:
         is_resuming = user_env.get("resuming_coin") == "true"
         assert is_resuming is False
 
-    def test_resume_detected_from_user_env(self, ss, session_store, sample_profile):
+    async def test_resume_detected_from_user_env(self, ss, session_store, sample_profile):
         """When user_env has resuming_coin=true, backend detects resume."""
         asset = ss.KNOWN_ASSETS["ETH"]
         ss.init_session_services(asset)
-        ss.update_profile(sample_profile)
+        await ss.update_profile(sample_profile)
         ss.init_agent(sample_profile)
 
         # Save ETH context
         session_store["positions"] = {}
         session_store["last_snapshot"] = None
         session_store["pending_plan"] = None
-        ss.save_coin_context("ETH")
+        await ss.save_coin_context("ETH")
 
         # Simulate tab switch: set user_env as if frontend sent resuming_coin
         session_store["user_env"] = {"resuming_coin": "true"}
 
-        ss.restore_coin_context("ETH")
+        await ss.restore_coin_context("ETH")
 
         user_env = session_store.get("user_env") or {}
         is_resuming = user_env.get("resuming_coin") == "true"
         assert is_resuming is True
 
-    def test_switch_saves_previous_coin_context(self, ss, session_store, sample_profile):
+    async def test_switch_saves_previous_coin_context(
+        self, ss, session_store, sample_profile,
+    ):
         """Switching coins saves the previous coin's context before switching."""
         eth = ss.KNOWN_ASSETS["ETH"]
         ss.init_session_services(eth)
-        ss.update_profile(sample_profile)
+        await ss.update_profile(sample_profile)
         ss.init_agent(sample_profile)
         session_store["positions"] = {"pos1": "eth-long"}
         session_store["last_snapshot"] = {"eth": True}
@@ -354,27 +364,27 @@ class TestTabSwitchFlow:
         # Save before switching (as on_chat_start does)
         prev_asset = session_store.get("asset")
         if prev_asset and prev_asset.symbol in ss.KNOWN_ASSETS:
-            ss.save_coin_context(prev_asset.symbol)
+            await ss.save_coin_context(prev_asset.symbol)
 
-        assert "ETH" in ss._store.coin_contexts.get("anon", {})
-        assert ss._store.coin_contexts["anon"]["ETH"]["positions"] == {"pos1": "eth-long"}
+        assert "ETH" in ss._backend._coin_contexts.get("anon", {})
+        assert ss._backend._coin_contexts["anon"]["ETH"]["positions"] == {"pos1": "eth-long"}
 
-    def test_full_round_trip_eth_btc_eth(self, ss, session_store, sample_profile):
+    async def test_full_round_trip_eth_btc_eth(self, ss, session_store, sample_profile):
         """Full round-trip: ETH -> BTC -> ETH preserves state correctly."""
         # --- ETH session ---
         eth = ss.KNOWN_ASSETS["ETH"]
         ss.init_session_services(eth)
-        ss.update_profile(sample_profile)
+        await ss.update_profile(sample_profile)
         ss.init_agent(sample_profile)
         session_store["positions"] = {"eth-pos": "long"}
         session_store["last_snapshot"] = "eth-snap"
         session_store["pending_plan"] = None
 
         # --- Switch to BTC ---
-        ss.save_coin_context("ETH")
+        await ss.save_coin_context("ETH")
         btc = ss.KNOWN_ASSETS["BTC"]
         ss.init_session_services(btc)
-        ss.restore_coin_context("BTC")
+        await ss.restore_coin_context("BTC")
         ss.init_agent(sample_profile)
 
         # Verify BTC has clean state
@@ -386,9 +396,9 @@ class TestTabSwitchFlow:
         session_store["last_snapshot"] = "btc-snap"
 
         # --- Switch back to ETH ---
-        ss.save_coin_context("BTC")
+        await ss.save_coin_context("BTC")
         ss.init_session_services(eth)
-        ss.restore_coin_context("ETH")
+        await ss.restore_coin_context("ETH")
 
         # Verify ETH state is restored
         assert session_store["positions"] == {"eth-pos": "long"}
@@ -396,39 +406,28 @@ class TestTabSwitchFlow:
         assert session_store["asset"].symbol == "ETH"
 
         # Verify BTC state is also preserved
-        assert ss._store.coin_contexts["anon"]["BTC"]["positions"] == {"btc-pos": "short"}
-        assert ss._store.coin_contexts["anon"]["BTC"]["last_snapshot"] == "btc-snap"
+        assert ss._backend._coin_contexts["anon"]["BTC"]["positions"] == {"btc-pos": "short"}
+        assert ss._backend._coin_contexts["anon"]["BTC"]["last_snapshot"] == "btc-snap"
 
-    def test_no_messages_on_resume(self, ss, session_store, sample_profile):
-        """The backend should NOT send messages when is_resuming is True.
-
-        This is the key fix for the duplication bug: when the frontend
-        has cached messages and sends resuming_coin=true, the backend
-        must not send any welcome/status messages.
-        """
+    async def test_no_messages_on_resume(self, ss, session_store, sample_profile):
+        """The backend should NOT send messages when is_resuming is True."""
         eth = ss.KNOWN_ASSETS["ETH"]
         ss.init_session_services(eth)
-        ss.update_profile(sample_profile)
+        await ss.update_profile(sample_profile)
         ss.init_agent(sample_profile)
 
         session_store["positions"] = {}
         session_store["last_snapshot"] = None
         session_store["pending_plan"] = None
-        ss.save_coin_context("ETH")
+        await ss.save_coin_context("ETH")
 
         # Simulate resume
         session_store["user_env"] = {"resuming_coin": "true"}
         user_env = session_store.get("user_env") or {}
         is_resuming = user_env.get("resuming_coin") == "true"
-
-        # The on_chat_start code should do:
-        #   if not is_resuming:
-        #       await _show_welcome(asset, profile)
-        # i.e., NO messages when resuming
         assert is_resuming is True
-        # If is_resuming, the code path should NOT call _show_welcome
 
-    def test_three_coin_round_robin(self, ss, session_store, sample_profile):
+    async def test_three_coin_round_robin(self, ss, session_store, sample_profile):
         """ETH -> BTC -> SOL -> ETH -> BTC -> SOL — all state preserved."""
         coins = ["ETH", "BTC", "SOL"]
         data = {
@@ -441,17 +440,17 @@ class TestTabSwitchFlow:
         for symbol in coins:
             asset = ss.KNOWN_ASSETS[symbol]
             ss.init_session_services(asset)
-            ss.update_profile(sample_profile)
+            await ss.update_profile(sample_profile)
             ss.init_agent(sample_profile)
             session_store["positions"] = data[symbol]["positions"]
             session_store["last_snapshot"] = data[symbol]["snapshot"]
             session_store["pending_plan"] = data[symbol]["plan"]
-            ss.save_coin_context(symbol)
+            await ss.save_coin_context(symbol)
 
         # Now round-robin and verify each coin's state is preserved
         for _ in range(3):  # Three full rotations
             for symbol in coins:
-                ss.restore_coin_context(symbol)
+                await ss.restore_coin_context(symbol)
                 assert session_store["positions"] == data[symbol]["positions"], (
                     f"{symbol} positions mismatch"
                 )

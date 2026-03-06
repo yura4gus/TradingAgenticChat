@@ -1,0 +1,36 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ratexai-chat
+  namespace: ratexai-chat
+  labels:
+    app.kubernetes.io/name: ratexai-chat
+    app.kubernetes.io/part-of: ratexai
+  annotations:
+    # WebSocket support — required for Chainlit SocketIO
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-http-version: "1.1"
+    nginx.ingress.kubernetes.io/upstream-hash-by: "$remote_addr"
+    # Sticky sessions — WebSocket affinity for multi-replica
+    nginx.ingress.kubernetes.io/affinity: "cookie"
+    nginx.ingress.kubernetes.io/session-cookie-name: "ratexai-chat-affinity"
+    nginx.ingress.kubernetes.io/session-cookie-max-age: "3600"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: chat.ratexai.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ratexai-chat
+                port:
+                  name: http
+  # TLS — uncomment and configure for production
+  # tls:
+  #   - hosts:
+  #       - chat.ratexai.io
+  #     secretName: ratexai-chat-tls

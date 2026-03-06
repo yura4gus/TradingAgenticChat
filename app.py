@@ -9,7 +9,9 @@ All business logic lives in the ``chat/`` package:
 
 from __future__ import annotations
 
-import logging
+import os
+import signal as _signal
+import uuid
 
 import chainlit as cl
 
@@ -40,20 +42,71 @@ from chat.session_state import (
     get_global_profile,
     init_agent,
     init_session_services,
-    rate_limiter,
+    rate_limit_allowed,
     restore_coin_context,
     save_coin_context,
+    shutdown_storage,
     template_registry,
     update_profile,
 )
-from logging_config import setup_logging
+from logging_config import bind_trace_id, get_logger, setup_logging
 from models.asset import Asset
 from models.user_profile import UserProfile
 from onboarding.flow import create_default_profile, run_onboarding
 from widgets.html import render_profile_update_html
 
 setup_logging()
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
+
+# ---------------------------------------------------------------------------
+# CORS — dynamic allow_origins from env var
+# ---------------------------------------------------------------------------
+# Chainlit reads allow_origins from config.toml at startup.
+# In K8s deployments, we override via the CORS_ALLOWED_ORIGINS env var.
+
+_cors_env = os.environ.get("CORS_ALLOWED_ORIGINS", "").strip()
+if _cors_env:
+    _cors_origins = [o.strip() for o in _cors_env.split(",") if o.strip()]
+    try:
+        from chainlit.config import config as _cl_config
+
+        _cl_config.project.allow_origins = _cors_origins
+        logger.info(
+            "CORS origins overridden from env",
+            extra={"event": "cors_override", "origins": _cors_origins},
+        )
+    except Exception:
+        logger.warning("Failed to override CORS allow_origins from env var")
+
+
+# ---------------------------------------------------------------------------
+# Graceful shutdown — SIGTERM handling for K8s
+# ---------------------------------------------------------------------------
+
+def _handle_shutdown(signum: int, _frame: object) -> None:
+    """Handle SIGTERM/SIGINT: close storage backends gracefully."""
+    import asyncio
+
+    sig_name = _signal.Signals(signum).name
+    logger.info(
+        "Shutdown signal received",
+        extra={"event": "shutdown_signal", "signal": sig_name},
+    )
+
+    try:
+        loop = asyncio.get_running_loop()
+        loop.create_task(shutdown_storage())
+    except RuntimeError:
+        # No running event loop — run synchronously
+        asyncio.run(shutdown_storage())
+
+
+_signal.signal(_signal.SIGTERM, _handle_shutdown)
+# SIGINT is typically handled by uvicorn, but register as fallback
+try:
+    _signal.signal(_signal.SIGINT, _handle_shutdown)
+except (OSError, ValueError):
+    pass  # SIGINT may not be settable in some environments
 
 # ---------------------------------------------------------------------------
 # Chat profiles — one per asset (tabs)
@@ -84,10 +137,15 @@ async def on_chat_start():
     Per-coin state (positions, snapshots, pending plans) is preserved
     when switching between tabs.
     """
+    trace_id = uuid.uuid4().hex[:12]
+    bind_trace_id(trace_id)
+    cl.user_session.set("trace_id", trace_id)
+    logger.info("Session started", extra={"event": "session_start"})
+
     # Save context of the previously active coin (if any)
     prev_asset: Asset | None = cl.user_session.get("asset")
     if prev_asset and prev_asset.symbol in KNOWN_ASSETS:
-        save_coin_context(prev_asset.symbol)
+        await save_coin_context(prev_asset.symbol)
 
     # Determine active asset from chat profile (tab)
     chat_profile = cl.user_session.get("chat_profile")
@@ -98,16 +156,16 @@ async def on_chat_start():
     init_session_services(asset)
 
     # Restore per-coin context (positions, snapshots, pending plans)
-    restore_coin_context(asset_symbol)
+    await restore_coin_context(asset_symbol)
 
     # Profile: reuse across all tabs, create default on first load
-    profile = get_global_profile()
+    profile = await get_global_profile()
     first_time = not profile
 
     if first_time:
         profile = create_default_profile()
 
-    update_profile(profile)
+    await update_profile(profile)
 
     # Create persona-based agent from profile
     init_agent(profile)
@@ -193,12 +251,15 @@ async def _show_welcome(asset: Asset, profile: UserProfile):
 @cl.on_chat_end
 async def on_chat_end():
     """Clean up per-user state when the WebSocket disconnects."""
+    trace_id = cl.user_session.get("trace_id") or "-"
+    bind_trace_id(trace_id)
     try:
         # Save current coin context before cleanup
         asset: Asset | None = cl.user_session.get("asset")
         if asset:
-            save_coin_context(asset.symbol)
-        cleanup_session()
+            await save_coin_context(asset.symbol)
+        await cleanup_session()
+        logger.info("Session ended", extra={"event": "session_end"})
     except Exception:
         logger.exception("Error during session cleanup")
 
@@ -211,6 +272,10 @@ async def on_chat_end():
 @cl.on_message
 async def on_message(message: cl.Message):
     """Route user messages to the appropriate handler or template."""
+    # Restore trace_id for this request (may be on a new async context)
+    trace_id = cl.user_session.get("trace_id") or uuid.uuid4().hex[:12]
+    bind_trace_id(trace_id)
+
     text = message.content.strip()
     text_lower = text.lower()
     profile: UserProfile | None = cl.user_session.get("profile")
@@ -222,33 +287,50 @@ async def on_message(message: cl.Message):
 
     # Rate limiting — prevent spam/abuse of LLM and MCP requests
     user_id = profile.user_id if profile.user_id else "anon"
-    if not rate_limiter.is_allowed(user_id):
+    if not await rate_limit_allowed(user_id):
         await cl.Message(
             content="You're sending messages too fast. Please wait a moment and try again."
         ).send()
         return
 
     cl.user_session.set("chat_mode", "conversation")
+    logger.info(
+        "Message received",
+        extra={"event": "message_received", "asset": asset.symbol, "user_id": user_id},
+    )
 
     # --- Command routing ---
     if text_lower in ("dashboard", "dash", "widgets", "overview"):
+        logger.info("Routed to dashboard", extra={"event": "intent_routed", "intent": "dashboard"})
         await handle_dashboard(asset, profile)
         return
 
     if text_lower in ("analyze", "analysis", "snapshot", "context"):
+        logger.info("Routed to analyze", extra={"event": "intent_routed", "intent": "analyze"})
         if not await check_credits(profile, "analyze"):
             return
         await handle_analyze(asset, profile)
         profile = credit_manager.spend(profile, "analyze")
-        update_profile(profile)
+        logger.info(
+            "Credits spent",
+            extra={"event": "credit_spent", "task": "analyze", "cost": 5},
+        )
+        await update_profile(profile)
         return
 
     if text_lower in ("plan", "trade", "trade plan", "setup"):
+        logger.info(
+            "Routed to trade_plan", extra={"event": "intent_routed", "intent": "trade_plan"},
+        )
         if not await check_credits(profile, "trade_plan"):
             return
         await handle_trade_plan(asset, profile)
         profile = credit_manager.spend(profile, "trade_plan")
-        update_profile(profile)
+        logger.info(
+            "Credits spent",
+            extra={"event": "credit_spent", "task": "trade_plan", "cost": 5},
+        )
+        await update_profile(profile)
         return
 
     if text_lower in ("status", "position", "positions"):
@@ -266,7 +348,7 @@ async def on_message(message: cl.Message):
 
     if text_lower in ("reset profile", "re-onboard", "new profile", "reset settings"):
         profile = await run_onboarding()
-        update_profile(profile)
+        await update_profile(profile)
         init_agent(profile)
         profile_html = render_profile_update_html(profile)
         await send_widget(profile_html, "PROFILE_UPDATE")
@@ -304,6 +386,14 @@ async def on_message(message: cl.Message):
     # --- Template matching ---
     template, params = template_registry.match(text_lower)
     if template:
+        logger.info(
+            "Template matched",
+            extra={
+                "event": "template_matched",
+                "template": template.name,
+                "params": params,
+            },
+        )
         if "token" in params:
             token = params["token"].upper()
             if token in KNOWN_ASSETS:
@@ -313,4 +403,8 @@ async def on_message(message: cl.Message):
         return
 
     # --- Natural language fallback ---
+    logger.info(
+        "Natural language fallback",
+        extra={"event": "intent_routed", "intent": "natural_language"},
+    )
     await handle_natural_language(text_lower, asset, profile)

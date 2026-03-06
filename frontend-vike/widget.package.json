@@ -45,6 +45,9 @@
     "type": "git",
     "url": "https://github.com/yura4gus/TradingAgenticChat"
   },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
   "sideEffects": [
     "./register.js",
     "./register.cjs",

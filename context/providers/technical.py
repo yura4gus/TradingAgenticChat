@@ -1,12 +1,16 @@
 """Technical analysis data provider.
 
-In production: calls market data API for TA levels, indicators, chart data.
-Stub implementation returns realistic demo data.
+In production: calls market data MCP server for TA levels, indicators, chart data.
+Falls back to built-in demo data when MCP is unavailable.
 """
 
 from __future__ import annotations
 
 from typing import Any
+
+from logging_config import get_logger
+
+logger = get_logger(__name__)
 
 # Demo data keyed by asset symbol
 _DEMO_DATA: dict[str, dict[str, Any]] = {
@@ -104,11 +108,30 @@ _DEFAULT = {
 }
 
 
-async def fetch_technical(asset: str, timeframes: list[str]) -> dict[str, Any]:
+async def fetch_technical(
+    asset: str,
+    timeframes: list[str],
+    mcp: Any | None = None,
+) -> dict[str, Any]:
     """Fetch technical analysis data for an asset.
 
-    TODO: Replace with real market data API call.
+    If an MCPOrchestrator is provided, tries the MCP market server first.
+    Falls back to built-in demo data.
     """
+    if mcp is not None:
+        try:
+            from integrations.mcp_servers import MCPServerType
+
+            result = await mcp._server(MCPServerType.MARKET).call(
+                "get_technical", {"asset": asset, "timeframes": timeframes},
+            )
+            if result and isinstance(result, dict) and "price" in result:
+                logger.debug("Technical data from MCP for %s", asset)
+                result["timeframes_analyzed"] = timeframes
+                return result
+        except Exception:
+            logger.debug("MCP technical fetch failed for %s, using demo", asset)
+
     data = _DEMO_DATA.get(asset.upper(), _DEFAULT).copy()
     data["timeframes_analyzed"] = timeframes
     return data
