@@ -250,11 +250,17 @@ def format_pct(value: float, with_sign: bool = True) -> str:
 def _esc(text: str) -> str:
     """Escape text for use inside HTML elements.
 
-    Only escapes '<' to prevent HTML tag injection.
-    Chainlit already applies its own entity encoding, so escaping '&'
-    or '>' here would cause double-escaping on the frontend.
+    Performs standard HTML entity escaping: &, <, >.
+    The '&' MUST be replaced first to avoid double-encoding.
+
+    Note: Chainlit's frontend renders raw HTML in CustomElements,
+    so this escaping is necessary for safety in all contexts.
     """
-    return str(text).replace("<", "&lt;")
+    s = str(text)
+    s = s.replace("&", "&amp;")
+    s = s.replace("<", "&lt;")
+    s = s.replace(">", "&gt;")
+    return s
 
 
 def _esc_attr(text: str) -> str:
@@ -274,8 +280,21 @@ def _esc_attr(text: str) -> str:
 _CACHED_STYLES: str | None = None
 
 
+def invalidate_styles_cache() -> None:
+    """Clear the cached base stylesheet.
+
+    Call this when CSS tokens change (e.g., theme switch in dev mode).
+    """
+    global _CACHED_STYLES
+    _CACHED_STYLES = None
+
+
 def _base_styles() -> str:
-    """Return the base CSS for all widgets (tokens + structure)."""
+    """Return the base CSS for all widgets (tokens + structure).
+
+    Cached after first build. Call ``invalidate_styles_cache()`` to
+    force a rebuild (e.g., after token/theme changes).
+    """
     global _CACHED_STYLES
     if _CACHED_STYLES is not None:
         return _CACHED_STYLES

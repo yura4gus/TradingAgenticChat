@@ -176,6 +176,10 @@ async def on_show_trace(action: cl.Action):
     asset: Asset = cl.user_session.get("asset")
     plan = cl.user_session.get("pending_plan")
 
+    if not asset or not plan:
+        await cl.Message(content="No active plan to trace.").send()
+        return
+
     mock = MockScenarios(asset=asset.symbol)
     trace = mock.decision_trace(plan)
     html = render_decision_trace_html(trace)

@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 
 import chainlit as cl
 
@@ -106,8 +107,50 @@ class SessionStore:
         return self._coin_contexts
 
 
-# Module-level singleton — the only shared mutable state
+class RateLimiter:
+    """Simple per-user sliding-window rate limiter.
+
+    Tracks timestamps of recent requests per user_id.
+    Thread-safe via a lock.
+
+    Args:
+        max_requests: Maximum requests allowed in the window.
+        window_seconds: Sliding window duration in seconds.
+    """
+
+    def __init__(self, max_requests: int = 10, window_seconds: float = 60.0) -> None:
+        self._max = max_requests
+        self._window = window_seconds
+        self._lock = threading.Lock()
+        self._buckets: dict[str, list[float]] = {}
+
+    def is_allowed(self, user_id: str) -> bool:
+        """Return True if the user is within rate limits, and record the request."""
+        now = time.monotonic()
+        with self._lock:
+            timestamps = self._buckets.get(user_id, [])
+            # Prune old entries outside the window
+            cutoff = now - self._window
+            timestamps = [t for t in timestamps if t > cutoff]
+
+            if len(timestamps) >= self._max:
+                self._buckets[user_id] = timestamps
+                return False
+
+            timestamps.append(now)
+            self._buckets[user_id] = timestamps
+            return True
+
+    def cleanup_user(self, user_id: str) -> None:
+        """Remove rate limit data for a disconnected user."""
+        with self._lock:
+            self._buckets.pop(user_id, None)
+
+
+# Module-level singletons
 _store = SessionStore()
+# Rate limiter: 10 LLM-triggering requests per 60 seconds per user
+rate_limiter = RateLimiter(max_requests=10, window_seconds=60.0)
 
 
 # ---------------------------------------------------------------------------
@@ -180,7 +223,9 @@ def get_global_profile() -> UserProfile | None:
 
 def cleanup_session() -> None:
     """Remove all stored data for the current user.  Called on ``@cl.on_chat_end``."""
-    _store.cleanup_user(_get_user_id())
+    uid = _get_user_id()
+    _store.cleanup_user(uid)
+    rate_limiter.cleanup_user(uid)
 
 
 # ---------------------------------------------------------------------------

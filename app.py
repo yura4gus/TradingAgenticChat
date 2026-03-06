@@ -40,6 +40,7 @@ from chat.session_state import (
     get_global_profile,
     init_agent,
     init_session_services,
+    rate_limiter,
     restore_coin_context,
     save_coin_context,
     template_registry,
@@ -217,6 +218,14 @@ async def on_message(message: cl.Message):
 
     if not profile:
         await cl.Message(content="Please complete onboarding first.").send()
+        return
+
+    # Rate limiting — prevent spam/abuse of LLM and MCP requests
+    user_id = profile.user_id if profile.user_id else "anon"
+    if not rate_limiter.is_allowed(user_id):
+        await cl.Message(
+            content="You're sending messages too fast. Please wait a moment and try again."
+        ).send()
         return
 
     cl.user_session.set("chat_mode", "conversation")

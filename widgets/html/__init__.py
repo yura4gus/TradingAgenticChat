@@ -11,6 +11,7 @@ from widgets.html.btc_analysis import render_btc_analysis_html
 from widgets.html.compare import render_compare_html
 from widgets.html.confirm import render_confirm_html
 from widgets.html.decision_trace import render_decision_trace_html
+from widgets.html.dex_alert import render_dex_alert_html
 from widgets.html.flow_pressure import render_flow_pressure_html
 from widgets.html.idea_card import render_idea_card_html
 from widgets.html.indicators import render_indicators_html
@@ -52,4 +53,5 @@ __all__ = [
     "render_orders_status_html",
     "render_idea_card_html",
     "render_confirm_html",
+    "render_dex_alert_html",
 ]
