@@ -47,16 +47,17 @@ export function WidgetRenderer({ html, onAction, className = "" }: WidgetRendere
       );
     },
     onExecute: (event) => {
-      // "execute" actions could trigger trade execution
-      // In the template we dispatch a custom DOM event so the host app can listen
-      window.dispatchEvent(
-        new CustomEvent("ratexai:execute", { detail: event.payload }),
+      // "execute" actions — dispatch on container with bubbles so embed.tsx can catch it
+      const target = containerRef.current ?? window;
+      target.dispatchEvent(
+        new CustomEvent("ratexai:execute", { detail: event.payload, bubbles: true }),
       );
     },
     onNavigate: (event) => {
-      // "navigate" actions — dispatch for host app routing
-      window.dispatchEvent(
-        new CustomEvent("ratexai:navigate", { detail: event.payload }),
+      // "navigate" actions — dispatch on container with bubbles for host app routing
+      const target = containerRef.current ?? window;
+      target.dispatchEvent(
+        new CustomEvent("ratexai:navigate", { detail: event.payload, bubbles: true }),
       );
     },
     onExternal: (event) => {

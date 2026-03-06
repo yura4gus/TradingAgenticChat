@@ -106,9 +106,14 @@ async def run_onboarding() -> UserProfile:
         ],
     ).send()
 
-    risk_profile = RiskProfile(
-        risk_response.get("payload", {}).get("value", "balanced") if risk_response else "balanced"
-    )
+    try:
+        risk_profile = RiskProfile(
+            risk_response.get("payload", {}).get("value", "balanced")
+            if risk_response
+            else "balanced"
+        )
+    except ValueError:
+        risk_profile = RiskProfile.BALANCED
     await cl.Message(content=f"Risk: **{risk_profile.value.title()}**").send()
 
     # --- Screen 3: Trading Style (2/4) ---
@@ -136,9 +141,14 @@ async def run_onboarding() -> UserProfile:
         ],
     ).send()
 
-    style = TradingStyle(
-        style_response.get("payload", {}).get("value", "intraday") if style_response else "intraday"
-    )
+    try:
+        style = TradingStyle(
+            style_response.get("payload", {}).get("value", "intraday")
+            if style_response
+            else "intraday"
+        )
+    except ValueError:
+        style = TradingStyle.INTRADAY
     await cl.Message(content=f"Style: **{style.value.title()}**").send()
 
     # --- Screen 4: Goals — multi-select (3/4) ---
@@ -174,11 +184,14 @@ async def run_onboarding() -> UserProfile:
         ],
     ).send()
 
-    primary_goal = UserGoal(
-        goals_response.get("payload", {}).get("value", "opportunities")
-        if goals_response
-        else "opportunities"
-    )
+    try:
+        primary_goal = UserGoal(
+            goals_response.get("payload", {}).get("value", "opportunities")
+            if goals_response
+            else "opportunities"
+        )
+    except ValueError:
+        primary_goal = UserGoal.OPPORTUNITIES
     # Set the primary goal + a sensible companion
     goals = [primary_goal]
     if primary_goal != UserGoal.PROTECT:

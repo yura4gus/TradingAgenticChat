@@ -214,9 +214,10 @@ async def on_generate_setup(action: cl.Action):
         return
     if not await check_credits(profile, "trade_plan"):
         return
+    await handle_trade_plan(asset, profile)
+    # Spend credits only AFTER successful execution
     profile = credit_manager.spend(profile, "trade_plan")
     update_profile(profile)
-    await handle_trade_plan(asset, profile)
 
 
 @cl.action_callback("apply_setup")
@@ -336,14 +337,16 @@ async def _execute_template(template, params: dict, asset: Asset, profile: UserP
     if not await check_credits(profile, template.credit_cost):
         return
 
+    handler = TEMPLATE_HANDLERS.get(template.name)
+    if not handler:
+        await cl.Message(content=f"Template `{template.name}` is not yet implemented.").send()
+        return
+
+    await handler(asset, profile, params)
+
+    # Spend credits only AFTER successful execution
     profile = credit_manager.spend(profile, template.credit_cost)
     update_profile(profile)
-
-    handler = TEMPLATE_HANDLERS.get(template.name)
-    if handler:
-        await handler(asset, profile, params)
-    else:
-        await cl.Message(content=f"Template `{template.name}` is not yet implemented.").send()
 
     credits_left = credit_manager.render_credits_status(profile)
     await cl.Message(content=f"*{credits_left}*").send()

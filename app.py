@@ -35,6 +35,7 @@ from chat.handlers import (
 )
 from chat.session_state import (
     KNOWN_ASSETS,
+    cleanup_session,
     credit_manager,
     get_global_profile,
     init_agent,
@@ -184,6 +185,24 @@ async def _show_welcome(asset: Asset, profile: UserProfile):
 
 
 # ---------------------------------------------------------------------------
+# Chat end — cleanup session data
+# ---------------------------------------------------------------------------
+
+
+@cl.on_chat_end
+async def on_chat_end():
+    """Clean up per-user state when the WebSocket disconnects."""
+    try:
+        # Save current coin context before cleanup
+        asset: Asset | None = cl.user_session.get("asset")
+        if asset:
+            save_coin_context(asset.symbol)
+        cleanup_session()
+    except Exception:
+        logger.exception("Error during session cleanup")
+
+
+# ---------------------------------------------------------------------------
 # Message handler — command routing
 # ---------------------------------------------------------------------------
 
@@ -210,17 +229,17 @@ async def on_message(message: cl.Message):
     if text_lower in ("analyze", "analysis", "snapshot", "context"):
         if not await check_credits(profile, "analyze"):
             return
+        await handle_analyze(asset, profile)
         profile = credit_manager.spend(profile, "analyze")
         update_profile(profile)
-        await handle_analyze(asset, profile)
         return
 
     if text_lower in ("plan", "trade", "trade plan", "setup"):
         if not await check_credits(profile, "trade_plan"):
             return
+        await handle_trade_plan(asset, profile)
         profile = credit_manager.spend(profile, "trade_plan")
         update_profile(profile)
-        await handle_trade_plan(asset, profile)
         return
 
     if text_lower in ("status", "position", "positions"):

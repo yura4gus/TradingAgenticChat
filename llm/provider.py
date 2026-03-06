@@ -140,6 +140,18 @@ class QwenProvider(LLMProvider):
                 return None
         return self._client
 
+    async def close(self) -> None:
+        """Close the underlying httpx client to release connections."""
+        if self._client is not None:
+            await self._client.aclose()
+            self._client = None
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        await self.close()
+
     async def generate(
         self,
         system: str,

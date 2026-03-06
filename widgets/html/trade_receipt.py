@@ -33,7 +33,6 @@ class TradeReceiptData:
 
 def render_trade_receipt_html(data: TradeReceiptData, include_styles: bool = True) -> str:
     side_variant = "buy" if data.side == "buy" else "sell"
-    _pnl_variant = "success" if data.unrealized_pnl >= 0 else "danger"  # noqa: F841
     pnl_sign = "+" if data.unrealized_pnl >= 0 else ""
 
     header = CardHeader(

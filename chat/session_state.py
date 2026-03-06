@@ -1,12 +1,15 @@
-"""Session state management — global profile + per-coin context persistence.
+"""Session state management — per-user profile + per-coin context persistence.
 
-In production these should migrate to Redis/Postgres; for now they live
-in module-level dicts that survive tab switches within a single process.
+Uses a thread-safe ``SessionStore`` keyed by ``user_id`` so that multiple
+concurrent users never share state.  In production swap the in-memory dicts
+for Redis / Postgres; the public API stays the same.
 """
 
 from __future__ import annotations
 
+import logging
 import os
+import threading
 
 import chainlit as cl
 
@@ -21,6 +24,8 @@ from models.asset import Asset
 from models.user_profile import UserProfile
 from templates.registry import TemplateRegistry
 
+logger = logging.getLogger(__name__)
+
 # ---------------------------------------------------------------------------
 # Known assets (in production: from market data service)
 # ---------------------------------------------------------------------------
@@ -34,46 +39,129 @@ KNOWN_ASSETS: dict[str, Asset] = {
 }
 
 # ---------------------------------------------------------------------------
-# Singletons
+# Singletons (stateless, safe to share across users)
 # ---------------------------------------------------------------------------
 
 credit_manager = CreditManager()
 template_registry = TemplateRegistry()
 mcp = MCPOrchestrator()
 
+
 # ---------------------------------------------------------------------------
-# Persistent storage (survives tab switches; in production use a database)
+# Thread-safe per-user session store
 # ---------------------------------------------------------------------------
 
-# Global user profile — set once during onboarding, reused across all tabs
-_global_profile: UserProfile | None = None
 
-# Per-coin context — preserves state when switching between asset tabs
-# Structure: { "ETH": {"positions": {}, "last_snapshot": ..., "pending_plan": ...}, ... }
-_coin_contexts: dict[str, dict] = {}
+class SessionStore:
+    """Thread-safe storage for per-user profiles and per-coin contexts.
+
+    Each user (identified by ``user_id``) gets an isolated bucket so that
+    two concurrent connections never read/write each other's data.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        # {user_id: UserProfile}
+        self._profiles: dict[str, UserProfile] = {}
+        # {user_id: {symbol: {positions, last_snapshot, pending_plan}}}
+        self._coin_contexts: dict[str, dict[str, dict]] = {}
+
+    # -- profiles ----------------------------------------------------------
+
+    def get_profile(self, user_id: str) -> UserProfile | None:
+        with self._lock:
+            return self._profiles.get(user_id)
+
+    def set_profile(self, user_id: str, profile: UserProfile) -> None:
+        with self._lock:
+            self._profiles[user_id] = profile
+
+    # -- coin contexts -----------------------------------------------------
+
+    def save_coin_context(self, user_id: str, symbol: str, ctx: dict) -> None:
+        with self._lock:
+            self._coin_contexts.setdefault(user_id, {})[symbol] = ctx
+
+    def restore_coin_context(self, user_id: str, symbol: str) -> dict:
+        with self._lock:
+            return self._coin_contexts.get(user_id, {}).get(symbol, {})
+
+    # -- cleanup -----------------------------------------------------------
+
+    def cleanup_user(self, user_id: str) -> None:
+        """Remove all data for a disconnected user."""
+        with self._lock:
+            self._profiles.pop(user_id, None)
+            self._coin_contexts.pop(user_id, None)
+            logger.info("Cleaned up session store for user %s", user_id)
+
+    # -- introspection (tests) ---------------------------------------------
+
+    @property
+    def profiles(self) -> dict[str, UserProfile]:
+        return self._profiles
+
+    @property
+    def coin_contexts(self) -> dict[str, dict[str, dict]]:
+        return self._coin_contexts
+
+
+# Module-level singleton — the only shared mutable state
+_store = SessionStore()
+
+
+# ---------------------------------------------------------------------------
+# Helpers to derive user_id from the current Chainlit session
+# ---------------------------------------------------------------------------
+
+
+def _get_user_id() -> str:
+    """Return a stable user_id for the current Chainlit session.
+
+    Falls back to ``"anon"`` when running outside a real Chainlit context
+    (e.g. in tests that don't set a user).
+    """
+    try:
+        uid = cl.user_session.get("user_id")
+        if uid:
+            return uid
+        # Chainlit populates cl.user_session.get("user") on auth-enabled setups
+        user = cl.user_session.get("user")
+        if user and hasattr(user, "identifier"):
+            return user.identifier
+    except Exception:
+        pass
+    return "anon"
+
+
+# ---------------------------------------------------------------------------
+# Public API — drop-in replacements for the old module-level functions
+# ---------------------------------------------------------------------------
 
 
 def save_coin_context(symbol: str | None = None) -> None:
     """Persist current session state for a coin.
 
     Called automatically after state mutations and before tab switches.
-    If symbol is None, uses the current session asset.
+    If *symbol* is ``None``, uses the current session asset.
     """
     if symbol is None:
         asset: Asset | None = cl.user_session.get("asset")
         if not asset:
             return
         symbol = asset.symbol
-    _coin_contexts[symbol] = {
+
+    ctx = {
         "positions": cl.user_session.get("positions", {}),
         "last_snapshot": cl.user_session.get("last_snapshot"),
         "pending_plan": cl.user_session.get("pending_plan"),
     }
+    _store.save_coin_context(_get_user_id(), symbol, ctx)
 
 
 def restore_coin_context(symbol: str) -> None:
     """Restore per-coin state from persistent storage into session."""
-    ctx = _coin_contexts.get(symbol, {})
+    ctx = _store.restore_coin_context(_get_user_id(), symbol)
     cl.user_session.set("positions", ctx.get("positions", {}))
     cl.user_session.set("last_snapshot", ctx.get("last_snapshot"))
     cl.user_session.set("pending_plan", ctx.get("pending_plan"))
@@ -81,14 +169,18 @@ def restore_coin_context(symbol: str) -> None:
 
 def update_profile(profile: UserProfile) -> None:
     """Update profile in both session and persistent storage."""
-    global _global_profile
     cl.user_session.set("profile", profile)
-    _global_profile = profile
+    _store.set_profile(_get_user_id(), profile)
 
 
 def get_global_profile() -> UserProfile | None:
-    """Return the current global profile (or None if not onboarded yet)."""
-    return _global_profile
+    """Return the current user's profile (or ``None`` if not onboarded)."""
+    return _store.get_profile(_get_user_id())
+
+
+def cleanup_session() -> None:
+    """Remove all stored data for the current user.  Called on ``@cl.on_chat_end``."""
+    _store.cleanup_user(_get_user_id())
 
 
 # ---------------------------------------------------------------------------

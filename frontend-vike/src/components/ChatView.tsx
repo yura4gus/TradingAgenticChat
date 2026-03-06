@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback, useContext, useMemo } from "react";
 import { uuid } from "@/lib/uuid";
+import { truncate } from "@/lib/utils";
 import {
   useChatSession,
   useChatMessages,
@@ -460,12 +461,6 @@ export interface FlatMessage {
   createdAt: string;
   streaming?: boolean;
   widgetHtml?: string;
-}
-
-function truncate(text: string, max: number): string {
-  if (!text) return "";
-  const clean = text.replace(/\s+/g, " ").trim();
-  return clean.length > max ? clean.slice(0, max) + "..." : clean;
 }
 
 function flattenMessages(steps: any[], elements: any[]): FlatMessage[] {

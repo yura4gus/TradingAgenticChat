@@ -63,9 +63,9 @@ def ss(_mock_chainlit):
     if "chat.session_state" in sys.modules:
         del sys.modules["chat.session_state"]
     mod = importlib.import_module("chat.session_state")
-    # Reset globals
-    mod._global_profile = None
-    mod._coin_contexts.clear()
+    # Reset the per-user store
+    mod._store._profiles.clear()
+    mod._store._coin_contexts.clear()
     return mod
 
 
@@ -180,7 +180,7 @@ class TestCoinContextPersistence:
         session_store["positions"] = {"orphan": True}
         # No asset in session, no symbol passed — should be a no-op
         ss.save_coin_context()
-        assert len(ss._coin_contexts) == 0
+        assert len(ss._store.coin_contexts.get("anon", {})) == 0
 
     def test_save_overwrites_previous_context(self, ss, session_store):
         # First save
@@ -238,7 +238,7 @@ class TestCoinContextPersistence:
         session_store["pending_plan"] = "plan"
         ss.save_coin_context("X")
 
-        ctx = ss._coin_contexts["X"]
+        ctx = ss._store.coin_contexts["anon"]["X"]
         assert set(ctx.keys()) == {"positions", "last_snapshot", "pending_plan"}
 
 
@@ -356,8 +356,8 @@ class TestTabSwitchFlow:
         if prev_asset and prev_asset.symbol in ss.KNOWN_ASSETS:
             ss.save_coin_context(prev_asset.symbol)
 
-        assert "ETH" in ss._coin_contexts
-        assert ss._coin_contexts["ETH"]["positions"] == {"pos1": "eth-long"}
+        assert "ETH" in ss._store.coin_contexts.get("anon", {})
+        assert ss._store.coin_contexts["anon"]["ETH"]["positions"] == {"pos1": "eth-long"}
 
     def test_full_round_trip_eth_btc_eth(self, ss, session_store, sample_profile):
         """Full round-trip: ETH -> BTC -> ETH preserves state correctly."""
@@ -396,8 +396,8 @@ class TestTabSwitchFlow:
         assert session_store["asset"].symbol == "ETH"
 
         # Verify BTC state is also preserved
-        assert ss._coin_contexts["BTC"]["positions"] == {"btc-pos": "short"}
-        assert ss._coin_contexts["BTC"]["last_snapshot"] == "btc-snap"
+        assert ss._store.coin_contexts["anon"]["BTC"]["positions"] == {"btc-pos": "short"}
+        assert ss._store.coin_contexts["anon"]["BTC"]["last_snapshot"] == "btc-snap"
 
     def test_no_messages_on_resume(self, ss, session_store, sample_profile):
         """The backend should NOT send messages when is_resuming is True.
