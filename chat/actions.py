@@ -17,12 +17,14 @@ from chat.handlers import (
 from chat.session_state import (
     KNOWN_ASSETS,
     credit_manager,
+    mcp,
     save_coin_context,
     template_registry,
     update_profile,
 )
 from context.snapshot import build_snapshot
 from execution.financial_layer import FinancialLayer
+from logging_config import get_logger
 from mock.scenarios import MockScenarios
 from models.asset import Asset
 from models.user_profile import UserProfile
@@ -32,6 +34,8 @@ from widgets.html import (
     render_risk_warning_html,
     render_trade_receipt_html,
 )
+
+logger = get_logger(__name__)
 
 # ---------------------------------------------------------------------------
 # Quick action callbacks
@@ -54,7 +58,12 @@ async def _handle_quick_action(action: cl.Action):
     if not profile or not asset:
         return
 
-    template = template_registry.get(action.payload.get("value", ""))
+    action_value = action.payload.get("value", "")
+    logger.info(
+        "Quick action triggered",
+        extra={"event": "action_callback", "action": action_value},
+    )
+    template = template_registry.get(action_value)
     if template:
         await _execute_template(template, {}, asset, profile)
 
@@ -122,15 +131,29 @@ async def on_confirm_execute(action: cl.Action):
         await cl.Message(content="Financial layer not initialized.").send()
         return
 
+    logger.info(
+        "Executing trade plan",
+        extra={"event": "action_callback", "action": "confirm_execute", "asset": plan.asset},
+    )
+
     async with cl.Step(name="Execution", type="tool") as step:
         step.output = "Sending orders to financial layer..."
         position = await financial_layer.execute_plan(plan)
+
+    logger.info(
+        "Plan executed",
+        extra={
+            "event": "plan_executed",
+            "position_id": position.position_id,
+            "asset": plan.asset,
+        },
+    )
 
     positions: dict = cl.user_session.get("positions", {})
     positions[position.position_id] = position
     cl.user_session.set("positions", positions)
     cl.user_session.set("pending_plan", None)
-    save_coin_context()
+    await save_coin_context()
 
     # Step 1: Trade Receipt (HTML)
     mock = MockScenarios(asset=plan.asset)
@@ -211,7 +234,7 @@ async def on_show_risk_warning(action: cl.Action):
 @cl.action_callback("cancel_plan")
 async def on_cancel_plan(action: cl.Action):
     cl.user_session.set("pending_plan", None)
-    save_coin_context()
+    await save_coin_context()
     await cl.Message(content="Trade plan cancelled.").send()
 
 
@@ -232,7 +255,7 @@ async def on_generate_setup(action: cl.Action):
     await handle_trade_plan(asset, profile)
     # Spend credits only AFTER successful execution
     profile = credit_manager.spend(profile, "trade_plan")
-    update_profile(profile)
+    await update_profile(profile)
 
 
 @cl.action_callback("apply_setup")
@@ -276,10 +299,11 @@ async def on_check_position(action: cl.Action):
         asset=asset.symbol,
         user_id=profile.user_id,
         timeframes=profile.analysis_config.default_timeframes,
+        mcp=mcp,
     )
     position = position_agent.evaluate(position, snapshot, profile)
     positions[action_value] = position
-    save_coin_context()
+    await save_coin_context()
 
     html = render_position_status_html(position)
     await send_widget(html, "POSITION_STATUS", asset.symbol)
@@ -344,7 +368,7 @@ async def on_cancel_position(action: cl.Action):
     if action_value in positions:
         del positions[action_value]
         cl.user_session.set("positions", positions)
-    save_coin_context()
+    await save_coin_context()
 
     await cl.Message(
         content=f"All orders cancelled.\nStatus: {result.get('status', 'unknown')}"
@@ -376,7 +400,16 @@ async def _execute_template(template, params: dict, asset: Asset, profile: UserP
 
     # Spend credits only AFTER successful execution
     profile = credit_manager.spend(profile, template.credit_cost)
-    update_profile(profile)
+    logger.info(
+        "Template executed, credits spent",
+        extra={
+            "event": "credit_spent",
+            "template": template.name,
+            "cost": template.credit_cost,
+            "balance": profile.credits_balance,
+        },
+    )
+    await update_profile(profile)
 
     credits_left = credit_manager.render_credits_status(profile)
     await cl.Message(content=f"*{credits_left}*").send()

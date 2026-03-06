@@ -58,6 +58,8 @@ export interface MountOptions {
   height?: string;
   /** Extra CSS class names for the widget root. */
   className?: string;
+  /** Compact mode — hides sidebar & simplifies header for drawer/embed usage. */
+  compact?: boolean;
   /** Callback when the widget is mounted and connected. */
   onReady?: () => void;
   /** Callback when an unrecoverable error occurs. */
@@ -80,12 +82,15 @@ export function RateXAIChatWidget({
   theme,
   height = "600px",
   className,
+  compact,
   onReady,
   onError,
   onExecute,
   onNavigate,
 }: MountOptions) {
-  const serverUrl = chainlitUrl || window.location.origin;
+  const serverUrl =
+    chainlitUrl ||
+    (typeof window !== "undefined" ? window.location.origin : "");
   const containerRef = useRef<HTMLDivElement>(null);
   const readyFired = useRef(false);
 
@@ -152,7 +157,7 @@ export function RateXAIChatWidget({
     <RecoilRoot>
       <ChainlitContext.Provider value={apiClient}>
         <div ref={containerRef} className={classes} style={{ height }}>
-          <ChatView />
+          <ChatView compact={compact} />
         </div>
       </ChainlitContext.Provider>
     </RecoilRoot>
@@ -176,6 +181,13 @@ export function mount(
   selector: string | HTMLElement,
   options: MountOptions = {},
 ): () => void {
+  if (typeof document === "undefined") {
+    throw new Error(
+      "[RateXAIChat] mount() requires a browser environment. " +
+        "Use dynamic import or clientOnly() in SSR frameworks.",
+    );
+  }
+
   const container =
     typeof selector === "string"
       ? document.querySelector(selector)
@@ -208,7 +220,7 @@ export function mount(
  * If no selector given, unmounts nothing (use the cleanup from mount()).
  */
 export function unmount(selector?: string | HTMLElement): void {
-  if (!selector) return;
+  if (!selector || typeof document === "undefined") return;
   const container =
     typeof selector === "string"
       ? document.querySelector(selector)

@@ -9,14 +9,14 @@ In production: HTTP client calling the financial layer API.
 
 from __future__ import annotations
 
-import logging
 import uuid
 from typing import Any
 
+from logging_config import get_logger
 from models.position import ExecutionStatus, OrderState, Position, PositionStatus
 from models.trade_plan import TradePlan
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class FinancialLayerError(Exception):

@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ratexai-chat
+  labels:
+    app.kubernetes.io/part-of: ratexai
+    app.kubernetes.io/managed-by: argocd

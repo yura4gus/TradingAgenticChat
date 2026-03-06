@@ -42,18 +42,20 @@ async def build_snapshot(
     asset: str,
     user_id: str,
     timeframes: list[str] | None = None,
+    mcp: Any | None = None,
 ) -> ContextSnapshot:
     """Build a complete context snapshot for the given asset.
 
-    Calls all data providers and assembles the result. In production
-    these are parallel async calls to MCP endpoints.
+    Calls all data providers and assembles the result.  When an
+    ``MCPOrchestrator`` is provided, providers try the real MCP service
+    first and fall back to demo data.
     """
 
-    technical = await fetch_technical(asset, timeframes or ["1h", "4h", "1d"])
-    onchain = await fetch_onchain(asset)
-    news = await fetch_news(asset)
-    portfolio = await fetch_portfolio(user_id)
-    execution = await fetch_execution_state(user_id, asset)
+    technical = await fetch_technical(asset, timeframes or ["1h", "4h", "1d"], mcp=mcp)
+    onchain = await fetch_onchain(asset, mcp=mcp)
+    news = await fetch_news(asset, mcp=mcp)
+    portfolio = await fetch_portfolio(user_id, mcp=mcp)
+    execution = await fetch_execution_state(user_id, asset, mcp=mcp)
 
     # Derive risk flags from the collected data
     risk_flags = _derive_risk_flags(technical, onchain, portfolio)

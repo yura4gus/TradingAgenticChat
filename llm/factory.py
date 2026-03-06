@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import logging
-
 from llm.provider import ClaudeProvider, DemoProvider, LLMProvider, QwenProvider
+from logging_config import get_logger
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 def _is_placeholder_key(key: str) -> bool:

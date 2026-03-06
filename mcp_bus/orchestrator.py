@@ -7,10 +7,10 @@ built-in demo data when the service is unreachable.
 
 from __future__ import annotations
 
-import logging
 import os
 
 from integrations.mcp_servers import MCPServerClient, MCPServerType, create_mcp_servers
+from logging_config import get_logger
 from models.widgets import (
     BtcAnalysisCard,
     BuySellPressure,
@@ -44,7 +44,7 @@ from models.widgets import (
     WhaleTransaction,
 )
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class MCPOrchestrator:

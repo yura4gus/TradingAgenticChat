@@ -1,13 +1,17 @@
 """On-chain data provider.
 
-In production: calls onchain analytics API for smart money flows,
+In production: calls onchain MCP server for smart money flows,
 liquidity data, whale activity, DEX volumes.
-Stub implementation returns realistic demo data.
+Falls back to built-in demo data when MCP is unavailable.
 """
 
 from __future__ import annotations
 
 from typing import Any
+
+from logging_config import get_logger
+
+logger = get_logger(__name__)
 
 _DEMO_DATA: dict[str, dict[str, Any]] = {
     "BTC": {
@@ -66,9 +70,26 @@ _DEFAULT: dict[str, Any] = {
 }
 
 
-async def fetch_onchain(asset: str) -> dict[str, Any]:
+async def fetch_onchain(
+    asset: str,
+    mcp: Any | None = None,
+) -> dict[str, Any]:
     """Fetch on-chain metrics for an asset.
 
-    TODO: Replace with real onchain analytics API call.
+    If an MCPOrchestrator is provided, tries the MCP onchain server first.
+    Falls back to built-in demo data.
     """
+    if mcp is not None:
+        try:
+            from integrations.mcp_servers import MCPServerType
+
+            result = await mcp._server(MCPServerType.ONCHAIN).call(
+                "get_onchain", {"asset": asset},
+            )
+            if result and isinstance(result, dict) and "net_flow_exchanges_24h" in result:
+                logger.debug("Onchain data from MCP for %s", asset)
+                return result
+        except Exception:
+            logger.debug("MCP onchain fetch failed for %s, using demo", asset)
+
     return _DEMO_DATA.get(asset.upper(), _DEFAULT).copy()

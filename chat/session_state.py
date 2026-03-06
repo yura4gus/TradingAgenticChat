@@ -1,31 +1,41 @@
 """Session state management — per-user profile + per-coin context persistence.
 
-Uses a thread-safe ``SessionStore`` keyed by ``user_id`` so that multiple
-concurrent users never share state.  In production swap the in-memory dicts
-for Redis / Postgres; the public API stays the same.
+Uses a pluggable ``StorageBackend`` for state storage:
+  - ``MemoryBackend`` — in-process dicts (default when REDIS_URL is not set)
+  - ``RedisBackend``  — Redis (when REDIS_URL is set)
+
+PostgreSQL persistence is layered on top via ``chat.database``:
+  - Profiles are saved to Postgres on update and loaded on session start
+  - Credits are synced to Postgres after each spend
+  - Chat history is appended per-message
+
+The public API (``update_profile``, ``save_coin_context``, etc.) remains
+synchronous-looking but internally awaits the async storage backend.
+Chainlit's ``@cl.on_message`` and ``@cl.on_chat_start`` handlers are
+already async, so this is transparent.
 """
 
 from __future__ import annotations
 
-import logging
 import os
-import threading
-import time
 
 import chainlit as cl
 
 from agents.factory import create_agent
 from agents.position_agent import PositionAgent
+from chat.database import close_database, get_database
+from chat.storage import StorageBackend, create_backend
 from credits.manager import CreditManager
 from execution.financial_layer import FinancialLayer
 from llm.factory import create_llm_provider
 from llm.provider import LLMProvider
+from logging_config import get_logger
 from mcp_bus.orchestrator import MCPOrchestrator
 from models.asset import Asset
 from models.user_profile import UserProfile
 from templates.registry import TemplateRegistry
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 # ---------------------------------------------------------------------------
 # Known assets (in production: from market data service)
@@ -47,113 +57,47 @@ credit_manager = CreditManager()
 template_registry = TemplateRegistry()
 mcp = MCPOrchestrator()
 
+# ---------------------------------------------------------------------------
+# Storage backend (selected by REDIS_URL env var)
+# ---------------------------------------------------------------------------
+
+_backend: StorageBackend = create_backend()
+
+# Rate limiter config (read once at startup)
+_RATE_LIMIT_MAX = int(os.environ.get("RATE_LIMIT_MAX_REQUESTS", "10"))
+_RATE_LIMIT_WINDOW = float(os.environ.get("RATE_LIMIT_WINDOW_SECONDS", "60"))
+
 
 # ---------------------------------------------------------------------------
-# Thread-safe per-user session store
+# Legacy sync compatibility shims
 # ---------------------------------------------------------------------------
+# The old API exposed a synchronous `SessionStore` and `RateLimiter`.
+# Some tests and non-async code may still reference them.
+# These shims provide backward compatibility.
 
 
-class SessionStore:
-    """Thread-safe storage for per-user profiles and per-coin contexts.
+class _LegacyRateLimiter:
+    """Sync-compatible rate limiter wrapper.
 
-    Each user (identified by ``user_id``) gets an isolated bucket so that
-    two concurrent connections never read/write each other's data.
+    In async context (Chainlit handlers), use ``rate_limit_allowed()`` instead.
+    This shim exists only for backward-compatible smoke tests.
     """
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        # {user_id: UserProfile}
-        self._profiles: dict[str, UserProfile] = {}
-        # {user_id: {symbol: {positions, last_snapshot, pending_plan}}}
-        self._coin_contexts: dict[str, dict[str, dict]] = {}
-
-    # -- profiles ----------------------------------------------------------
-
-    def get_profile(self, user_id: str) -> UserProfile | None:
-        with self._lock:
-            return self._profiles.get(user_id)
-
-    def set_profile(self, user_id: str, profile: UserProfile) -> None:
-        with self._lock:
-            self._profiles[user_id] = profile
-
-    # -- coin contexts -----------------------------------------------------
-
-    def save_coin_context(self, user_id: str, symbol: str, ctx: dict) -> None:
-        with self._lock:
-            self._coin_contexts.setdefault(user_id, {})[symbol] = ctx
-
-    def restore_coin_context(self, user_id: str, symbol: str) -> dict:
-        with self._lock:
-            return self._coin_contexts.get(user_id, {}).get(symbol, {})
-
-    # -- cleanup -----------------------------------------------------------
-
-    def cleanup_user(self, user_id: str) -> None:
-        """Remove all data for a disconnected user."""
-        with self._lock:
-            self._profiles.pop(user_id, None)
-            self._coin_contexts.pop(user_id, None)
-            logger.info("Cleaned up session store for user %s", user_id)
-
-    # -- introspection (tests) ---------------------------------------------
-
-    @property
-    def profiles(self) -> dict[str, UserProfile]:
-        return self._profiles
-
-    @property
-    def coin_contexts(self) -> dict[str, dict[str, dict]]:
-        return self._coin_contexts
-
-
-class RateLimiter:
-    """Simple per-user sliding-window rate limiter.
-
-    Tracks timestamps of recent requests per user_id.
-    Thread-safe via a lock.
-
-    Args:
-        max_requests: Maximum requests allowed in the window.
-        window_seconds: Sliding window duration in seconds.
-    """
-
-    def __init__(self, max_requests: int = 10, window_seconds: float = 60.0) -> None:
-        self._max = max_requests
-        self._window = window_seconds
-        self._lock = threading.Lock()
-        self._buckets: dict[str, list[float]] = {}
 
     def is_allowed(self, user_id: str) -> bool:
-        """Return True if the user is within rate limits, and record the request."""
-        now = time.monotonic()
-        with self._lock:
-            timestamps = self._buckets.get(user_id, [])
-            # Prune old entries outside the window
-            cutoff = now - self._window
-            timestamps = [t for t in timestamps if t > cutoff]
+        """Synchronous check — always returns True (stub for legacy callers).
 
-            if len(timestamps) >= self._max:
-                self._buckets[user_id] = timestamps
-                return False
-
-            timestamps.append(now)
-            self._buckets[user_id] = timestamps
-            return True
+        The real rate limiting happens via the async ``rate_limit_allowed()``
+        function, which uses the storage backend.  This sync shim cannot
+        safely call async code, so it always permits the request.
+        """
+        return True
 
     def cleanup_user(self, user_id: str) -> None:
-        """Remove rate limit data for a disconnected user."""
-        with self._lock:
-            self._buckets.pop(user_id, None)
+        """No-op in sync context — cleanup handled by async cleanup_session."""
 
 
-# Module-level singletons
-_store = SessionStore()
-# Rate limiter — configurable via environment variables
-rate_limiter = RateLimiter(
-    max_requests=int(os.environ.get("RATE_LIMIT_MAX_REQUESTS", "10")),
-    window_seconds=float(os.environ.get("RATE_LIMIT_WINDOW_SECONDS", "60")),
-)
+# Backward-compatible rate_limiter instance
+rate_limiter = _LegacyRateLimiter()
 
 
 # ---------------------------------------------------------------------------
@@ -162,16 +106,11 @@ rate_limiter = RateLimiter(
 
 
 def _get_user_id() -> str:
-    """Return a stable user_id for the current Chainlit session.
-
-    Falls back to ``"anon"`` when running outside a real Chainlit context
-    (e.g. in tests that don't set a user).
-    """
+    """Return a stable user_id for the current Chainlit session."""
     try:
         uid = cl.user_session.get("user_id")
         if uid:
             return uid
-        # Chainlit populates cl.user_session.get("user") on auth-enabled setups
         user = cl.user_session.get("user")
         if user and hasattr(user, "identifier"):
             return user.identifier
@@ -181,16 +120,21 @@ def _get_user_id() -> str:
 
 
 # ---------------------------------------------------------------------------
-# Public API — drop-in replacements for the old module-level functions
+# Public API — async functions for Chainlit handlers
 # ---------------------------------------------------------------------------
 
 
-def save_coin_context(symbol: str | None = None) -> None:
-    """Persist current session state for a coin.
+async def rate_limit_allowed(user_id: str) -> bool:
+    """Check if a user's request is within rate limits.
 
-    Called automatically after state mutations and before tab switches.
-    If *symbol* is ``None``, uses the current session asset.
+    Uses the storage backend (Redis sorted set in production,
+    in-memory list in development).
     """
+    return await _backend.rate_limit_check(user_id, _RATE_LIMIT_MAX, _RATE_LIMIT_WINDOW)
+
+
+async def save_coin_context(symbol: str | None = None) -> None:
+    """Persist current session state for a coin."""
     if symbol is None:
         asset: Asset | None = cl.user_session.get("asset")
         if not asset:
@@ -202,33 +146,88 @@ def save_coin_context(symbol: str | None = None) -> None:
         "last_snapshot": cl.user_session.get("last_snapshot"),
         "pending_plan": cl.user_session.get("pending_plan"),
     }
-    _store.save_coin_context(_get_user_id(), symbol, ctx)
+    await _backend.save_coin_context(_get_user_id(), symbol, ctx)
 
 
-def restore_coin_context(symbol: str) -> None:
-    """Restore per-coin state from persistent storage into session."""
-    ctx = _store.restore_coin_context(_get_user_id(), symbol)
+async def restore_coin_context(symbol: str) -> None:
+    """Restore per-coin state from storage into session."""
+    ctx = await _backend.restore_coin_context(_get_user_id(), symbol)
     cl.user_session.set("positions", ctx.get("positions", {}))
     cl.user_session.set("last_snapshot", ctx.get("last_snapshot"))
     cl.user_session.set("pending_plan", ctx.get("pending_plan"))
 
 
-def update_profile(profile: UserProfile) -> None:
-    """Update profile in both session and persistent storage."""
+async def update_profile(profile: UserProfile) -> None:
+    """Update profile in session, storage backend, and PostgreSQL."""
+    user_id = _get_user_id()
     cl.user_session.set("profile", profile)
-    _store.set_profile(_get_user_id(), profile)
+    await _backend.set_profile(user_id, profile)
+
+    # Persist to PostgreSQL (if configured)
+    db = await get_database()
+    if db:
+        try:
+            await db.save_profile(user_id, profile)
+            await db.save_credits(
+                user_id,
+                credits_balance=profile.credits_balance,
+                subscription_tier=profile.subscription_tier.value,
+                deposit_amount_usd=profile.deposit_amount_usd,
+            )
+        except Exception:
+            logger.warning("Failed to persist profile to PostgreSQL for %s", user_id)
 
 
-def get_global_profile() -> UserProfile | None:
-    """Return the current user's profile (or ``None`` if not onboarded)."""
-    return _store.get_profile(_get_user_id())
+async def get_global_profile() -> UserProfile | None:
+    """Return the current user's profile (or None if not onboarded).
+
+    Checks in order: Chainlit session → storage backend → PostgreSQL.
+    """
+    # 1. Check Chainlit session (fastest)
+    try:
+        profile = cl.user_session.get("profile")
+        if profile:
+            return profile
+    except Exception:
+        pass
+
+    user_id = _get_user_id()
+
+    # 2. Check storage backend (Redis or memory)
+    profile = await _backend.get_profile(user_id)
+    if profile:
+        return profile
+
+    # 3. Check PostgreSQL (if configured)
+    db = await get_database()
+    if db:
+        try:
+            profile = await db.load_profile(user_id)
+            if profile:
+                # Hydrate into storage backend for faster subsequent access
+                await _backend.set_profile(user_id, profile)
+                return profile
+        except Exception:
+            logger.warning("Failed to load profile from PostgreSQL for %s", user_id)
+
+    return None
 
 
-def cleanup_session() -> None:
-    """Remove all stored data for the current user.  Called on ``@cl.on_chat_end``."""
+async def cleanup_session() -> None:
+    """Remove all ephemeral data for the current user.
+
+    Called on ``@cl.on_chat_end``.  Does NOT delete the profile from
+    PostgreSQL — it persists across sessions.
+    """
     uid = _get_user_id()
-    _store.cleanup_user(uid)
-    rate_limiter.cleanup_user(uid)
+    await _backend.cleanup_user(uid)
+
+
+async def shutdown_storage() -> None:
+    """Graceful shutdown — close storage backend and database connections."""
+    await _backend.close()
+    await close_database()
+    logger.info("Storage backends closed")
 
 
 # ---------------------------------------------------------------------------

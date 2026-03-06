@@ -1,20 +1,41 @@
 """Portfolio and risk budget provider.
 
-In production: calls financial layer API for current portfolio state,
+In production: calls financial layer MCP server for current portfolio state,
 exposure, available risk budget.
-Stub implementation returns realistic demo data.
+Falls back to built-in demo data when MCP is unavailable.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+from logging_config import get_logger
 
-async def fetch_portfolio(user_id: str) -> dict[str, Any]:
+logger = get_logger(__name__)
+
+
+async def fetch_portfolio(
+    user_id: str,
+    mcp: Any | None = None,
+) -> dict[str, Any]:
     """Fetch portfolio state and risk budget for a user.
 
-    TODO: Replace with real financial layer API call.
+    If an MCPOrchestrator is provided, tries the MCP trading server first.
+    Falls back to built-in demo data.
     """
+    if mcp is not None:
+        try:
+            from integrations.mcp_servers import MCPServerType
+
+            result = await mcp._server(MCPServerType.TRADING).call(
+                "get_portfolio", {"user_id": user_id},
+            )
+            if result and isinstance(result, dict) and "total_value_usd" in result:
+                logger.debug("Portfolio data from MCP for %s", user_id)
+                return result
+        except Exception:
+            logger.debug("MCP portfolio fetch failed for %s, using demo", user_id)
+
     return {
         "total_value_usd": 10_000.00,
         "available_balance_usd": 6_500.00,

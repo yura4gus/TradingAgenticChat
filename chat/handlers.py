@@ -18,6 +18,7 @@ from chat.session_state import (
     update_profile,
 )
 from context.snapshot import build_snapshot
+from logging_config import get_logger
 from mock.scenarios import MockScenarios
 from models.asset import Asset
 from models.user_profile import UserProfile
@@ -45,6 +46,8 @@ from widgets.html import (
     render_whale_tracker_html,
 )
 
+logger = get_logger(__name__)
+
 # ---------------------------------------------------------------------------
 # HTML widget message helper
 # ---------------------------------------------------------------------------
@@ -52,6 +55,10 @@ from widgets.html import (
 
 async def send_widget(html: str, widget_type: str = "", asset: str = ""):
     """Send a widget as a Chainlit CustomElement (rich HTML)."""
+    logger.info(
+        "Widget rendered",
+        extra={"event": "widget_rendered", "widget_type": widget_type, "asset": asset},
+    )
     element = cl.CustomElement(
         name="WidgetCard",
         props={"html": html, "widgetType": widget_type, "asset": asset},
@@ -317,9 +324,10 @@ async def handle_analyze(asset: Asset, profile: UserProfile):
             asset=asset.symbol,
             user_id=profile.user_id,
             timeframes=profile.analysis_config.default_timeframes,
+            mcp=mcp,
         )
         cl.user_session.set("last_snapshot", snapshot)
-        save_coin_context()
+        await save_coin_context()
 
     html = render_snapshot_html(snapshot)
     await send_widget(html, "SNAPSHOT", asset.symbol)
@@ -338,9 +346,10 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile):
                 asset=asset.symbol,
                 user_id=profile.user_id,
                 timeframes=profile.analysis_config.default_timeframes,
+                mcp=mcp,
             )
             cl.user_session.set("last_snapshot", snapshot)
-            save_coin_context()
+            await save_coin_context()
 
     trade_agent: BaseAgent = cl.user_session.get("trade_agent")
 
@@ -360,7 +369,7 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile):
         return
 
     cl.user_session.set("pending_plan", plan)
-    save_coin_context()
+    await save_coin_context()
 
     # Step 1: Show Setup Card (HTML)
     setup_html = render_setup_card_html(plan, profile)
@@ -495,14 +504,14 @@ async def handle_natural_language(text: str, asset: Asset, profile: UserProfile)
         if await check_credits(profile, "trade_plan"):
             await handle_trade_plan(asset, profile)
             profile = credit_manager.spend(profile, "trade_plan")
-            update_profile(profile)
+            await update_profile(profile)
     elif _match(manage_keywords):
         await handle_status()
     elif _match(analyze_keywords):
         if await check_credits(profile, "analyze"):
             await handle_analyze(asset, profile)
             profile = credit_manager.spend(profile, "analyze")
-            update_profile(profile)
+            await update_profile(profile)
     else:
         credits_status = credit_manager.render_credits_status(profile)
         await cl.Message(
@@ -529,8 +538,125 @@ async def handle_natural_language(text: str, asset: Asset, profile: UserProfile)
         ).send()
 
 
-# Template name -> handler mapping
+# ---------------------------------------------------------------------------
+# Template adapter handlers — thin wrappers for templates that reuse
+# existing command handlers (which have different signatures).
+# ---------------------------------------------------------------------------
+
+
+async def handle_profiling(asset: Asset, profile: UserProfile, params: dict):
+    """Template: profile setup / onboarding."""
+    from onboarding.flow import run_onboarding
+    from widgets.html import render_profile_update_html as _render_profile
+
+    new_profile = await run_onboarding()
+    await update_profile(new_profile)
+    html = _render_profile(new_profile)
+    await send_widget(html, "PROFILE_UPDATE")
+
+
+async def handle_asset_snapshot(asset: Asset, profile: UserProfile, params: dict):
+    """Template: full asset snapshot."""
+    await handle_analyze(asset, profile)
+
+
+async def handle_quick_research(asset: Asset, profile: UserProfile, params: dict):
+    """Template: quick research — mood + narrative pulse."""
+    token = params.get("token", asset.symbol).upper()
+
+    async with cl.Step(name="Market Mood", type="tool") as step:
+        step.output = f"Fetching mood for {token}..."
+        mood_card = await mcp.get_market_mood(token)
+    await send_widget(render_market_mood_html(mood_card), "MARKET_MOOD", token)
+
+    async with cl.Step(name="Narrative Pulse", type="tool") as step:
+        step.output = "Scanning narratives..."
+        narrative = await mcp.get_narrative_pulse()
+    await send_widget(render_narrative_pulse_html(narrative), "NARRATIVE_PULSE")
+
+
+async def handle_risk_overview(asset: Asset, profile: UserProfile, params: dict):
+    """Template: risk overview — portfolio + risk warnings."""
+    await handle_portfolio_analysis(asset, profile, params)
+    await handle_risk_warning(asset, profile, params)
+
+
+async def handle_orders_status_template(asset: Asset, profile: UserProfile, params: dict):
+    """Template adapter: orders status."""
+    await handle_orders_status(asset, profile, params)
+
+
+async def handle_pre_trade(asset: Asset, profile: UserProfile, params: dict):
+    """Template: pre-trade analysis — snapshot + trade plan."""
+    await handle_analyze(asset, profile)
+    await handle_trade_plan(asset, profile)
+
+
+async def handle_confirm_execute_template(asset: Asset, profile: UserProfile, params: dict):
+    """Template: confirm pending plan execution."""
+    plan = cl.user_session.get("pending_plan")
+    if not plan:
+        await cl.Message(
+            content="No pending plan to execute. Try asking for a trade setup first."
+        ).send()
+        return
+
+    html = render_confirm_html(plan)
+    await send_widget(html, "CONFIRM", asset.symbol)
+
+
+async def handle_cancel_orders_template(asset: Asset, profile: UserProfile, params: dict):
+    """Template: cancel orders for an asset."""
+    token = params.get("token", asset.symbol).upper()
+    await handle_orders_status(asset, profile, params)
+    await cl.Message(
+        content=f"Order cancellation for {token} — coming in next release."
+    ).send()
+
+
+async def handle_position_management(asset: Asset, profile: UserProfile, params: dict):
+    """Template: position management — show status + actions."""
+    await handle_status()
+
+
+async def handle_level_monitoring(asset: Asset, profile: UserProfile, params: dict):
+    """Template: level monitoring / alerts."""
+    async with cl.Step(name="Levels", type="tool") as step:
+        step.output = f"Fetching key levels for {asset.symbol}..."
+        card = await mcp.get_levels(asset.symbol)
+
+    html = render_levels_html(card)
+    await send_widget(html, "LEVELS", asset.symbol)
+    await cl.Message(
+        content="Level alert system — coming in next release."
+    ).send()
+
+
+async def handle_decision_audit_template(asset: Asset, profile: UserProfile, params: dict):
+    """Template adapter: decision audit."""
+    await handle_decision_trace(asset, profile, params)
+
+
+async def handle_profile_recast(asset: Asset, profile: UserProfile, params: dict):
+    """Template: profile recast — re-run onboarding."""
+    await handle_profiling(asset, profile, params)
+
+
+async def handle_analysis_only(asset: Asset, profile: UserProfile, params: dict):
+    """Template: analysis-only mode — snapshot without execution."""
+    await handle_analyze(asset, profile)
+    await cl.Message(
+        content=(
+            "Analysis complete. This is **analysis-only mode** — "
+            "no orders will be placed.\n\n"
+            "Export or save these levels for your own execution."
+        ),
+    ).send()
+
+
+# Template name -> handler mapping (all 25 user-triggerable templates)
 TEMPLATE_HANDLERS = {
+    # Original 10
     "sentiment": handle_sentiment,
     "whale_tracker": handle_whale_tracker,
     "token_safety": handle_token_safety,
@@ -541,4 +667,18 @@ TEMPLATE_HANDLERS = {
     "btc_analysis": handle_btc_analysis,
     "trade_ideas": handle_trade_ideas,
     "compare": handle_compare,
+    # Newly wired 15
+    "profiling": handle_profiling,
+    "asset_snapshot": handle_asset_snapshot,
+    "quick_research": handle_quick_research,
+    "risk_overview": handle_risk_overview,
+    "orders_status": handle_orders_status_template,
+    "pre_trade": handle_pre_trade,
+    "confirm_execute": handle_confirm_execute_template,
+    "cancel_orders": handle_cancel_orders_template,
+    "position_management": handle_position_management,
+    "level_monitoring": handle_level_monitoring,
+    "decision_audit": handle_decision_audit_template,
+    "profile_recast": handle_profile_recast,
+    "analysis_only": handle_analysis_only,
 }

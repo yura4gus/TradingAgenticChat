@@ -1,13 +1,17 @@
 """News and social sentiment provider.
 
-In production: calls news aggregation API for headlines, social sentiment,
+In production: calls social MCP server for headlines, social sentiment,
 trending topics relevant to the asset.
-Stub implementation returns realistic demo data.
+Falls back to built-in demo data when MCP is unavailable.
 """
 
 from __future__ import annotations
 
 from typing import Any
+
+from logging_config import get_logger
+
+logger = get_logger(__name__)
 
 _DEMO_DATA: dict[str, list[dict[str, Any]]] = {
     "BTC": [
@@ -101,9 +105,26 @@ _DEMO_DATA: dict[str, list[dict[str, Any]]] = {
 }
 
 
-async def fetch_news(asset: str) -> list[dict[str, Any]]:
+async def fetch_news(
+    asset: str,
+    mcp: Any | None = None,
+) -> list[dict[str, Any]]:
     """Fetch news and social sentiment for an asset.
 
-    TODO: Replace with real news aggregation API call.
+    If an MCPOrchestrator is provided, tries the MCP social server first.
+    Falls back to built-in demo data.
     """
+    if mcp is not None:
+        try:
+            from integrations.mcp_servers import MCPServerType
+
+            result = await mcp._server(MCPServerType.SOCIAL).call(
+                "get_news", {"asset": asset},
+            )
+            if result and isinstance(result, list):
+                logger.debug("News data from MCP for %s", asset)
+                return result
+        except Exception:
+            logger.debug("MCP news fetch failed for %s, using demo", asset)
+
     return _DEMO_DATA.get(asset.upper(), []).copy()

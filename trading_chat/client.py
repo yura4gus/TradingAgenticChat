@@ -156,12 +156,13 @@ class TradingChatClient:
     ) -> ContextSnapshot:
         """Build a unified context snapshot for the given asset.
 
-        Calls all data providers and assembles the result.
+        Calls all data providers via MCP orchestrator (with demo fallback).
         """
         return await build_snapshot(
             asset=asset,
             user_id=profile.user_id,
             timeframes=profile.analysis_config.default_timeframes,
+            mcp=self._mcp,
         )
 
     # ------------------------------------------------------------------

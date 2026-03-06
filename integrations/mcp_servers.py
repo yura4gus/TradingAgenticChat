@@ -10,15 +10,16 @@ Phase 4 defines 5 MCP server types:
 
 from __future__ import annotations
 
-import logging
 from enum import Enum
 from typing import Any
 
 import httpx
 
 from integrations.base import BaseIntegration, IntegrationHealth, IntegrationStatus
+from integrations.resilience import CircuitBreaker, CircuitState, retry_with_backoff
+from logging_config import get_logger
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class MCPServerType(str, Enum):
@@ -45,6 +46,10 @@ class MCPServerClient(BaseIntegration):
         server_type: MCPServerType,
         base_url: str = "",
         api_key: str = "",
+        max_retries: int = 3,
+        circuit_failure_threshold: int = 5,
+        circuit_window_seconds: float = 30.0,
+        circuit_recovery_seconds: float = 60.0,
     ):
         self.server_type = server_type
         self.name = f"mcp_{server_type.value}"
@@ -52,6 +57,13 @@ class MCPServerClient(BaseIntegration):
         self.api_key = api_key
         self._connected = False
         self._client: httpx.AsyncClient | None = None
+        self._max_retries = max_retries
+        self._circuit = CircuitBreaker(
+            name=f"mcp_{server_type.value}",
+            failure_threshold=circuit_failure_threshold,
+            window_seconds=circuit_window_seconds,
+            recovery_seconds=circuit_recovery_seconds,
+        )
 
     def _get_client(self) -> httpx.AsyncClient:
         if self._client is None:
@@ -84,45 +96,118 @@ class MCPServerClient(BaseIntegration):
             self._client = None
 
     async def health_check(self) -> IntegrationHealth:
-        return IntegrationHealth(
-            name=self.name,
-            status=IntegrationStatus.CONNECTED
-            if self._connected
-            else IntegrationStatus.DISCONNECTED,
-            message=f"{self.server_type.value} MCP ready" if self._connected else "Not configured",
-        )
+        circuit_state = self._circuit.state
+        if circuit_state == CircuitState.OPEN:
+            status = IntegrationStatus.ERROR
+            message = f"{self.server_type.value} MCP circuit OPEN"
+        elif circuit_state == CircuitState.HALF_OPEN:
+            status = IntegrationStatus.DEGRADED
+            message = f"{self.server_type.value} MCP circuit HALF_OPEN (probing)"
+        elif self._connected:
+            status = IntegrationStatus.CONNECTED
+            message = f"{self.server_type.value} MCP ready"
+        else:
+            status = IntegrationStatus.DISCONNECTED
+            message = "Not configured"
+
+        return IntegrationHealth(name=self.name, status=status, message=message)
 
     async def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
         """Call an MCP server method via JSON-RPC over HTTP.
 
-        Makes a POST request to the server's base URL with a JSON-RPC
-        style payload.  Returns the ``result`` field from the response,
-        or ``None`` if the service is unreachable / returns an error.
+        Uses circuit breaker + retry with exponential backoff.
+        Returns the ``result`` field from the response, or ``None``
+        if the service is unreachable, the circuit is open, or retries
+        are exhausted.
         """
         if not self.base_url:
             return None
 
+        # Circuit breaker check — fast-fail if endpoint is known-broken
+        if not self._circuit.allow_request():
+            logger.debug(
+                "MCP %s.%s circuit OPEN — skipping call",
+                self.server_type.value,
+                method,
+                extra={
+                    "event": "mcp_circuit_open",
+                    "server": self.server_type.value,
+                    "method": method,
+                },
+            )
+            return None
+
+        logger.debug(
+            "MCP call started",
+            extra={
+                "event": "mcp_call_start",
+                "server": self.server_type.value,
+                "method": method,
+            },
+        )
+
+        try:
+            result = await retry_with_backoff(
+                self._do_rpc_call,
+                method,
+                params,
+                max_retries=self._max_retries,
+                base_delay=0.5,
+                max_delay=4.0,
+                retryable_exceptions=(httpx.HTTPStatusError, httpx.TransportError),
+            )
+            self._circuit.record_success()
+            self._connected = True
+            logger.debug(
+                "MCP call succeeded",
+                extra={
+                    "event": "mcp_call_ok",
+                    "server": self.server_type.value,
+                    "method": method,
+                },
+            )
+            return result
+        except Exception as exc:
+            self._circuit.record_failure()
+            self._connected = False
+            logger.debug(
+                "MCP %s.%s unreachable after retries: %s",
+                self.server_type.value,
+                method,
+                exc,
+                extra={"event": "mcp_call_unreachable", "server": self.server_type.value},
+            )
+            return None
+
+    async def _do_rpc_call(
+        self, method: str, params: dict[str, Any] | None = None,
+    ) -> Any:
+        """Execute a single JSON-RPC call (no retry/circuit logic).
+
+        Raises on HTTP errors or transport failures so the caller can retry.
+        Returns the ``result`` value, or ``None`` for server-side RPC errors.
+        """
         payload = {
             "jsonrpc": "2.0",
             "method": method,
             "params": params or {},
             "id": 1,
         }
-
-        try:
-            client = self._get_client()
-            resp = await client.post("/rpc", json=payload)
-            resp.raise_for_status()
-            data = resp.json()
-            if "error" in data:
-                logger.warning("MCP %s.%s error: %s", self.server_type.value, method, data["error"])
-                return None
-            self._connected = True
-            return data.get("result")
-        except Exception as exc:
-            logger.debug("MCP %s.%s unreachable: %s", self.server_type.value, method, exc)
-            self._connected = False
+        client = self._get_client()
+        resp = await client.post("/rpc", json=payload)
+        resp.raise_for_status()
+        data = resp.json()
+        if "error" in data:
+            logger.warning(
+                "MCP %s.%s error: %s",
+                self.server_type.value,
+                method,
+                data["error"],
+                extra={"event": "mcp_call_error", "server": self.server_type.value},
+            )
+            # Server-level RPC errors are NOT retried (not transient)
             return None
+        return data.get("result")
 
     async def subscribe(self, channel: str, callback: Any = None) -> str:
         """Subscribe to a real-time data channel.
