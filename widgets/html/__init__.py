@@ -26,6 +26,7 @@ from widgets.html.profile_update import render_profile_update_html
 from widgets.html.quick_stats import render_quick_stats_html
 from widgets.html.risk_warning import render_risk_warning_html
 from widgets.html.setup_card import render_setup_card_html
+from widgets.html.snapshot import render_snapshot_html
 from widgets.html.token_onchain import render_token_onchain_html
 from widgets.html.trade_receipt import render_trade_receipt_html
 from widgets.html.whale_tracker import render_whale_tracker_html
@@ -54,4 +55,5 @@ __all__ = [
     "render_idea_card_html",
     "render_confirm_html",
     "render_dex_alert_html",
+    "render_snapshot_html",
 ]

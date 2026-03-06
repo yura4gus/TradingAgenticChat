@@ -167,12 +167,10 @@ TradingAgenticChat/
 │   ├── config.py               # TradingChatConfig
 │   └── types.py                # Re-exported types
 │
-├── frontend-vike/              # Frontend (ACTIVE) — Vike SSR + React + Chainlit client
+├── frontend-vike/              # Frontend — Vike SSR + React + Chainlit client
 │   ├── src/components/         # ChatView, Sidebar, TokenTabs, MessageBubble, etc.
 │   ├── src/styles/             # RX design system CSS
 │   └── vercel.json             # Vercel deployment config
-│
-├── frontend/                   # Frontend (LEGACY) — original Chainlit React client
 │
 └── tests/                      # Test suite (291 tests)
     ├── test_smoke.py           # Module import + singleton smoke tests
@@ -526,12 +524,11 @@ make format    # format code
 make check     # lint + tests (full CI gate)
 ```
 
-### Frontend Status
+### Frontend
 
-| Path | Status | Stack | Notes |
-|---|---|---|---|
-| `frontend-vike/` | **Active** | Vike SSR + React + Chainlit React Client | Deployed via Vercel, uses `@chainlit/react-client` |
-| `frontend/` | **Legacy** | React + Vite + Chainlit React Client | Original implementation, not actively maintained |
+| Path | Stack | Notes |
+|---|---|---|
+| `frontend-vike/` | Vike SSR + React + Chainlit React Client | Deployed via Vercel, uses `@chainlit/react-client` |
 
 ### Key Design Principles
 
