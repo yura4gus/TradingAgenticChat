@@ -13,13 +13,16 @@ from chat.handlers import (
     check_credits,
     handle_dashboard,
     handle_trade_plan,
+    send_asset_state,
     send_credits_state,
     send_widget,
 )
 from chat.session_state import (
     KNOWN_ASSETS,
     credit_manager,
+    init_session_services,
     mcp,
+    restore_coin_context,
     save_coin_context,
     template_registry,
     update_profile,
@@ -42,6 +45,26 @@ logger = get_logger(__name__)
 # ---------------------------------------------------------------------------
 # Quick action callbacks
 # ---------------------------------------------------------------------------
+
+
+@cl.action_callback("set_asset_context")
+async def on_set_asset_context(action: cl.Action):
+    """Switch active server-side asset context without generating chat messages."""
+    symbol = str(action.payload.get("value", "")).upper()
+    if symbol not in KNOWN_ASSETS:
+        return
+
+    prev_asset: Asset | None = cl.user_session.get("asset")
+    if prev_asset and prev_asset.symbol in KNOWN_ASSETS and prev_asset.symbol != symbol:
+        await save_coin_context(prev_asset.symbol)
+
+    init_session_services(KNOWN_ASSETS[symbol])
+    await restore_coin_context(symbol)
+
+    profile: UserProfile = cl.user_session.get("profile")
+    if profile:
+        await send_credits_state(profile)
+    await send_asset_state(KNOWN_ASSETS[symbol])
 
 
 @cl.action_callback("show_dashboard")

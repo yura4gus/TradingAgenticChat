@@ -19,6 +19,11 @@ function getServerUrl(): string {
 
 const apiClient = new ChainlitAPI(getServerUrl(), "webapp");
 
+// Local/dev compatibility: some Chainlit backends do not expose
+// /set-session-cookie. The upstream client logs a noisy 404.
+// We keep sticky cookie as a no-op in custom frontend mode.
+apiClient.stickyCookie = async () => ({ ok: true });
+
 /**
  * ChainlitProvider — wraps the app with:
  *   1. RecoilRoot (state management required by @chainlit/react-client)

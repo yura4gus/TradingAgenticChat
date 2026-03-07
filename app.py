@@ -17,7 +17,6 @@ import chainlit as cl
 
 # Import chat package (registers all @cl.action_callback via side-effect)
 import chat.actions  # noqa: F401  — registers action callbacks with Chainlit
-from agents.base import BaseAgent
 from chat.actions import execute_template
 from chat.handlers import (
     check_credits,
@@ -182,79 +181,9 @@ async def on_chat_start():
     # Create persona-based agent from profile
     init_agent(profile)
 
-    # Check if this is a tab switch back to a previously visited coin
-    is_resuming = user_env.get("resuming_coin") == "true"
-    is_switching_coin = user_env.get("switching_coin") == "true"
-
-    if not is_resuming and not is_switching_coin:
-        # Full welcome state with quick actions
-        await _show_welcome(asset, profile)
-    # When resuming: frontend has cached conversation — no messages needed.
-    # Server-side state (positions, snapshots, agent) is already initialized above.
-
-
-async def _show_welcome(asset: Asset, profile: UserProfile):
-    """Show the welcome chat panel state with quick action cards."""
-    credits_status = credit_manager.render_credits_status(profile)
-    agent: BaseAgent = cl.user_session.get("trade_agent")
-    persona = agent.persona_name if agent else "Agent"
-    provider = agent.provider_name if agent else "demo"
-    model = agent.model_id if agent else "none"
-
-    await cl.Message(
-        content=(
-            f"## {asset.name} ({asset.pair})\n\n"
-            f"Agent: **{persona}** ({agent.horizon if agent else ''})\n"
-            f"Model: **{provider}** ({model})\n"
-            f"Credits: {credits_status}"
-        ),
-        actions=[
-            cl.Action(
-                name="show_dashboard",
-                label="Dashboard",
-                payload={"value": asset.symbol},
-                tooltip="Auto-widget dashboard for this token",
-            ),
-            cl.Action(
-                name="qa_sentiment",
-                label="Market Mood (1cr)",
-                payload={"value": "sentiment"},
-                tooltip="Current market sentiment",
-            ),
-            cl.Action(
-                name="qa_whale_tracker",
-                label="Whale Moves (2cr)",
-                payload={"value": "whale_tracker"},
-                tooltip="Whale activity and flows",
-            ),
-            cl.Action(
-                name="qa_daily_alpha",
-                label="Trade Setup (2cr)",
-                payload={"value": "daily_alpha"},
-                tooltip="AI-generated trade setups",
-            ),
-            cl.Action(
-                name="qa_btc_analysis",
-                label="Full Analysis (5cr)",
-                payload={"value": "btc_analysis"},
-                tooltip="Comprehensive analysis report",
-            ),
-            cl.Action(
-                name="qa_trade_ideas",
-                label="Trade Ideas (1cr)",
-                payload={"value": "trade_ideas"},
-                tooltip="AI-generated trade ideas",
-            ),
-            cl.Action(
-                name="qa_compare",
-                label="Compare (2cr)",
-                payload={"value": "compare"},
-                tooltip="Side-by-side asset comparison",
-            ),
-        ],
-    ).send()
-
-
+    # Do not auto-send welcome/start messages.
+    # Frontend renders an empty placeholder state until the user acts.
+    # Server-side state (positions, snapshots, agent) is initialized above.
 # ---------------------------------------------------------------------------
 # Chat end — cleanup session data
 # ---------------------------------------------------------------------------

@@ -54,7 +54,7 @@ reaction_on_message_received = false
 
 [features.spontaneous_file_upload]
     enabled = true
-    accept = ["*/*"]
+    accept = ["image/*", "application/pdf", "text/plain", "text/csv", "application/json"]
     max_files = 20
     max_size_mb = 500
 

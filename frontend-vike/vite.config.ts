@@ -42,6 +42,7 @@ export default defineConfig(({ mode }) => {
         "/ws": { target: "http://localhost:8000", ws: true },
         "/api": { target: "http://localhost:8000" },
         "/project": { target: "http://localhost:8000" },
+        "/set-session-cookie": { target: "http://localhost:8000" },
       },
     },
   };

@@ -58,6 +58,12 @@ interface RequestTraceCard {
   updatedAt: string;
 }
 
+interface StateEvent {
+  event: string;
+  createdAt: string;
+  [key: string]: unknown;
+}
+
 /**
  * ChatView — full-screen chat interface with sidebar.
  *
@@ -229,24 +235,25 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     [messages, elements],
   );
 
+  const stateEvents = useMemo(() => collectStateEvents(messages), [messages]);
+
   const requestCards = useMemo(() => {
     const traces = new Map<string, RequestTraceCard>();
 
-    for (let idx = 0; idx < (elements ?? []).length; idx += 1) {
-      const el = elements[idx];
-      if (el?.type !== "custom" || el.name !== "RequestState") continue;
-      const props = (el as any).props ?? {};
-      const requestId = String(props.requestId || `request-${idx}`);
-      const stage = String(props.stage || "Processing request");
-      const createdAt = String(el.createdAt || new Date().toISOString());
+    for (let idx = 0; idx < stateEvents.length; idx += 1) {
+      const ev = stateEvents[idx];
+      if (ev.event !== "request_state") continue;
+      const requestId = String(ev.requestId || `request-${idx}`);
+      const stage = String(ev.stage || "Processing request");
+      const createdAt = String(ev.createdAt || new Date().toISOString());
 
       const prev = traces.get(requestId);
       if (!prev) {
         traces.set(requestId, {
           requestId,
-          requestKind: String(props.requestKind || "request"),
-          status: String(props.status || "in_progress"),
-          progress: Number(props.progress || 0),
+          requestKind: String(ev.requestKind || "request"),
+          status: String(ev.status || "in_progress"),
+          progress: Number(ev.progress || 0),
           stages: [stage],
           createdAt,
           updatedAt: createdAt,
@@ -257,9 +264,9 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       const nextStages = prev.stages.includes(stage) ? prev.stages : [...prev.stages, stage];
       traces.set(requestId, {
         ...prev,
-        requestKind: String(props.requestKind || prev.requestKind),
-        status: String(props.status || prev.status),
-        progress: Number(props.progress || prev.progress),
+        requestKind: String(ev.requestKind || prev.requestKind),
+        status: String(ev.status || prev.status),
+        progress: Number(ev.progress || prev.progress),
         stages: nextStages,
         updatedAt: createdAt,
       });
@@ -268,7 +275,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     return Array.from(traces.values()).sort(
       (a, b) => Date.parse(a.createdAt || "") - Date.parse(b.createdAt || ""),
     );
-  }, [elements]);
+  }, [stateEvents]);
 
   const timelineItems = useMemo(() => {
     const messageItems = flatMessages.map((msg) => ({
@@ -300,27 +307,22 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     let latestProgress: RequestProgressState | null = null;
     let latestAssetLabel: string | null = null;
 
-    for (const el of elements ?? []) {
-      if (el?.type !== "custom") continue;
-      if (el.name === "CreditsState") {
-        const status = (el as any).props?.status;
-        if (typeof status === "string" && status.trim()) {
-          latestCredits = status.trim();
-        }
+    for (const ev of stateEvents) {
+      if (ev.event === "credits_state") {
+        const status = String(ev.status || "").trim();
+        if (status) latestCredits = status;
       }
-      if (el.name === "RequestState") {
-        const props = (el as any).props ?? {};
+      if (ev.event === "request_state") {
         latestProgress = {
-          stage: String(props.stage || "Analyzing request"),
-          progress: Number(props.progress || 0),
-          status: String(props.status || "in_progress"),
-          requestKind: String(props.requestKind || ""),
+          stage: String(ev.stage || "Analyzing request"),
+          progress: Number(ev.progress || 0),
+          status: String(ev.status || "in_progress"),
+          requestKind: String(ev.requestKind || ""),
         };
       }
-      if (el.name === "AssetState") {
-        const props = (el as any).props ?? {};
-        const symbol = String(props.symbol || "").toUpperCase();
-        const pair = String(props.pair || "").toUpperCase();
+      if (ev.event === "asset_state") {
+        const symbol = String(ev.symbol || "").toUpperCase();
+        const pair = String(ev.pair || "").toUpperCase();
         latestAssetLabel = symbol && pair ? `${symbol} (${pair})` : symbol || null;
       }
     }
@@ -337,7 +339,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     if (latestAssetLabel) {
       setServerAssetLabel(latestAssetLabel);
     }
-  }, [elements]);
+  }, [stateEvents]);
 
   const progressStages = useMemo(() => {
     if (backendProgress?.requestKind === "dashboard") {
@@ -414,24 +416,12 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     }
   }, [flatMessages, chatProfile, sessionId]);
 
-  // Switch to a different token = cache current messages, restore target's, reconnect.
-  //
-  // The flow is carefully ordered to prevent message duplication:
-  //   1. Cancel any pending connect from a previous switch
-  //   2. Disconnect old socket IMMEDIATELY (prevents stale messages)
-  //   3. Cache current coin's messages & restore target coin's
-  //   4. Reconnect after a short delay (lets Recoil propagate chatProfile)
-  //   5. Backend sends NO messages when resuming (frontend has cache)
+  // Switch token context without generating chat messages.
+  // We cache/restore local timeline and send a silent action callback so
+  // backend updates server-side asset context in the same websocket session.
   const handleTokenSelect = useCallback(
     (symbol: string) => {
       if (symbol === chatProfile) return;
-
-      // Cancel pending connect from a previous switch
-      if (connectTimeoutRef.current) {
-        clearTimeout(connectTimeoutRef.current);
-        connectTimeoutRef.current = null;
-      }
-      const currentSwitch = ++switchCountRef.current;
 
       // Save current session to sidebar history
       saveCurrentSession();
@@ -459,13 +449,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
         }
       }
 
-      // Disconnect old socket IMMEDIATELY to prevent stale messages
-      // from being appended to Recoil state during the switch gap.
-      // The Chainlit session (by sessionId) persists server-side, so
-      // on_chat_start will still have access to the previous coin's data.
-      disconnect();
-
-      // 1. Set new profile (updates Recoil atom read by connect())
+      // Update local tab/profile state.
       setChatProfile(symbol);
 
       // 2. Check if we have cached messages for the target coin
@@ -485,28 +469,25 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
         resetClientState();
       }
 
-      // 3. Reconnect with new profile after Recoil propagates.
-      // Uses connectFnRef to always call the latest debounced connect
-      // (avoids stale closure captures from old renders).
-      // switchCountRef guard drops the call if the user switched again.
-      const resuming = cached && cached.messages.length > 0;
-      connectTimeoutRef.current = setTimeout(() => {
-        if (switchCountRef.current !== currentSwitch) return;
-        connectFnRef.current({
-          transports: ["websocket"],
-          userEnv: {
-            selected_asset: symbol,
-            switching_coin: "true",
-            // Suppress welcome auto-message on any token switch.
-            resuming_coin: "true",
-            has_cached_messages: resuming ? "true" : "false",
+      // Notify backend to switch server-side context silently.
+      if (apiClient && sessionId) {
+        apiClient.callAction(
+          {
+            id: `set-asset-${uuid()}`,
+            forId: sessionId,
+            name: "set_asset_context",
+            label: "Set Asset Context",
+            payload: { value: symbol },
+            tooltip: "",
+            onClick: () => {},
           },
-        });
-      }, 100);
+          sessionId,
+        );
+      }
     },
-    [chatProfile, setChatProfile, resetClientState, saveCurrentSession, disconnect,
-     messages, elements, actions, setMessages, setElements, setActions,
-     setTokenCount, setFirstInteraction, setLoading, setSideView, setTasklist],
+    [chatProfile, setChatProfile, resetClientState, saveCurrentSession,
+      messages, elements, actions, setMessages, setElements, setActions,
+      setTokenCount, setFirstInteraction, setLoading, setSideView, setTasklist, apiClient, sessionId],
   );
 
   // New chat = reset + reconnect (same profile)
@@ -681,7 +662,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
         <main className="rx-chat__messages">
           {flatMessages.length === 0 && connected && (
-            <WelcomeScreen onSuggestion={handleSend} />
+            <WelcomeScreen onSuggestion={handleSend} activeToken={activeToken || "ETH"} />
           )}
 
           {flatMessages.length === 0 && !connected && (
@@ -872,6 +853,34 @@ function MenuIcon() {
       <line x1="3" y1="18" x2="21" y2="18" />
     </svg>
   );
+}
+
+function collectStateEvents(steps: any[]): StateEvent[] {
+  const events: StateEvent[] = [];
+
+  const walk = (nodes: any[]) => {
+    for (const node of nodes) {
+      const output = String(node?.output || "");
+      const marker = "__RX_STATE__:";
+      if (output.startsWith(marker)) {
+        try {
+          const payload = JSON.parse(output.slice(marker.length));
+          events.push({
+            ...payload,
+            createdAt: String(node?.createdAt || new Date().toISOString()),
+          });
+        } catch {
+          // ignore malformed state payloads
+        }
+      }
+      if (Array.isArray(node?.steps) && node.steps.length > 0) {
+        walk(node.steps);
+      }
+    }
+  };
+
+  walk(steps || []);
+  return events;
 }
 
 function requestKindTitle(kind: string): string {

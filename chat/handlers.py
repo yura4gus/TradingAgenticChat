@@ -6,6 +6,7 @@ HTML widget via Chainlit CustomElement.
 
 from __future__ import annotations
 
+import json
 import re
 import uuid
 
@@ -76,49 +77,43 @@ async def send_request_state(
     request_kind: str = "",
     request_id: str = "",
 ) -> None:
-    """Emit request progress state for frontend progress UI."""
-    element = cl.CustomElement(
-        name="RequestState",
-        props={
-            "stage": stage,
-            "status": status,
-            "progress": max(0, min(100, progress)),
-            "requestKind": request_kind,
-            "requestId": request_id,
-        },
-        display="inline",
-    )
-    await cl.Message(content="", elements=[element]).send()
+    """Emit request progress state via hidden tool step payload."""
+    payload = {
+        "event": "request_state",
+        "stage": stage,
+        "status": status,
+        "progress": max(0, min(100, progress)),
+        "requestKind": request_kind,
+        "requestId": request_id,
+    }
+    async with cl.Step(name="State", type="tool") as step:
+        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
 
 
 async def send_credits_state(profile: UserProfile) -> None:
     """Emit credits state for static frontend counter."""
     limit = credit_manager.get_daily_limit(profile)
-    element = cl.CustomElement(
-        name="CreditsState",
-        props={
-            "balance": profile.credits_balance,
-            "dailyLimit": limit,
-            "status": credit_manager.render_credits_status(profile),
-            "tier": profile.subscription_tier.value,
-        },
-        display="inline",
-    )
-    await cl.Message(content="", elements=[element]).send()
+    payload = {
+        "event": "credits_state",
+        "balance": profile.credits_balance,
+        "dailyLimit": limit,
+        "status": credit_manager.render_credits_status(profile),
+        "tier": profile.subscription_tier.value,
+    }
+    async with cl.Step(name="State", type="tool") as step:
+        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
 
 
 async def send_asset_state(asset: Asset) -> None:
     """Emit active server-side asset context for frontend debug/status UI."""
-    element = cl.CustomElement(
-        name="AssetState",
-        props={
-            "symbol": asset.symbol,
-            "pair": asset.pair,
-            "name": asset.name,
-        },
-        display="inline",
-    )
-    await cl.Message(content="", elements=[element]).send()
+    payload = {
+        "event": "asset_state",
+        "symbol": asset.symbol,
+        "pair": asset.pair,
+        "name": asset.name,
+    }
+    async with cl.Step(name="State", type="tool") as step:
+        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
 
 
 class WidgetBatch:
