@@ -48,6 +48,16 @@ interface RequestProgressState {
   requestKind: string;
 }
 
+interface RequestTraceCard {
+  requestId: string;
+  requestKind: string;
+  status: string;
+  progress: number;
+  stages: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 /**
  * ChatView — full-screen chat interface with sidebar.
  *
@@ -217,6 +227,67 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     () => flattenMessages(messages, elements),
     [messages, elements],
   );
+
+  const requestCards = useMemo(() => {
+    const traces = new Map<string, RequestTraceCard>();
+
+    for (let idx = 0; idx < (elements ?? []).length; idx += 1) {
+      const el = elements[idx];
+      if (el?.type !== "custom" || el.name !== "RequestState") continue;
+      const props = (el as any).props ?? {};
+      const requestId = String(props.requestId || `request-${idx}`);
+      const stage = String(props.stage || "Processing request");
+      const createdAt = String(el.createdAt || new Date().toISOString());
+
+      const prev = traces.get(requestId);
+      if (!prev) {
+        traces.set(requestId, {
+          requestId,
+          requestKind: String(props.requestKind || "request"),
+          status: String(props.status || "in_progress"),
+          progress: Number(props.progress || 0),
+          stages: [stage],
+          createdAt,
+          updatedAt: createdAt,
+        });
+        continue;
+      }
+
+      const nextStages = prev.stages.includes(stage) ? prev.stages : [...prev.stages, stage];
+      traces.set(requestId, {
+        ...prev,
+        requestKind: String(props.requestKind || prev.requestKind),
+        status: String(props.status || prev.status),
+        progress: Number(props.progress || prev.progress),
+        stages: nextStages,
+        updatedAt: createdAt,
+      });
+    }
+
+    return Array.from(traces.values()).sort(
+      (a, b) => Date.parse(a.createdAt || "") - Date.parse(b.createdAt || ""),
+    );
+  }, [elements]);
+
+  const timelineItems = useMemo(() => {
+    const messageItems = flatMessages.map((msg) => ({
+      id: `msg-${msg.id}`,
+      kind: "message" as const,
+      createdAt: msg.createdAt,
+      message: msg,
+    }));
+
+    const requestItems = requestCards.map((trace) => ({
+      id: `request-${trace.requestId}`,
+      kind: "request" as const,
+      createdAt: trace.createdAt,
+      trace,
+    }));
+
+    return [...messageItems, ...requestItems].sort(
+      (a, b) => Date.parse(a.createdAt || "") - Date.parse(b.createdAt || ""),
+    );
+  }, [flatMessages, requestCards]);
 
   const latestUserPrompt = useMemo(() => {
     const msg = [...flatMessages].reverse().find((m) => m.type === "user_message");
@@ -600,15 +671,42 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
             </div>
           )}
 
-          {flatMessages.map((msg) => (
-            <ErrorBoundary key={msg.id}>
-              <MessageBubble
-                message={msg}
-                elements={elements}
-                onActionClick={handleMessageAction}
-              />
-            </ErrorBoundary>
-          ))}
+          {timelineItems.map((item) => {
+            if (item.kind === "request") {
+              const title = requestKindTitle(item.trace.requestKind);
+              return (
+                <div key={item.id} className="rx-request-trace" role="status" aria-live="polite">
+                  <div className="rx-request-trace__head">
+                    <span className="rx-request-trace__title">{title}</span>
+                    <span className={`rx-request-trace__status rx-request-trace__status--${item.trace.status}`}>
+                      {item.trace.status === "done" ? "Done" : "In progress"}
+                    </span>
+                  </div>
+                  <div className="rx-request-trace__bar">
+                    <span
+                      className="rx-request-trace__fill"
+                      style={{ width: `${Math.max(0, Math.min(100, item.trace.progress))}%` }}
+                    />
+                  </div>
+                  <ul className="rx-request-trace__stages">
+                    {item.trace.stages.map((stage) => (
+                      <li key={`${item.trace.requestId}-${stage}`}>{stage}</li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            }
+
+            return (
+              <ErrorBoundary key={item.id}>
+                <MessageBubble
+                  message={item.message}
+                  elements={elements}
+                  onActionClick={handleMessageAction}
+                />
+              </ErrorBoundary>
+            );
+          })}
 
           {(loading || !!pendingRequest || backendProgress?.status === "in_progress") &&
             flatMessages.length > 0 && !flatMessages.some((m) => m.streaming) && (
@@ -754,4 +852,13 @@ function MenuIcon() {
       <line x1="3" y1="18" x2="21" y2="18" />
     </svg>
   );
+}
+
+function requestKindTitle(kind: string): string {
+  const map: Record<string, string> = {
+    dashboard: "Dashboard",
+    trade_setup: "Trade Setup",
+    analyze: "Analysis",
+  };
+  return map[kind] || "Request";
 }
