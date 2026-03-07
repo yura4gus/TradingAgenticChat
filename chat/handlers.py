@@ -67,6 +67,43 @@ async def send_widget(html: str, widget_type: str = "", asset: str = ""):
     await cl.Message(content="", elements=[element]).send()
 
 
+async def send_request_state(
+    stage: str,
+    *,
+    status: str = "in_progress",
+    progress: int = 0,
+    request_kind: str = "",
+) -> None:
+    """Emit request progress state for frontend progress UI."""
+    element = cl.CustomElement(
+        name="RequestState",
+        props={
+            "stage": stage,
+            "status": status,
+            "progress": max(0, min(100, progress)),
+            "requestKind": request_kind,
+        },
+        display="inline",
+    )
+    await cl.Message(content="", elements=[element]).send()
+
+
+async def send_credits_state(profile: UserProfile) -> None:
+    """Emit credits state for static frontend counter."""
+    limit = credit_manager.get_daily_limit(profile)
+    element = cl.CustomElement(
+        name="CreditsState",
+        props={
+            "balance": profile.credits_balance,
+            "dailyLimit": limit,
+            "status": credit_manager.render_credits_status(profile),
+            "tier": profile.subscription_tier.value,
+        },
+        display="inline",
+    )
+    await cl.Message(content="", elements=[element]).send()
+
+
 class WidgetBatch:
     """Collect multiple widgets and send them in a single assistant message."""
 
@@ -295,9 +332,11 @@ async def handle_orders_status(asset, profile: UserProfile = None, params: dict 
 
 async def handle_dashboard(asset: Asset, profile: UserProfile):
     """V7.0 core flow: Show auto-widget dashboard for a token."""
+    await send_request_state("AI analyzing market", progress=10, request_kind="dashboard")
     async with cl.Step(name="Dashboard", type="tool") as step:
         step.output = f"Loading dashboard for {asset.symbol}..."
         dashboard = await mcp.get_auto_widgets(asset.symbol)
+    await send_request_state("Collecting signals", progress=45, request_kind="dashboard")
 
     sym = asset.symbol
     # Track whether CSS has already been included so we don't duplicate ~750 lines
@@ -341,6 +380,7 @@ async def handle_dashboard(asset: Asset, profile: UserProfile):
         grid_html = '<div class="rx-widget-grid">' + "".join(cards) + "</div>"
     else:
         grid_html = ""
+    await send_request_state("Preparing widgets", progress=85, request_kind="dashboard")
 
     batch = WidgetBatch()
     if grid_html:
@@ -356,10 +396,17 @@ async def handle_dashboard(asset: Asset, profile: UserProfile):
             )
         ]
     )
+    await send_request_state(
+        "Dashboard ready",
+        status="done",
+        progress=100,
+        request_kind="dashboard",
+    )
 
 
 async def handle_analyze(asset: Asset, profile: UserProfile):
     """Pull one-shot context snapshot and display as widget."""
+    await send_request_state("Collecting context", progress=15, request_kind="analyze")
     async with cl.Step(name="Context Snapshot", type="tool") as step:
         step.output = f"Pulling unified snapshot for {asset.symbol}..."
         snapshot = await build_snapshot(
@@ -372,7 +419,9 @@ async def handle_analyze(asset: Asset, profile: UserProfile):
         await save_coin_context()
 
     html = render_snapshot_html(snapshot)
+    await send_request_state("Preparing widgets", progress=80, request_kind="analyze")
     await send_widget(html, "SNAPSHOT", asset.symbol)
+    await send_request_state("Analysis ready", status="done", progress=100, request_kind="analyze")
 
 
 async def handle_trade_plan(asset: Asset, profile: UserProfile):
@@ -380,8 +429,14 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile):
 
     V7.0 flow: Setup Card → Confirm → Execute
     """
+    await send_request_state("Request accepted", progress=5, request_kind="trade_setup")
     snapshot = cl.user_session.get("last_snapshot")
     if not snapshot or snapshot.asset != asset.symbol:
+        await send_request_state(
+            "Building context snapshot",
+            progress=25,
+            request_kind="trade_setup",
+        )
         async with cl.Step(name="Context Snapshot", type="tool") as step:
             step.output = f"Pulling snapshot for {asset.symbol}..."
             snapshot = await build_snapshot(
@@ -396,6 +451,11 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile):
     trade_agent: BaseAgent = cl.user_session.get("trade_agent")
 
     try:
+        await send_request_state(
+            "Running AI trade analysis",
+            progress=55,
+            request_kind="trade_setup",
+        )
         async with cl.Step(name=trade_agent.persona_name, type="llm") as step:
             step.output = f"{trade_agent.persona_name} analyzing snapshot..."
             plan = await trade_agent.generate_plan(snapshot, profile)
@@ -412,6 +472,7 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile):
 
     cl.user_session.set("pending_plan", plan)
     await save_coin_context()
+    await send_request_state("Preparing setup widgets", progress=85, request_kind="trade_setup")
 
     # Show setup + confirm in a single assistant message
     setup_html = render_setup_card_html(plan, profile)
@@ -445,6 +506,12 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile):
     batch.add_widget(confirm_html, "CONFIRM", asset.symbol)
     batch.add_note("**Ready for execution.** Review the setup above, then confirm or cancel.")
     await batch.send(actions=actions)
+    await send_request_state(
+        "Trade setup ready",
+        status="done",
+        progress=100,
+        request_kind="trade_setup",
+    )
 
 
 async def handle_status():

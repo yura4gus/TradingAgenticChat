@@ -33,6 +33,7 @@ from chat.handlers import (
     handle_status,
     handle_trade_ideas,
     handle_trade_plan,
+    send_credits_state,
     send_widget,
 )
 from chat.session_state import (
@@ -166,6 +167,7 @@ async def on_chat_start():
         profile = create_default_profile()
 
     await update_profile(profile)
+    await send_credits_state(profile)
 
     # Create persona-based agent from profile
     init_agent(profile)
@@ -316,6 +318,7 @@ async def on_message(message: cl.Message):
             extra={"event": "credit_spent", "task": "analyze", "cost": 5},
         )
         await update_profile(profile)
+        await send_credits_state(profile)
         return
 
     if text_lower in ("plan", "trade", "trade plan", "setup"):
@@ -331,6 +334,7 @@ async def on_message(message: cl.Message):
             extra={"event": "credit_spent", "task": "trade_plan", "cost": 5},
         )
         await update_profile(profile)
+        await send_credits_state(profile)
         return
 
     if text_lower in ("status", "position", "positions"):
@@ -349,6 +353,7 @@ async def on_message(message: cl.Message):
     if text_lower in ("reset profile", "re-onboard", "new profile", "reset settings"):
         profile = await run_onboarding()
         await update_profile(profile)
+        await send_credits_state(profile)
         init_agent(profile)
         profile_html = render_profile_update_html(profile)
         await send_widget(profile_html, "PROFILE_UPDATE")
