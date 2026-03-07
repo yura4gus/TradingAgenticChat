@@ -33,6 +33,7 @@ from chat.handlers import (
     handle_status,
     handle_trade_ideas,
     handle_trade_plan,
+    send_asset_state,
     send_credits_state,
     send_widget,
 )
@@ -148,9 +149,17 @@ async def on_chat_start():
     if prev_asset and prev_asset.symbol in KNOWN_ASSETS:
         await save_coin_context(prev_asset.symbol)
 
-    # Determine active asset from chat profile (tab)
+    # Determine active asset from frontend-selected tab first, then chat profile.
+    # Frontend sends selected_asset in userEnv on token switch.
+    user_env = cl.user_session.get("user_env") or {}
+    selected_asset = user_env.get("selected_asset")
     chat_profile = cl.user_session.get("chat_profile")
-    asset_symbol = chat_profile if chat_profile in KNOWN_ASSETS else "ETH"
+    if selected_asset in KNOWN_ASSETS:
+        asset_symbol = selected_asset
+    elif chat_profile in KNOWN_ASSETS:
+        asset_symbol = chat_profile
+    else:
+        asset_symbol = "ETH"
     asset = KNOWN_ASSETS[asset_symbol]
 
     # Init session services (LLM, agents, financial layer)
@@ -167,16 +176,17 @@ async def on_chat_start():
         profile = create_default_profile()
 
     await update_profile(profile)
+    await send_asset_state(asset)
     await send_credits_state(profile)
 
     # Create persona-based agent from profile
     init_agent(profile)
 
     # Check if this is a tab switch back to a previously visited coin
-    user_env = cl.user_session.get("user_env") or {}
     is_resuming = user_env.get("resuming_coin") == "true"
+    is_switching_coin = user_env.get("switching_coin") == "true"
 
-    if not is_resuming:
+    if not is_resuming and not is_switching_coin:
         # Full welcome state with quick actions
         await _show_welcome(asset, profile)
     # When resuming: frontend has cached conversation — no messages needed.
