@@ -13,6 +13,7 @@ from chat.handlers import (
     check_credits,
     handle_dashboard,
     handle_trade_plan,
+    send_credits_state,
     send_widget,
 )
 from chat.session_state import (
@@ -64,6 +65,16 @@ async def _handle_quick_action(action: cl.Action):
         "Quick action triggered",
         extra={"event": "action_callback", "action": action_value},
     )
+
+    if action.name == "qa_daily_alpha":
+        if not await check_credits(profile, "trade_plan"):
+            return
+        await handle_trade_plan(asset, profile)
+        profile = credit_manager.spend(profile, "trade_plan")
+        await update_profile(profile)
+        await send_credits_state(profile)
+        return
+
     template = template_registry.get(action_value)
     if template:
         await _execute_template(template, {}, asset, profile)
@@ -253,6 +264,7 @@ async def on_generate_setup(action: cl.Action):
     # Spend credits only AFTER successful execution
     profile = credit_manager.spend(profile, "trade_plan")
     await update_profile(profile)
+    await send_credits_state(profile)
 
 
 @cl.action_callback("apply_setup")
@@ -407,6 +419,7 @@ async def _execute_template(template, params: dict, asset: Asset, profile: UserP
         },
     )
     await update_profile(profile)
+    await send_credits_state(profile)
 
     if profile.credits_balance <= 5 and profile.credits_balance > 0:
         if profile.deposit_amount_usd < 100:

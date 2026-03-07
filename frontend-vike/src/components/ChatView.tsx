@@ -41,6 +41,13 @@ interface SavedSession {
   timestamp: string;
 }
 
+interface RequestProgressState {
+  stage: string;
+  progress: number;
+  status: string;
+  requestKind: string;
+}
+
 /**
  * ChatView — full-screen chat interface with sidebar.
  *
@@ -89,6 +96,9 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [progressStep, setProgressStep] = useState(0);
+  const [pendingRequest, setPendingRequest] = useState<{ label: string; startedAt: number } | null>(null);
+  const [creditsLabel, setCreditsLabel] = useState("--");
+  const [backendProgress, setBackendProgress] = useState<RequestProgressState | null>(null);
 
   // Per-coin message cache — survives tab switches, stores full message
   // state for each coin so switching back restores the conversation.
@@ -149,24 +159,57 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, actions, askUser]);
 
+  const pushLocalUserBubble = useCallback((text: string) => {
+    setMessages((prev: any[]) => [
+      ...prev,
+      {
+        id: uuid(),
+        name: "You",
+        type: "user_message",
+        output: text,
+        createdAt: new Date().toISOString(),
+      },
+    ]);
+  }, [setMessages]);
+
+  const actionLabel = useCallback((action: IAction) => {
+    const byName: Record<string, string> = {
+      show_dashboard: "Dashboard",
+      qa_daily_alpha: "Trade Setup",
+      generate_setup: "Trade Setup",
+      qa_sentiment: "Market Mood",
+      qa_whale_tracker: "Whale Moves",
+      qa_btc_analysis: "Full Analysis",
+      qa_trade_ideas: "Trade Ideas",
+      qa_compare: "Compare",
+    };
+    return byName[action.name] || action.label || "Action";
+  }, []);
+
   // Handle askUser action button click
   const handleAskAction = useCallback(
     (action: IAction) => {
+      const label = actionLabel(action);
+      pushLocalUserBubble(label);
+      setPendingRequest({ label, startedAt: Date.now() });
       if (askUser?.callback) {
         askUser.callback(action);
       }
     },
-    [askUser],
+    [actionLabel, askUser, pushLocalUserBubble],
   );
 
   // Handle regular message-attached action click (via API callAction)
   const handleMessageAction = useCallback(
     (action: IAction) => {
+      const label = actionLabel(action);
+      pushLocalUserBubble(label);
+      setPendingRequest({ label, startedAt: Date.now() });
       if (apiClient && sessionId) {
         apiClient.callAction(action, sessionId);
       }
     },
-    [apiClient, sessionId],
+    [actionLabel, apiClient, pushLocalUserBubble, sessionId],
   );
 
   // Flatten nested steps into a linear message list for display.
@@ -180,21 +223,66 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     return msg?.output?.toLowerCase() || "";
   }, [flatMessages]);
 
+  useEffect(() => {
+    let latestCredits: string | null = null;
+    let latestProgress: RequestProgressState | null = null;
+
+    for (const el of elements ?? []) {
+      if (el?.type !== "custom") continue;
+      if (el.name === "CreditsState") {
+        const status = (el as any).props?.status;
+        if (typeof status === "string" && status.trim()) {
+          latestCredits = status.trim();
+        }
+      }
+      if (el.name === "RequestState") {
+        const props = (el as any).props ?? {};
+        latestProgress = {
+          stage: String(props.stage || "Analyzing request"),
+          progress: Number(props.progress || 0),
+          status: String(props.status || "in_progress"),
+          requestKind: String(props.requestKind || ""),
+        };
+      }
+    }
+
+    if (latestCredits) {
+      setCreditsLabel(latestCredits);
+    }
+    if (latestProgress) {
+      setBackendProgress(latestProgress);
+      if (latestProgress.status === "done") {
+        setPendingRequest(null);
+      }
+    }
+  }, [elements]);
+
   const progressStages = useMemo(() => {
-    if (latestUserPrompt.includes("dashboard") || latestUserPrompt.includes("widgets")) {
+    if (backendProgress?.requestKind === "dashboard") {
+      return ["AI analyzing market", "Collecting signals", "Building dashboard", "Preparing widgets"];
+    }
+    if (backendProgress?.requestKind === "trade_setup") {
+      return ["Request accepted", "Building context snapshot", "Running AI trade analysis", "Preparing setup widgets"];
+    }
+    if (backendProgress?.requestKind === "analyze") {
+      return ["Collecting context", "Preparing widgets", "Analysis ready"];
+    }
+
+    const prompt = pendingRequest?.label.toLowerCase() || latestUserPrompt;
+    if (prompt.includes("dashboard") || prompt.includes("widgets")) {
       return ["Syncing market feeds", "Building dashboard cards", "Composing compact layout"];
     }
-    if (latestUserPrompt.includes("plan") || latestUserPrompt.includes("setup") || latestUserPrompt.includes("trade")) {
+    if (prompt.includes("plan") || prompt.includes("setup") || prompt.includes("trade")) {
       return ["Collecting context snapshot", "Running AI trade analysis", "Building execution widgets"];
     }
-    if (latestUserPrompt.includes("analy") || latestUserPrompt.includes("snapshot")) {
+    if (prompt.includes("analy") || prompt.includes("snapshot")) {
       return ["Fetching context sources", "Calculating indicators", "Rendering final report"];
     }
     return ["Analyzing request", "Generating answer", "Rendering widgets"];
-  }, [latestUserPrompt]);
+  }, [backendProgress, latestUserPrompt, pendingRequest]);
 
   useEffect(() => {
-    if (!loading) {
+    if (!loading && !pendingRequest) {
       setProgressStep(0);
       return;
     }
@@ -206,19 +294,18 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       });
     }, 900);
     return () => clearInterval(timer);
-  }, [loading, progressStages]);
+  }, [loading, pendingRequest, progressStages]);
 
-  const creditsLabel = useMemo(() => {
-    for (let i = flatMessages.length - 1; i >= 0; i -= 1) {
-      const text = flatMessages[i].output || "";
-      if (!/credit/i.test(text)) continue;
-      const lineMatch = text.match(/credits?:\s*([^\n]+)/i);
-      if (lineMatch?.[1]) return lineMatch[1].trim();
-      const numberMatch = text.match(/(\d+)\s*(credits?|cr)/i);
-      if (numberMatch?.[1]) return `${numberMatch[1]} cr`;
+  useEffect(() => {
+    if (!pendingRequest) return;
+    const pendingTs = pendingRequest.startedAt;
+    const hasAssistantAfterPending = flatMessages.some(
+      (m) => m.type !== "user_message" && Date.parse(m.createdAt || "") >= pendingTs,
+    );
+    if (hasAssistantAfterPending && !loading) {
+      setPendingRequest(null);
     }
-    return "--";
-  }, [flatMessages]);
+  }, [flatMessages, loading, pendingRequest]);
 
   // Save current session to localStorage before switching away
   const saveCurrentSession = useCallback(() => {
@@ -358,6 +445,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       if (!content.trim()) return;
 
       if (askUser && askUser.spec.type === "text") {
+        setPendingRequest({ label: content.trim(), startedAt: Date.now() });
         askUser.callback({
           id: uuid(),
           name: "User",
@@ -369,6 +457,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       }
 
       if (disabled) return;
+      setPendingRequest({ label: content.trim(), startedAt: Date.now() });
       const message = {
         id: uuid(),
         name: "User",
@@ -521,16 +610,21 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
             </ErrorBoundary>
           ))}
 
-          {loading && flatMessages.length > 0 && !flatMessages.some((m) => m.streaming) && (
+          {(loading || !!pendingRequest || backendProgress?.status === "in_progress") &&
+            flatMessages.length > 0 && !flatMessages.some((m) => m.streaming) && (
             <div className="rx-chat__progress" aria-live="polite">
               <div className="rx-chat__progress-head">
                 <span className="rx-chat__thinking-icon" />
-                <span className="rx-chat__thinking-text">AI is working on your request</span>
+                <span className="rx-chat__thinking-text">
+                  {backendProgress?.stage || "AI is working on your request"}
+                </span>
               </div>
               <div className="rx-chat__progress-bar">
                 <span
                   className="rx-chat__progress-fill"
-                  style={{ width: `${((progressStep + 1) / progressStages.length) * 100}%` }}
+                  style={{
+                    width: `${backendProgress?.progress || ((progressStep + 1) / progressStages.length) * 100}%`,
+                  }}
                 />
               </div>
               <ul className="rx-chat__progress-list">
