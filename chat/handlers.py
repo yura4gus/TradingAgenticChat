@@ -107,6 +107,20 @@ async def send_credits_state(profile: UserProfile) -> None:
     await cl.Message(content="", elements=[element]).send()
 
 
+async def send_asset_state(asset: Asset) -> None:
+    """Emit active server-side asset context for frontend debug/status UI."""
+    element = cl.CustomElement(
+        name="AssetState",
+        props={
+            "symbol": asset.symbol,
+            "pair": asset.pair,
+            "name": asset.name,
+        },
+        display="inline",
+    )
+    await cl.Message(content="", elements=[element]).send()
+
+
 class WidgetBatch:
     """Collect multiple widgets and send them in a single assistant message."""
 

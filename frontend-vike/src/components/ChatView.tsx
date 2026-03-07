@@ -109,6 +109,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   const [pendingRequest, setPendingRequest] = useState<{ label: string; startedAt: number } | null>(null);
   const [creditsLabel, setCreditsLabel] = useState("--");
   const [backendProgress, setBackendProgress] = useState<RequestProgressState | null>(null);
+  const [serverAssetLabel, setServerAssetLabel] = useState("--");
 
   // Per-coin message cache — survives tab switches, stores full message
   // state for each coin so switching back restores the conversation.
@@ -297,6 +298,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   useEffect(() => {
     let latestCredits: string | null = null;
     let latestProgress: RequestProgressState | null = null;
+    let latestAssetLabel: string | null = null;
 
     for (const el of elements ?? []) {
       if (el?.type !== "custom") continue;
@@ -315,6 +317,12 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
           requestKind: String(props.requestKind || ""),
         };
       }
+      if (el.name === "AssetState") {
+        const props = (el as any).props ?? {};
+        const symbol = String(props.symbol || "").toUpperCase();
+        const pair = String(props.pair || "").toUpperCase();
+        latestAssetLabel = symbol && pair ? `${symbol} (${pair})` : symbol || null;
+      }
     }
 
     if (latestCredits) {
@@ -325,6 +333,9 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       if (latestProgress.status === "done") {
         setPendingRequest(null);
       }
+    }
+    if (latestAssetLabel) {
+      setServerAssetLabel(latestAssetLabel);
     }
   }, [elements]);
 
@@ -483,7 +494,13 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
         if (switchCountRef.current !== currentSwitch) return;
         connectFnRef.current({
           transports: ["websocket"],
-          userEnv: resuming ? { resuming_coin: "true" } : {},
+          userEnv: {
+            selected_asset: symbol,
+            switching_coin: "true",
+            // Suppress welcome auto-message on any token switch.
+            resuming_coin: "true",
+            has_cached_messages: resuming ? "true" : "false",
+          },
         });
       }, 100);
     },
@@ -654,6 +671,9 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
           {!compact && tokenCount > 0 && (
             <span className="rx-chat__tokens">{tokenCount} tokens</span>
           )}
+          <span className="rx-chat__server-asset" title="Server-side asset context">
+            Server: {serverAssetLabel}
+          </span>
           <span className="rx-chat__credits" title="Credit balance">
             Credits: {creditsLabel}
           </span>

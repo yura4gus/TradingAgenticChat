@@ -91,6 +91,17 @@
   white-space: nowrap;
 }
 
+.rx-chat__server-asset {
+  @include text-s-regular;
+  color: $faint-weak-down;
+  font-family: $font-mono;
+  background: rgba($base-weak, 0.06);
+  border: 1px solid $border-subtle;
+  border-radius: $radius-pill;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
 // ─── Connection status ──────────────────────────────────────────────
 
 .rx-status {
