@@ -10,6 +10,7 @@ that generates realistic, context-aware widget data.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from typing import TYPE_CHECKING
 
@@ -192,7 +193,7 @@ class MCPOrchestrator:
                 rsi_daily=28,
                 dominance=58.0,
             ),
-            meta=CardMeta(source_count=12, updated_ago="2m ago", confidence=72, data_source="demo"),
+            meta=CardMeta(source_count=0, updated_ago="demo — no live data", confidence=30, data_source="demo"),
         )
 
     async def get_whale_tracker(self, asset: str, price_context: str = "") -> WhaleTrackerCard:
@@ -323,7 +324,7 @@ class MCPOrchestrator:
             outflow_24h=flows["outflow"],
             net_flow_24h=flows["net"],
             notable_txs=txs,
-            meta=CardMeta(confidence=85, updated_ago="5m ago", data_source="demo"),
+            meta=CardMeta(confidence=30, updated_ago="demo — no live data", data_source="demo"),
         )
 
     async def get_token_onchain(self, asset: str) -> TokenOnchainCard:
@@ -357,7 +358,7 @@ class MCPOrchestrator:
                 {"icon": "x", "text": "No audit"},
             ],
             safety_score=72,
-            meta=CardMeta(confidence=75, updated_ago="10m ago", data_source="demo"),
+            meta=CardMeta(confidence=25, updated_ago="demo — no live data", data_source="demo"),
         )
 
     async def get_narrative_pulse(self, narrative: str = "Market") -> NarrativePulseCard:
@@ -382,7 +383,7 @@ class MCPOrchestrator:
             pattern="XMR leads -> ZEC follows in 24-48h (82%)",
             insight="SCRT hasn't caught up yet. Historical lag: 3-5 days",
             suggested_play="SCRT Catch-up Play",
-            meta=CardMeta(confidence=68, updated_ago="1h ago", data_source="demo"),
+            meta=CardMeta(confidence=25, updated_ago="demo — no live data", data_source="demo"),
         )
 
     async def get_portfolio_analysis(self, user_id: str) -> PortfolioAnalysisCard:
@@ -419,7 +420,7 @@ class MCPOrchestrator:
                     reason="Add SOL (lower correlation)",
                 ),
             ],
-            meta=CardMeta(confidence=80, updated_ago="just now", data_source="demo"),
+            meta=CardMeta(confidence=25, updated_ago="demo — no live data", data_source="demo"),
         )
 
     async def get_btc_analysis(self, asset: str = "BTC") -> BtcAnalysisCard:
@@ -629,7 +630,7 @@ class MCPOrchestrator:
             mood_label=d["mood_label"],
             key_levels=d["levels"],
             scenarios=d["scenarios"],
-            meta=CardMeta(confidence=65, updated_ago="15m ago", data_source="demo"),
+            meta=CardMeta(confidence=25, updated_ago="demo — no live data", data_source="demo"),
         )
 
     async def get_quick_stats(self, asset: str) -> QuickStatsCard:
@@ -746,7 +747,7 @@ class MCPOrchestrator:
             rank=s["rank"],
             circulating_supply=s["supply"],
             fdv=s["fdv"],
-            meta=CardMeta(confidence=95, updated_ago="live", data_source="demo"),
+            meta=CardMeta(confidence=25, updated_ago="demo — no live data", data_source="demo"),
         )
 
     async def get_flow_pressure(self, asset: str, price_context: str = "") -> FlowPressureCard:
@@ -959,7 +960,7 @@ class MCPOrchestrator:
             flows=d["flows"],
             large_orders_buy=d["large_buy"],
             large_orders_sell=d["large_sell"],
-            meta=CardMeta(confidence=78, updated_ago="live", data_source="demo"),
+            meta=CardMeta(confidence=25, updated_ago="demo — no live data", data_source="demo"),
         )
 
     async def get_levels(self, asset: str, price_context: str = "") -> LevelsCard:
@@ -1196,7 +1197,7 @@ class MCPOrchestrator:
             nearest_support=nearest_s,
             nearest_resistance=nearest_r,
             range_pct=round(range_pct, 1),
-            meta=CardMeta(confidence=82, updated_ago="2m ago", data_source="demo"),
+            meta=CardMeta(confidence=25, updated_ago="demo — no live data", data_source="demo"),
         )
 
     async def get_indicators(self, asset: str, timeframe: str = "1h", price_context: str = "") -> IndicatorsCard:
@@ -1402,21 +1403,32 @@ class MCPOrchestrator:
                     timeframe=timeframe,
                 ),
             ],
-            meta=CardMeta(confidence=75, updated_ago="live", data_source="demo"),
+            meta=CardMeta(confidence=25, updated_ago="demo — no live data", data_source="demo"),
         )
 
     async def get_auto_widgets(self, asset: str) -> dict:
-        """V7.0 core flow: fetch all dashboard widgets for a token in parallel.
+        """V7.0 core flow: fetch all dashboard widgets for a token.
 
-        Returns dict of widget_type -> card for the auto-widget dashboard.
-        In production these are parallel async MCP calls.
+        Uses Phase 1/2 pattern: QUICK_STATS first to anchor price,
+        then remaining widgets in parallel with price context.
         """
+        # Phase 1: QUICK_STATS first to get price anchor
         quick_stats = await self.get_quick_stats(asset)
-        flow = await self.get_flow_pressure(asset)
-        mood = await self.get_market_mood(asset)
-        levels = await self.get_levels(asset)
-        indicators = await self.get_indicators(asset)
-        whales = await self.get_whale_tracker(asset)
+        price_context = (
+            f"Current {asset} price: ${quick_stats.price:,.2f}, "
+            f"24h change: {quick_stats.change_24h_pct:+.1f}%, "
+            f"market cap: ${quick_stats.market_cap:,.0f}. "
+            f"Use this price as the anchor for all levels, flows, and analysis."
+        )
+
+        # Phase 2: remaining widgets in parallel with price context
+        flow, mood, levels, indicators, whales = await asyncio.gather(
+            self.get_flow_pressure(asset, price_context=price_context),
+            self.get_market_mood(asset, price_context=price_context),
+            self.get_levels(asset, price_context=price_context),
+            self.get_indicators(asset, price_context=price_context),
+            self.get_whale_tracker(asset, price_context=price_context),
+        )
 
         return {
             "QUICK_STATS": quick_stats,
@@ -1482,7 +1494,7 @@ class MCPOrchestrator:
         return [
             {
                 "type": "ONCHAIN_EVENT",
-                "age": "2m ago",
+                "age": "demo",
                 "content": OnchainEventCard(
                     description="$45M moved to Hyperliquid",
                     amount_usd=45_000_000,
@@ -1492,7 +1504,7 @@ class MCPOrchestrator:
             },
             {
                 "type": "NEWS",
-                "age": "15m ago",
+                "age": "demo",
                 "content": NewsCard(
                     headline="Fed holds rates steady",
                     impact="medium",
@@ -1502,12 +1514,12 @@ class MCPOrchestrator:
             },
             {
                 "type": "SETUP",
-                "age": "1h ago",
+                "age": "demo",
                 "content": SetupCard(
                     asset="BTC",
                     side="BUY",
                     thesis_short="Breakout + Pressure up",
-                    entry_price=100_200,
+                    entry_price=86_500,
                     sl_pct=5,
                     tp_pct=5.8,
                     confidence=78,

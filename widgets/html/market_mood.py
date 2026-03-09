@@ -19,8 +19,8 @@ def render_market_mood_html(card: MarketMoodCard, include_styles: bool = True) -
         icon="🎭",
         title="MARKET MOOD",
         asset=card.asset,
-        badge="Live" if card.meta.updated_ago in ("live", "2m ago") else card.meta.updated_ago,
-        badge_variant="live",
+        badge=card.meta.updated_ago if card.meta.updated_ago else card.meta.data_source or "—",
+        badge_variant="live" if card.meta.data_source in ("mcp", "llm") else "neutral",
     )
 
     score = card.mood.score
