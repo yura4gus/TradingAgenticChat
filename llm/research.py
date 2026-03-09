@@ -27,23 +27,40 @@ _SUMMARY_MAX_TOKENS = 500
 
 _RESEARCH_SYSTEM_PROMPT = """\
 You are a crypto market research AI inside the RateXAI trading terminal.
-Your role is to generate realistic, data-informed market analysis.
+Your role is to provide LIVE, real-time market analysis using current public data.
 
-Rules:
-- Use your knowledge of crypto markets, recent trends, and on-chain patterns
-- Generate plausible, internally consistent data points
-- All prices, volumes, and metrics should be realistic for the current market
-- Be specific: use real protocol names, real exchange names, plausible addresses
+CRITICAL DATA RULES:
+- You MUST use real, current market data. Search your knowledge for the latest \
+prices, volumes, market caps, and metrics from public sources (CoinGecko, \
+CoinMarketCap, Binance, DeFiLlama, Glassnode, etc.)
+- All prices MUST reflect the actual current market. Do NOT invent prices.
+- All volumes, market caps, supplies, and rankings must be real and current.
+- Use real protocol names, real exchange names, real on-chain addresses where possible.
+- If a price context is provided (e.g. "Current SOL price: $128"), you MUST use \
+that exact price as the anchor for ALL derived values in the widget.
+
+PRICE CONSISTENCY:
+- Support levels: BELOW the current price (typically 1-15% below)
+- Resistance levels: ABOVE the current price (typically 1-15% above)
+- Indicator values like EMA/SMA: within 5% of the current price
+- Never generate levels that are 2x or 0.5x the given price
+
+METADATA RULES:
+- "source_count": number of distinct data sources you are synthesizing (e.g. 5)
+- "updated_ago": MUST reflect actual data freshness. Use "AI-sourced" if you \
+are generating from training knowledge. NEVER use fake timestamps like "2m ago" \
+or "live" unless the data truly is live.
+- "confidence": your honest confidence in the data accuracy (0-100). \
+Lower if data may be stale or estimated.
+
+TIMESTAMP / FRESHNESS:
+- If you know the data is from your training set, say "AI-estimated" not "live"
+- If real-time data was provided in context, you may say "just now" or "live"
+- Be honest. Never fake freshness.
+
+OUTPUT FORMAT:
 - Output ONLY valid JSON matching the requested schema, no extra text
 - Do NOT wrap the JSON in markdown code blocks
-- If you don't know exact current prices, use your best estimate and be consistent
-- CRITICAL: If a price context is provided (e.g. "Current SOL price: $98.42"), \
-you MUST use that exact price as the anchor. All support/resistance levels, \
-indicator values, and flow amounts must be consistent with that price. \
-Never generate levels that are 2x or 0.5x the given price.
-- For support levels: generate values BELOW the current price (typically 1-15% below)
-- For resistance levels: generate values ABOVE the current price (typically 1-15% above)
-- For indicator values like EMA/SMA: keep them within 5% of the current price
 """
 
 _FOLLOWUP_SYSTEM_PROMPT = """\
@@ -205,7 +222,7 @@ WIDGET_SCHEMAS: dict[str, str] = {
     "dominance": float or null,
     "etf_flow_7d": float or null
   },
-  "meta": {"source_count": int, "updated_ago": "string", "confidence": int (0-100)}
+  "meta": {"source_count": int, "updated_ago": "string (HONEST freshness: 'AI-estimated'/'just now'/'live' — never fake)", "confidence": int (0-100, honest assessment)}
 }""",
 
     "WHALE_TRACKER": """{
@@ -220,7 +237,7 @@ WIDGET_SCHEMAS: dict[str, str] = {
     {"address_short": "string", "destination": "string", "amount_usd": float,
      "signal": "string", "signal_icon": "warning|check|question"}
   ],
-  "meta": {"source_count": int, "updated_ago": "string", "confidence": int}
+  "meta": {"source_count": int, "updated_ago": "string (HONEST freshness: 'AI-estimated'/'just now'/'live' — never fake)", "confidence": int (0-100, honest assessment)}
 }""",
 
     "QUICK_STATS": """{
@@ -234,7 +251,7 @@ WIDGET_SCHEMAS: dict[str, str] = {
   "rank": int,
   "circulating_supply": float,
   "fdv": float (USD),
-  "meta": {"source_count": int, "updated_ago": "string", "confidence": int}
+  "meta": {"source_count": int, "updated_ago": "string (HONEST freshness: 'AI-estimated'/'just now'/'live' — never fake)", "confidence": int (0-100, honest assessment)}
 }""",
 
     "FLOW_PRESSURE": """{
@@ -247,7 +264,7 @@ WIDGET_SCHEMAS: dict[str, str] = {
   ],
   "large_orders_buy": int,
   "large_orders_sell": int,
-  "meta": {"source_count": int, "updated_ago": "string", "confidence": int}
+  "meta": {"source_count": int, "updated_ago": "string (HONEST freshness: 'AI-estimated'/'just now'/'live' — never fake)", "confidence": int (0-100, honest assessment)}
 }""",
 
     "LEVELS": """{
@@ -260,7 +277,7 @@ WIDGET_SCHEMAS: dict[str, str] = {
   "nearest_support": float,
   "nearest_resistance": float,
   "range_pct": float,
-  "meta": {"source_count": int, "updated_ago": "string", "confidence": int}
+  "meta": {"source_count": int, "updated_ago": "string (HONEST freshness: 'AI-estimated'/'just now'/'live' — never fake)", "confidence": int (0-100, honest assessment)}
 }""",
 
     "INDICATORS": """{
@@ -274,7 +291,7 @@ WIDGET_SCHEMAS: dict[str, str] = {
     {"name": "string", "value": "string",
      "signal": "bullish|bearish|neutral|overbought|oversold", "timeframe": "string"}
   ],
-  "meta": {"source_count": int, "updated_ago": "string", "confidence": int}
+  "meta": {"source_count": int, "updated_ago": "string (HONEST freshness: 'AI-estimated'/'just now'/'live' — never fake)", "confidence": int (0-100, honest assessment)}
 }""",
 
     "TOKEN_ONCHAIN": """{
@@ -288,7 +305,7 @@ WIDGET_SCHEMAS: dict[str, str] = {
   ],
   "risk_flags": [{"flag": "string", "severity": "low|medium|high"}],
   "safety_score": int (0-100),
-  "meta": {"source_count": int, "updated_ago": "string", "confidence": int}
+  "meta": {"source_count": int, "updated_ago": "string (HONEST freshness: 'AI-estimated'/'just now'/'live' — never fake)", "confidence": int (0-100, honest assessment)}
 }""",
 
     "NARRATIVE_PULSE": """{
@@ -302,7 +319,7 @@ WIDGET_SCHEMAS: dict[str, str] = {
   "pattern": "string",
   "insight": "string",
   "suggested_play": "string",
-  "meta": {"source_count": int, "updated_ago": "string", "confidence": int}
+  "meta": {"source_count": int, "updated_ago": "string (HONEST freshness: 'AI-estimated'/'just now'/'live' — never fake)", "confidence": int (0-100, honest assessment)}
 }""",
 
     "BTC_ANALYSIS": """{
@@ -319,7 +336,7 @@ WIDGET_SCHEMAS: dict[str, str] = {
   "scenarios": [
     {"name": "Base|Bear|Bull", "probability_pct": int, "description": "string", "emoji": "string"}
   ],
-  "meta": {"source_count": int, "updated_ago": "string", "confidence": int}
+  "meta": {"source_count": int, "updated_ago": "string (HONEST freshness: 'AI-estimated'/'just now'/'live' — never fake)", "confidence": int (0-100, honest assessment)}
 }""",
 
     "IDEA_CARD": """{
@@ -397,6 +414,6 @@ WIDGET_SCHEMAS: dict[str, str] = {
   "rebalance_suggestions": [
     {"action": "string", "reason": "string"}
   ],
-  "meta": {"source_count": int, "updated_ago": "string", "confidence": int}
+  "meta": {"source_count": int, "updated_ago": "string (HONEST freshness: 'AI-estimated'/'just now'/'live' — never fake)", "confidence": int (0-100, honest assessment)}
 }""",
 }
