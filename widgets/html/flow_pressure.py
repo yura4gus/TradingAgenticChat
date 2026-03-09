@@ -84,5 +84,6 @@ def render_flow_pressure_html(card: FlowPressureCard, include_styles: bool = Tru
         body_html=body,
         meta=meta,
         asset=card.asset,
+        data_source=card.meta.data_source,
     )
     return widget.to_html(include_styles=include_styles)

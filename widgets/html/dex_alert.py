@@ -83,6 +83,7 @@ def render_dex_alert_html(card: DexAlertCard, include_styles: bool = True) -> st
         meta=meta,
         actions=actions,
         asset=card.asset,
+        data_source=card.meta.data_source,
         extra_classes=["rx-widget--inline"],
     )
     return widget.to_html(include_styles=include_styles)
