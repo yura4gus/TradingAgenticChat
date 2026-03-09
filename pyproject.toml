@@ -1,6 +1,6 @@
 [project]
 name = "ratexai-trading-chat"
-version = "0.2.0"
+version = "0.3.0"
 description = "RateXAI Trading Chat Library — embeddable Chainlit-based agentic trading interface"
 requires-python = ">=3.11"
 dependencies = [
