@@ -1825,7 +1825,19 @@ async def handle_pre_trade(asset: Asset, profile: UserProfile, params: dict):
         request_id=request_id,
         asset_symbol=asset.symbol,
     )
-    confirm_data = MockScenarios(asset=asset.symbol).confirm_data(trade_plan)
+    from widgets.html.confirm import ConfirmData as _ConfirmData
+    _avg_entry = trade_plan.avg_entry_price()
+    confirm_data = _ConfirmData(
+        asset=trade_plan.asset,
+        side=trade_plan.side.value if hasattr(trade_plan.side, "value") else trade_plan.side,
+        entry_price=round(_avg_entry, 2),
+        stop_loss=trade_plan.stop_loss,
+        take_profits=[{"price": tp.price, "label": tp.label} for tp in trade_plan.take_profits],
+        allocation_pct=trade_plan.allocation_pct,
+        allocation_usd=round(profile.credits_balance * trade_plan.allocation_pct / 100, 2),
+        risk_reward=trade_plan.expected_rr,
+        plan_id=trade_plan.plan_id,
+    )
     confirm_data = validate_widget_payload("CONFIRM", confirm_data)
     await send_widget(render_confirm_html(confirm_data), "CONFIRM", asset.symbol)
 
