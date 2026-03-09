@@ -6,18 +6,26 @@ HTML widget via Chainlit CustomElement.
 
 from __future__ import annotations
 
+import json
 import re
+import time
 import uuid
+from datetime import datetime, timezone
 
 import chainlit as cl
 
 from agents.base import BaseAgent
+from chat.pipeline import ChatPipeline
 from chat.session_state import (
+    KNOWN_ASSETS,
     credit_manager,
     mcp,
     save_coin_context,
     update_profile,
 )
+from chat.billing import run_billed
+from credits.manager import TASK_COSTS
+from chat.widget_contracts import validate_widget_payload
 from context.snapshot import build_snapshot
 from logging_config import get_logger
 from mock.scenarios import MockScenarios
@@ -48,6 +56,7 @@ from widgets.html import (
 )
 
 logger = get_logger(__name__)
+chat_pipeline = ChatPipeline()
 
 # ---------------------------------------------------------------------------
 # HTML widget message helper
@@ -55,17 +64,17 @@ logger = get_logger(__name__)
 
 
 async def send_widget(html: str, widget_type: str = "", asset: str = ""):
-    """Send a widget as a Chainlit CustomElement (rich HTML)."""
+    """Send a widget as inline HTML content.
+
+    We render widget HTML directly in message content instead of relying
+    only on CustomElement->forId binding, because some runtime/frontend
+    combinations may not attach ``forId`` for empty-content messages.
+    """
     logger.info(
         "Widget rendered",
         extra={"event": "widget_rendered", "widget_type": widget_type, "asset": asset},
     )
-    element = cl.CustomElement(
-        name="WidgetCard",
-        props={"html": html, "widgetType": widget_type, "asset": asset},
-        display="inline",
-    )
-    await cl.Message(content="", elements=[element]).send()
+    await cl.Message(content=html).send()
 
 
 async def send_request_state(
@@ -75,50 +84,269 @@ async def send_request_state(
     progress: int = 0,
     request_kind: str = "",
     request_id: str = "",
+    asset_symbol: str = "",
 ) -> None:
-    """Emit request progress state for frontend progress UI."""
-    element = cl.CustomElement(
-        name="RequestState",
-        props={
-            "stage": stage,
-            "status": status,
-            "progress": max(0, min(100, progress)),
-            "requestKind": request_kind,
-            "requestId": request_id,
-        },
-        display="inline",
-    )
-    await cl.Message(content="", elements=[element]).send()
+    """Emit request progress state via hidden tool step payload."""
+    resolved_symbol = (asset_symbol or "").upper()
+    request_asset_map = cl.user_session.get("request_asset_map", {}) or {}
+
+    if request_id and not resolved_symbol:
+        resolved_symbol = str(request_asset_map.get(request_id, "")).upper()
+    if not resolved_symbol:
+        active_asset: Asset | None = cl.user_session.get("asset")
+        resolved_symbol = active_asset.symbol if active_asset else ""
+    if request_id and resolved_symbol:
+        request_asset_map[request_id] = resolved_symbol
+        cl.user_session.set("request_asset_map", request_asset_map)
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    prev_request_state = cl.user_session.get("request_state") or {}
+    created_at = prev_request_state.get("createdAt") if prev_request_state.get("requestId") == request_id else now_iso
+
+    request_state = {
+        "requestId": request_id,
+        "requestKind": request_kind,
+        "stage": stage,
+        "status": status,
+        "progress": max(0, min(100, progress)),
+        "assetSymbol": resolved_symbol,
+        "createdAt": created_at,
+        "updatedAt": now_iso,
+    }
+    cl.user_session.set("request_state", request_state)
+    by_coin = cl.user_session.get("request_states_by_coin", {}) or {}
+    if resolved_symbol:
+        by_coin[resolved_symbol] = request_state
+        cl.user_session.set("request_states_by_coin", by_coin)
+
+    payload = {
+        "event": "request_state",
+        "stage": stage,
+        "status": status,
+        "progress": max(0, min(100, progress)),
+        "requestKind": request_kind,
+        "requestId": request_id,
+        "assetSymbol": resolved_symbol,
+    }
+    async with cl.Step(name="State", type="tool") as step:
+        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
+
+
+async def send_flow_state(
+    flow: str,
+    *,
+    status: str = "active",
+    asset_symbol: str = "",
+    context: str = "",
+) -> None:
+    """Emit active flow state and persist it per coin."""
+    resolved_symbol = (asset_symbol or "").upper()
+    if not resolved_symbol:
+        active_asset: Asset | None = cl.user_session.get("asset")
+        resolved_symbol = active_asset.symbol if active_asset else ""
+
+    payload = {
+        "event": "flow_state",
+        "flow": flow,
+        "status": status,
+        "assetSymbol": resolved_symbol,
+        "context": context,
+        "updatedAt": datetime.now(timezone.utc).isoformat(),
+    }
+
+    cl.user_session.set("flow_state", payload)
+    by_coin = cl.user_session.get("flow_states_by_coin", {}) or {}
+    if resolved_symbol:
+        by_coin[resolved_symbol] = payload
+        cl.user_session.set("flow_states_by_coin", by_coin)
+
+    async with cl.Step(name="State", type="tool") as step:
+        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
+
+
+def _widget_completeness(payloads: dict[str, object]) -> dict[str, float]:
+    result: dict[str, float] = {}
+    for key, payload in payloads.items():
+        if hasattr(payload, "model_dump"):
+            data = payload.model_dump()
+        elif isinstance(payload, dict):
+            data = payload
+        elif hasattr(payload, "__dict__"):
+            data = vars(payload)
+        else:
+            result[key] = 1.0
+            continue
+
+        if not isinstance(data, dict) or not data:
+            result[key] = 0.0
+            continue
+
+        total = 0
+        filled = 0
+        for value in data.values():
+            total += 1
+            if value is None:
+                continue
+            if isinstance(value, str) and not value.strip():
+                continue
+            if isinstance(value, (list, dict)) and len(value) == 0:
+                continue
+            filled += 1
+        result[key] = round(filled / max(1, total), 3)
+    return result
+
+
+async def send_pipeline_summary(
+    *,
+    run_id: str,
+    scenario: str,
+    asset_symbol: str,
+    status: str,
+    stage_metrics_ms: dict[str, int] | None = None,
+    widget_completeness: dict[str, float] | None = None,
+    error: str | None = None,
+    persist: bool = True,
+) -> None:
+    symbol = (asset_symbol or "").upper()
+    payload = {
+        "event": "pipeline_run_summary",
+        "runId": run_id,
+        "scenario": scenario,
+        "assetSymbol": symbol,
+        "status": status,
+        "stageMetricsMs": stage_metrics_ms or {},
+        "widgetCompleteness": widget_completeness or {},
+        "error": error or "",
+        "updatedAt": datetime.now(timezone.utc).isoformat(),
+    }
+
+    cl.user_session.set("pipeline_summary", payload)
+    if persist:
+        by_coin = cl.user_session.get("pipeline_summaries_by_coin", {}) or {}
+        items = list(by_coin.get(symbol, []))
+        items.append(payload)
+        by_coin[symbol] = items[-20:]
+        cl.user_session.set("pipeline_summaries_by_coin", by_coin)
+
+    async with cl.Step(name="State", type="tool") as step:
+        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
+
+
+def _request_meta(params: dict | None, fallback_kind: str) -> tuple[str, str]:
+    source = params or {}
+    request_id = str(source.get("__request_id", "")).strip() or uuid.uuid4().hex[:10]
+    request_kind = str(source.get("__request_kind", "")).strip() or fallback_kind
+    return request_id, request_kind
 
 
 async def send_credits_state(profile: UserProfile) -> None:
     """Emit credits state for static frontend counter."""
     limit = credit_manager.get_daily_limit(profile)
-    element = cl.CustomElement(
-        name="CreditsState",
-        props={
-            "balance": profile.credits_balance,
-            "dailyLimit": limit,
-            "status": credit_manager.render_credits_status(profile),
-            "tier": profile.subscription_tier.value,
-        },
-        display="inline",
-    )
-    await cl.Message(content="", elements=[element]).send()
+    command_costs = {
+        "dashboard": 0,
+        "market mood": int(TASK_COSTS.get("sentiment", TASK_COSTS["quick_qa"]).value),
+        "feed": 0,
+        "today's alpha": int(TASK_COSTS.get("daily_alpha", TASK_COSTS["SETUP"]).value),
+        "ideas": int(TASK_COSTS.get("quick_qa", TASK_COSTS["MARKET_MOOD"]).value),
+        "plan": int(TASK_COSTS["trade_plan"].value),
+        "analyze": int(TASK_COSTS["analyze"].value),
+        "orders": 0,
+        "status": 0,
+    }
+    payload = {
+        "event": "credits_state",
+        "balance": profile.credits_balance,
+        "dailyLimit": limit,
+        "status": credit_manager.render_credits_status(profile),
+        "tier": profile.subscription_tier.value,
+        "commandCosts": command_costs,
+    }
+    async with cl.Step(name="State", type="tool") as step:
+        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
 
 
 async def send_asset_state(asset: Asset) -> None:
     """Emit active server-side asset context for frontend debug/status UI."""
-    element = cl.CustomElement(
-        name="AssetState",
-        props={
-            "symbol": asset.symbol,
-            "pair": asset.pair,
-            "name": asset.name,
-        },
-        display="inline",
-    )
-    await cl.Message(content="", elements=[element]).send()
+    payload = {
+        "event": "asset_state",
+        "symbol": asset.symbol,
+        "pair": asset.pair,
+        "name": asset.name,
+    }
+    async with cl.Step(name="State", type="tool") as step:
+        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
+
+
+async def send_setup_state(asset_symbol: str = "") -> None:
+    """Emit state for all known trade setups in current session."""
+    setups = cl.user_session.get("trade_setups", {})
+    resolved_symbol = (asset_symbol or "").upper()
+    if not resolved_symbol:
+        active_asset: Asset | None = cl.user_session.get("asset")
+        resolved_symbol = active_asset.symbol if active_asset else ""
+    compact = []
+    for setup in setups.values():
+        plan_data = setup.get("planData") or {}
+        entries = plan_data.get("entries") or []
+        take_profits = plan_data.get("take_profits") or []
+        first_entry = entries[0] if entries else {}
+        first_tp = take_profits[0] if take_profits else {}
+        compact.append(
+            {
+                "planId": setup.get("planId"),
+                "asset": setup.get("asset"),
+                "status": setup.get("status"),
+                "side": setup.get("side"),
+                "timeframe": setup.get("timeframe") or plan_data.get("timeframe"),
+                "entry": setup.get("entry") or first_entry.get("price"),
+                "target": setup.get("target") or first_tp.get("price"),
+                "stop": setup.get("stop") or plan_data.get("stop_loss"),
+                "riskPct": setup.get("riskPct") or plan_data.get("allocation_pct"),
+                "expectedRr": setup.get("expectedRr") or plan_data.get("expected_rr"),
+                "executionStatus": setup.get("executionStatus", "pending"),
+                "confirmed": bool(setup.get("confirmed", False)),
+                "executed": bool(setup.get("executed", False)),
+                "positionId": setup.get("positionId"),
+                "createdAt": setup.get("createdAt"),
+                "updatedAt": setup.get("updatedAt"),
+            }
+        )
+    payload = {
+        "event": "setup_state",
+        "assetSymbol": resolved_symbol,
+        "setups": compact,
+    }
+    async with cl.Step(name="State", type="tool") as step:
+        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
+
+
+async def send_profile_state(profile: UserProfile) -> None:
+    """Emit compact user profile metadata for frontend settings menu."""
+    payload = {
+        "event": "profile_state",
+        "style": profile.style.value,
+        "riskProfile": profile.risk_profile.value,
+        "goals": [g.value for g in profile.goals],
+        "subscriptionTier": profile.subscription_tier.value,
+    }
+    async with cl.Step(name="State", type="tool") as step:
+        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
+
+
+async def send_llm_state() -> None:
+    """Emit active LLM provider/model metadata for frontend settings panel."""
+    agent: BaseAgent | None = cl.user_session.get("trade_agent")
+    provider = (getattr(agent, "provider_name", "") or "unknown").strip() or "unknown"
+    model = (getattr(agent, "model_id", "") or "unknown").strip() or "unknown"
+    payload = {
+        "event": "llm_state",
+        "provider": provider,
+        "model": model,
+        "available": ["Claude", "Qwen", "Demo"],
+        "hint": "Set LLM_PROVIDER env var to switch (auto/claude/qwen/demo)",
+    }
+    async with cl.Step(name="State", type="tool") as step:
+        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
 
 
 class WidgetBatch:
@@ -225,10 +453,24 @@ async def handle_token_safety(asset: Asset, profile: UserProfile, params: dict):
 
 async def handle_daily_alpha(asset: Asset, profile: UserProfile, params: dict):
     """Template: today's alpha / daily brief."""
+    request_id, request_kind = _request_meta(params, "daily_alpha")
+    await send_request_state(
+        "Building market mood",
+        progress=45,
+        request_kind=request_kind,
+        request_id=request_id,
+    )
     async with cl.Step(name="Market Mood", type="tool") as step:
         step.output = "Fetching market mood..."
         mood_card = await mcp.get_market_mood(asset.symbol)
     await send_widget(render_market_mood_html(mood_card), "MARKET_MOOD", asset.symbol)
+
+    await send_request_state(
+        "Building trade setup",
+        progress=70,
+        request_kind=request_kind,
+        request_id=request_id,
+    )
 
     await handle_trade_plan(asset, profile)
 
@@ -287,6 +529,13 @@ async def handle_btc_analysis(asset: Asset, profile: UserProfile, params: dict):
 
 async def handle_trade_ideas(asset: Asset, profile: UserProfile = None, params: dict = None):
     """Show AI-generated trade ideas."""
+    request_id = uuid.uuid4().hex[:10]
+    await send_request_state(
+        "Collecting context",
+        progress=30,
+        request_kind="trade_ideas",
+        request_id=request_id,
+    )
     mock = MockScenarios(asset=asset.symbol if isinstance(asset, Asset) else asset)
     idea = mock.idea_data()
     symbol = asset.symbol if isinstance(asset, Asset) else asset
@@ -304,42 +553,108 @@ async def handle_trade_ideas(asset: Asset, profile: UserProfile = None, params: 
             cl.Action(name="dismiss", label="Skip", payload={"value": "dismiss"}),
         ]
     )
+    await send_request_state(
+        "Analysis ready",
+        status="done",
+        progress=100,
+        request_kind="trade_ideas",
+        request_id=request_id,
+    )
 
 
 async def handle_compare(asset: Asset = None, profile: UserProfile = None, params: dict = None):
     """Show side-by-side asset comparison."""
+    request_id = uuid.uuid4().hex[:10]
+    await send_request_state(
+        "Collecting context",
+        progress=30,
+        request_kind="compare",
+        request_id=request_id,
+    )
     symbol = asset.symbol if isinstance(asset, Asset) else (asset or "ETH")
     mock = MockScenarios(asset=symbol)
     data = mock.compare_data()
     html = render_compare_html(data)
     await send_widget(html, "COMPARE", symbol)
+    await send_request_state(
+        "Analysis ready",
+        status="done",
+        progress=100,
+        request_kind="compare",
+        request_id=request_id,
+    )
 
 
 async def handle_risk_warning(asset, profile: UserProfile = None, params: dict = None):
     """Show risk warnings for current positions."""
+    request_id = uuid.uuid4().hex[:10]
+    await send_request_state(
+        "Collecting context",
+        progress=30,
+        request_kind="risk",
+        request_id=request_id,
+    )
     symbol = asset.symbol if isinstance(asset, Asset) else asset
     mock = MockScenarios(asset=symbol)
     warning = mock.risk_warning()
+    warning = validate_widget_payload("RISK_WARNING", warning)
     html = render_risk_warning_html(warning)
     await send_widget(html, "RISK_WARNING", symbol)
+    await send_request_state(
+        "Analysis ready",
+        status="done",
+        progress=100,
+        request_kind="risk",
+        request_id=request_id,
+    )
 
 
 async def handle_decision_trace(asset, profile: UserProfile = None, params: dict = None):
     """Show decision audit trace."""
+    request_id = uuid.uuid4().hex[:10]
+    await send_request_state(
+        "Collecting context",
+        progress=30,
+        request_kind="audit",
+        request_id=request_id,
+    )
     symbol = asset.symbol if isinstance(asset, Asset) else asset
     mock = MockScenarios(asset=symbol)
     trace = mock.decision_trace()
+    trace = validate_widget_payload("DECISION_TRACE", trace)
     html = render_decision_trace_html(trace)
     await send_widget(html, "DECISION_TRACE", symbol)
+    await send_request_state(
+        "Analysis ready",
+        status="done",
+        progress=100,
+        request_kind="audit",
+        request_id=request_id,
+    )
 
 
 async def handle_orders_status(asset, profile: UserProfile = None, params: dict = None):
     """Show orders status."""
+    request_id = uuid.uuid4().hex[:10]
+    await send_flow_state("orders_flow", asset_symbol=(asset.symbol if isinstance(asset, Asset) else str(asset)), context="checking active orders")
+    await send_request_state(
+        "Collecting context",
+        progress=30,
+        request_kind="orders",
+        request_id=request_id,
+    )
     symbol = asset.symbol if isinstance(asset, Asset) else asset
     mock = MockScenarios(asset=symbol)
     orders = mock.orders_status()
     html = render_orders_status_html(orders)
     await send_widget(html, "ORDERS_STATUS", symbol)
+    await send_request_state(
+        "Analysis ready",
+        status="done",
+        progress=100,
+        request_kind="orders",
+        request_id=request_id,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -348,78 +663,101 @@ async def handle_orders_status(asset, profile: UserProfile = None, params: dict 
 
 
 async def handle_dashboard(asset: Asset, profile: UserProfile):
-    """V7.0 core flow: Show auto-widget dashboard for a token."""
+    """V7.0 core flow: progressively build and stream dashboard widgets."""
     request_id = uuid.uuid4().hex[:10]
+    await send_flow_state("analysis_flow", asset_symbol=asset.symbol, context="building dashboard")
     await send_request_state(
-        "AI analyzing market",
-        progress=10,
+        "Collecting context",
+        progress=8,
         request_kind="dashboard",
         request_id=request_id,
     )
-    async with cl.Step(name="Dashboard", type="tool") as step:
-        step.output = f"Loading dashboard for {asset.symbol}..."
-        dashboard = await mcp.get_auto_widgets(asset.symbol)
-    await send_request_state(
-        "Collecting signals",
-        progress=45,
-        request_kind="dashboard",
-        request_id=request_id,
-    )
-
-    sym = asset.symbol
-    # Track whether CSS has already been included so we don't duplicate ~750 lines
+    symbol = asset.symbol
     styles_sent = False
-    cards: list[str] = []
 
-    if "QUICK_STATS" in dashboard:
-        html = render_quick_stats_html(dashboard["QUICK_STATS"], include_styles=not styles_sent)
-        cards.append(html)
+    async def _send_dashboard_widget(html: str, widget_type: str) -> None:
+        nonlocal styles_sent
+        await send_widget(html, widget_type, symbol)
         styles_sent = True
 
-    if "FLOW_PRESSURE" in dashboard:
-        html = render_flow_pressure_html(dashboard["FLOW_PRESSURE"], include_styles=not styles_sent)
-        cards.append(html)
-        styles_sent = True
+    await send_request_state(
+        "Preparing market snapshot",
+        progress=16,
+        request_kind="dashboard",
+        request_id=request_id,
+    )
 
-    if "MARKET_MOOD" in dashboard:
-        html = render_market_mood_html(dashboard["MARKET_MOOD"], include_styles=not styles_sent)
-        cards.append(html)
-        styles_sent = True
+    try:
+        run = await chat_pipeline.run_dashboard(mcp=mcp, asset_symbol=symbol)
+    except Exception as exc:
+        await send_pipeline_summary(
+            run_id=uuid.uuid4().hex[:12],
+            scenario="dashboard",
+            asset_symbol=symbol,
+            status="failed",
+            error=type(exc).__name__,
+        )
+        await cl.Message(content=f"Dashboard pipeline failed: {type(exc).__name__}").send()
+        return
+    plan = chat_pipeline.planner.build("dashboard")
+    stage_by_widget = {job.widget_type: job.stage_label for job in plan.widget_jobs}
+    renderers = {
+        "QUICK_STATS": render_quick_stats_html,
+        "MARKET_MOOD": render_market_mood_html,
+        "FLOW_PRESSURE": render_flow_pressure_html,
+        "LEVELS": render_levels_html,
+        "INDICATORS": render_indicators_html,
+        "WHALE_TRACKER": render_whale_tracker_html,
+    }
 
-    if "LEVELS" in dashboard:
-        html = render_levels_html(dashboard["LEVELS"], include_styles=not styles_sent)
-        cards.append(html)
-        styles_sent = True
+    total = max(1, len(run.widget_payloads))
+    order = ["QUICK_STATS", "MARKET_MOOD", "FLOW_PRESSURE", "LEVELS", "INDICATORS", "WHALE_TRACKER"]
+    t_asm = time.perf_counter()
+    for idx, widget_type in enumerate(order, start=1):
+        payload = run.widget_payloads.get(widget_type)
+        if payload is None:
+            continue
+        payload = validate_widget_payload(widget_type, payload)
+        progress = min(95, 16 + int((idx / total) * 76))
+        stage = stage_by_widget.get(widget_type, f"Building {widget_type.lower()}")
+        await send_request_state(
+            stage,
+            progress=progress,
+            request_kind="dashboard",
+            request_id=request_id,
+        )
+        renderer = renderers[widget_type]
+        await _send_dashboard_widget(
+            renderer(payload, include_styles=not styles_sent),
+            widget_type,
+        )
 
-    if "INDICATORS" in dashboard:
-        html = render_indicators_html(dashboard["INDICATORS"], include_styles=not styles_sent)
-        cards.append(html)
-        styles_sent = True
-
-    if "WHALE_ACTIVITY" in dashboard:
-        card = dashboard["WHALE_ACTIVITY"]
-        html = render_whale_tracker_html(card, include_styles=not styles_sent)
-        cards.append(html)
-        styles_sent = True
+    assembly_ms = int((time.perf_counter() - t_asm) * 1000)
+    logger.info(
+        "Pipeline stage metric",
+        extra={
+            "event": "pipeline_stage_metric",
+            "scenario": "dashboard",
+            "pipeline_run_id": run.run_id,
+            "stage": "widget_assembly",
+            "latency_ms": assembly_ms,
+        },
+    )
+    run.stage_metrics_ms["widget_assembly"] = assembly_ms
+    await send_pipeline_summary(
+        run_id=run.run_id,
+        scenario="dashboard",
+        asset_symbol=symbol,
+        status="completed",
+        stage_metrics_ms=run.stage_metrics_ms,
+        widget_completeness=_widget_completeness(run.widget_payloads),
+    )
+    await save_coin_context(symbol)
 
     agent: BaseAgent = cl.user_session.get("trade_agent")
     persona = agent.persona_name if agent else "Agent"
-    if cards:
-        grid_html = '<div class="rx-widget-grid">' + "".join(cards) + "</div>"
-    else:
-        grid_html = ""
-    await send_request_state(
-        "Preparing widgets",
-        progress=85,
-        request_kind="dashboard",
-        request_id=request_id,
-    )
-
-    batch = WidgetBatch()
-    if grid_html:
-        batch.add_widget(grid_html, "DASHBOARD", sym)
-    batch.add_note(f"Dashboard loaded. **{persona}** is ready to generate a setup.")
-    await batch.send(
+    await cl.Message(
+        content=f"Dashboard loaded. **{persona}** is ready to generate a setup.",
         actions=[
             cl.Action(
                 name="generate_setup",
@@ -427,8 +765,8 @@ async def handle_dashboard(asset: Asset, profile: UserProfile):
                 payload={"value": asset.symbol},
                 tooltip="Generate a trade setup based on dashboard data",
             )
-        ]
-    )
+        ],
+    ).send()
     await send_request_state(
         "Dashboard ready",
         status="done",
@@ -456,7 +794,7 @@ async def handle_analyze(asset: Asset, profile: UserProfile):
             mcp=mcp,
         )
         cl.user_session.set("last_snapshot", snapshot)
-        await save_coin_context()
+        await save_coin_context(asset.symbol)
 
     html = render_snapshot_html(snapshot)
     await send_request_state(
@@ -481,6 +819,7 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile):
     V7.0 flow: Setup Card → Confirm → Execute
     """
     request_id = uuid.uuid4().hex[:10]
+    await send_flow_state("setup_flow", asset_symbol=asset.symbol, context="building trade setup")
     await send_request_state(
         "Request accepted",
         progress=5,
@@ -504,7 +843,7 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile):
                 mcp=mcp,
             )
             cl.user_session.set("last_snapshot", snapshot)
-            await save_coin_context()
+            await save_coin_context(asset.symbol)
 
     trade_agent: BaseAgent = cl.user_session.get("trade_agent")
 
@@ -530,7 +869,30 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile):
         return
 
     cl.user_session.set("pending_plan", plan)
-    await save_coin_context()
+    setups: dict = cl.user_session.get("trade_setups", {})
+    now_iso = datetime.now(timezone.utc).isoformat()
+    first_entry = plan.entries[0].price if plan.entries else None
+    first_tp = plan.take_profits[0].price if plan.take_profits else None
+    setups[plan.plan_id] = {
+        "planId": plan.plan_id,
+        "asset": plan.asset,
+        "status": "draft",
+        "side": plan.side,
+        "timeframe": plan.timeframe,
+        "entry": first_entry,
+        "target": first_tp,
+        "stop": plan.stop_loss,
+        "riskPct": plan.allocation_pct,
+        "expectedRr": plan.expected_rr,
+        "executionStatus": "pending",
+        "confirmed": False,
+        "executed": False,
+        "createdAt": now_iso,
+        "updatedAt": now_iso,
+        "planData": plan.model_dump(mode="json"),
+    }
+    cl.user_session.set("trade_setups", setups)
+    await save_coin_context(asset.symbol)
     await send_request_state(
         "Preparing setup widgets",
         progress=85,
@@ -538,7 +900,7 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile):
         request_id=request_id,
     )
 
-    # Show setup + confirm in a single assistant message
+    # Build setup + confirm progressively so thinking state stays transparent.
     setup_html = render_setup_card_html(plan, profile)
     mock = MockScenarios(asset=asset.symbol)
     confirm_data = mock.confirm_data(plan)
@@ -565,11 +927,25 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile):
         ),
     ]
 
-    batch = WidgetBatch()
-    batch.add_widget(setup_html, "SETUP", asset.symbol)
-    batch.add_widget(confirm_html, "CONFIRM", asset.symbol)
-    batch.add_note("**Ready for execution.** Review the setup above, then confirm or cancel.")
-    await batch.send(actions=actions)
+    await send_request_state(
+        "Building setup card",
+        progress=78,
+        request_kind="trade_setup",
+        request_id=request_id,
+    )
+    await send_widget(setup_html, "SETUP", asset.symbol)
+
+    await send_request_state(
+        "Building confirmation card",
+        progress=90,
+        request_kind="trade_setup",
+        request_id=request_id,
+    )
+    await send_widget(confirm_html, "CONFIRM", asset.symbol)
+    await cl.Message(
+        content="**Ready for execution.** Review the setup above, then confirm or cancel.",
+        actions=actions,
+    ).send()
     await send_request_state(
         "Trade setup ready",
         status="done",
@@ -577,50 +953,106 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile):
         request_kind="trade_setup",
         request_id=request_id,
     )
+    await send_setup_state(asset.symbol)
 
 
 async def handle_status():
     """Show status of all active positions for this asset."""
+    request_id = uuid.uuid4().hex[:10]
+    asset: Asset | None = cl.user_session.get("asset")
+    symbol = asset.symbol if asset else ""
+    await send_request_state(
+        "Collecting context",
+        progress=30,
+        request_kind="status",
+        request_id=request_id,
+    )
     positions: dict = cl.user_session.get("positions", {})
 
     if not positions:
+        await send_flow_state("execution_flow", status="idle", asset_symbol=symbol, context="no active positions")
         await cl.Message(content="No active positions for this asset.").send()
+        await send_request_state(
+            "Analysis ready",
+            status="done",
+            progress=100,
+            request_kind="status",
+            request_id=request_id,
+        )
         return
 
-    batch = WidgetBatch()
-    for _pos_id, position in positions.items():
+    await send_flow_state("execution_flow", asset_symbol=symbol, context="checking active positions")
+
+    items = list(positions.items())
+    total = len(items)
+    for idx, (_pos_id, position) in enumerate(items, start=1):
+        await send_request_state(
+            f"Building position {idx}/{total}",
+            progress=min(95, 35 + int((idx / max(1, total)) * 55)),
+            request_kind="status",
+            request_id=request_id,
+        )
         html = render_position_status_html(position)
-        batch.add_widget(html, "POSITION_STATUS", position.asset)
-    await batch.send()
+        await send_widget(html, "POSITION_STATUS", position.asset)
+    await send_request_state(
+        "Analysis ready",
+        status="done",
+        progress=100,
+        request_kind="status",
+        request_id=request_id,
+    )
 
 
 async def handle_global_feed():
     """Show the global feed with live events, setups, and alerts."""
+    request_id = uuid.uuid4().hex[:10]
+    await send_request_state(
+        "Collecting context",
+        progress=25,
+        request_kind="feed",
+        request_id=request_id,
+    )
     async with cl.Step(name="Global Feed", type="tool") as step:
         step.output = "Loading global feed..."
         feed_items = await mcp.get_global_feed()
 
-    batch = WidgetBatch()
-
     first_setup_asset = ""
-    for item in feed_items:
+    total = len(feed_items)
+    for idx, item in enumerate(feed_items, start=1):
+        stage_label = "Building feed item"
+        if item["type"] == "ONCHAIN_EVENT":
+            stage_label = "Building on-chain event"
+        elif item["type"] == "NEWS":
+            stage_label = "Building news card"
+        elif item["type"] == "SETUP":
+            stage_label = "Building setup summary"
+
+        await send_request_state(
+            f"{stage_label} ({idx}/{total})",
+            progress=min(95, 30 + int((idx / max(1, total)) * 60)),
+            request_kind="feed",
+            request_id=request_id,
+        )
+
         card = item["content"]
 
         if item["type"] == "ONCHAIN_EVENT":
             html = render_onchain_event_html(card)
-            batch.add_widget(html, "ONCHAIN_EVENT")
+            await send_widget(html, "ONCHAIN_EVENT")
         elif item["type"] == "NEWS":
             html = render_news_html(card)
-            batch.add_widget(html, "NEWS")
+            await send_widget(html, "NEWS")
         elif item["type"] == "SETUP":
             if not first_setup_asset:
                 first_setup_asset = card.asset
-            batch.add_note(
-                f"**SETUP** — {card.asset} {card.side} — {item['age']}\n\n"
-                f'"{card.thesis_short}"\n'
-                f"Entry: ${card.entry_price:,.0f} | SL: {card.sl_pct}%\n"
-                f"Conf: {card.confidence}"
-            )
+            await cl.Message(
+                content=(
+                    f"**SETUP** — {card.asset} {card.side} — {item['age']}\n\n"
+                    f'"{card.thesis_short}"\n'
+                    f"Entry: ${card.entry_price:,.0f} | SL: {card.sl_pct}%\n"
+                    f"Conf: {card.confidence}"
+                ),
+            ).send()
 
     actions: list[cl.Action] = []
     if first_setup_asset:
@@ -633,24 +1065,34 @@ async def handle_global_feed():
             )
         )
 
-    await batch.send(actions=actions)
+    if actions:
+        await cl.Message(content="Apply setup to order panel?", actions=actions).send()
+    await send_request_state(
+        "Analysis ready",
+        status="done",
+        progress=100,
+        request_kind="feed",
+        request_id=request_id,
+    )
 
 
 async def handle_model_info():
     """Show current LLM provider information."""
-    agent: BaseAgent = cl.user_session.get("trade_agent")
-    if agent:
-        await cl.Message(
-            content=(
-                f"**LLM Configuration**\n\n"
-                f"| Setting | Value |\n"
-                f"|---|---|\n"
-                f"| Provider | {agent.provider_name} |\n"
-                f"| Model | {agent.model_id} |\n"
-                f"| Available | Claude, Qwen, Demo |\n\n"
-                f"*Set `LLM_PROVIDER` env var to switch (auto/claude/qwen/demo)*"
-            )
-        ).send()
+    request_id = uuid.uuid4().hex[:10]
+    await send_request_state(
+        "Collecting context",
+        progress=30,
+        request_kind="model",
+        request_id=request_id,
+    )
+    await send_llm_state()
+    await send_request_state(
+        "Analysis ready",
+        status="done",
+        progress=100,
+        request_kind="model",
+        request_id=request_id,
+    )
 
 
 async def handle_natural_language(text: str, asset: Asset, profile: UserProfile):
@@ -663,7 +1105,7 @@ async def handle_natural_language(text: str, asset: Asset, profile: UserProfile)
     """
 
     analyze_keywords = [
-        "what", "how", "look", "check", "show", "tell", "market", "price",
+        "look", "check", "market", "price", "analysis", "snapshot", "context",
     ]
     plan_keywords = [
         "buy", "sell", "long", "short", "entry", "trade", "open", "setup",
@@ -672,6 +1114,24 @@ async def handle_natural_language(text: str, asset: Asset, profile: UserProfile)
     manage_keywords = ["take profit", "stop", "close", "exit", "move", "tp", "sl"]
 
     lowered = text.lower()
+    token_match = re.search(r"\b(btc|eth|sol|bnb|arb)\b", lowered)
+    target_asset = KNOWN_ASSETS.get(token_match.group(1).upper(), asset) if token_match else asset
+    pending_plan = cl.user_session.get("pending_plan")
+    setups: dict = cl.user_session.get("trade_setups", {}) or {}
+    positions: dict = cl.user_session.get("positions", {}) or {}
+
+    help_phrases = [
+        "what can you do",
+        "what are your commands",
+        "show commands",
+        "help",
+        "commands",
+        "что ты умеешь",
+        "что ты умеешь делать",
+        "что умеешь",
+        "помощь",
+        "команды",
+    ]
 
     def _match(keywords: list[str]) -> bool:
         """Return True if any keyword matches as a whole word in the text."""
@@ -680,19 +1140,7 @@ async def handle_natural_language(text: str, asset: Asset, profile: UserProfile)
                 return True
         return False
 
-    if _match(plan_keywords):
-        if await check_credits(profile, "trade_plan"):
-            await handle_trade_plan(asset, profile)
-            profile = credit_manager.spend(profile, "trade_plan")
-            await update_profile(profile)
-    elif _match(manage_keywords):
-        await handle_status()
-    elif _match(analyze_keywords):
-        if await check_credits(profile, "analyze"):
-            await handle_analyze(asset, profile)
-            profile = credit_manager.spend(profile, "analyze")
-            await update_profile(profile)
-    else:
+    if any(phrase in lowered for phrase in help_phrases):
         credits_status = credit_manager.render_credits_status(profile)
         await cl.Message(
             content=(
@@ -701,9 +1149,9 @@ async def handle_natural_language(text: str, asset: Asset, profile: UserProfile)
                 '- **"market mood"** — sentiment analysis (1 cr)\n'
                 '- **"show whales"** — whale tracker (2 cr)\n'
                 '- **"today\'s alpha"** — trade setups (2 cr)\n'
-                '- **"analyze"** — full context snapshot (5 cr)\n'
+                '- **"analyze"** — comprehensive analysis card (5 cr)\n'
+                '- **"snapshot"** — raw full context snapshot (5 cr)\n'
                 '- **"plan"** — generate a trade plan (5 cr)\n'
-                '- **"is $TOKEN safe?"** — on-chain deep dive (3 cr)\n'
                 '- **"ideas"** — AI trade ideas (1 cr)\n'
                 '- **"compare"** — ETH vs SOL comparison (2 cr)\n'
                 '- **"orders"** — active orders status (free)\n'
@@ -715,6 +1163,68 @@ async def handle_natural_language(text: str, asset: Asset, profile: UserProfile)
                 '- **"reset profile"** — re-run onboarding (free)\n\n'
                 f"*{credits_status}*"
             ),
+        ).send()
+    elif "orders" in lowered or "order status" in lowered:
+        await handle_orders_status(target_asset)
+    elif "cancel all" in lowered and ("order" in lowered or positions):
+        kept = {}
+        removed = 0
+        for pos_id, pos in positions.items():
+            if str(getattr(pos, "asset", "")).upper() == target_asset.symbol:
+                removed += 1
+                continue
+            kept[pos_id] = pos
+        cl.user_session.set("positions", kept)
+        await save_coin_context(target_asset.symbol)
+        await cl.Message(content=f"Cancelled tracking for {removed} active order(s) on {target_asset.symbol}.").send()
+    elif ("modify" in lowered or "update" in lowered) and (
+        "order" in lowered or "plan" in lowered or "setup" in lowered
+    ):
+        if pending_plan or setups:
+            await handle_decision_trace(target_asset)
+            await cl.Message(
+                content="Modify flow detected. Review trace above and use setup actions (Confirm / Cancel / Close Setup)."
+            ).send()
+        else:
+            await cl.Message(content="No active setup to modify for this asset.").send()
+    elif "cancel" in lowered and ("plan" in lowered or "setup" in lowered):
+        if pending_plan:
+            cl.user_session.set("pending_plan", None)
+        latest_id = next(reversed(setups.keys()), None) if setups else None
+        if latest_id:
+            setups[latest_id]["status"] = "cancelled"
+            setups[latest_id]["executionStatus"] = "cancelled"
+            setups[latest_id]["updatedAt"] = datetime.now(timezone.utc).isoformat()
+            cl.user_session.set("trade_setups", setups)
+            await save_coin_context(target_asset.symbol)
+            await send_setup_state(target_asset.symbol)
+            await cl.Message(content=f"Setup `{latest_id}` cancelled.").send()
+        else:
+            await cl.Message(content="No active setup to cancel.").send()
+    elif _match(plan_keywords):
+        await run_billed(
+            profile,
+            "trade_plan",
+            source="natural_language",
+            command=text,
+            operation=lambda: handle_trade_plan(asset, profile),
+        )
+    elif _match(manage_keywords):
+        await handle_status()
+    elif _match(analyze_keywords):
+        await run_billed(
+            profile,
+            "analyze",
+            source="natural_language",
+            command=text,
+            operation=lambda: handle_analyze(asset, profile),
+        )
+    else:
+        await cl.Message(
+            content=(
+                "I couldn't fully map that to a command, but I kept your current flow context. "
+                "Try a direct action like `orders ETH`, `modify plan`, `cancel all ETH`, or `plan`."
+            )
         ).send()
 
 
@@ -743,22 +1253,154 @@ async def handle_asset_snapshot(asset: Asset, profile: UserProfile, params: dict
 async def handle_quick_research(asset: Asset, profile: UserProfile, params: dict):
     """Template: quick research — mood + narrative pulse."""
     token = params.get("token", asset.symbol).upper()
+    request_id, request_kind = _request_meta(params, "quick_research")
+    plan = chat_pipeline.planner.build("quick_research")
+    stage_by_widget = {job.widget_type: job.stage_label for job in plan.widget_jobs}
 
-    async with cl.Step(name="Market Mood", type="tool") as step:
-        step.output = f"Fetching mood for {token}..."
-        mood_card = await mcp.get_market_mood(token)
-    await send_widget(render_market_mood_html(mood_card), "MARKET_MOOD", token)
+    t_asm = time.perf_counter()
+    try:
+        run = await chat_pipeline.run_quick_research(mcp=mcp, asset_symbol=token)
+    except Exception as exc:
+        await send_pipeline_summary(
+            run_id=uuid.uuid4().hex[:12],
+            scenario="quick_research",
+            asset_symbol=token,
+            status="failed",
+            error=type(exc).__name__,
+        )
+        await cl.Message(content=f"Quick research pipeline failed: {type(exc).__name__}").send()
+        return
+    total = max(1, len(run.widget_payloads))
+    order = ["MARKET_MOOD", "NARRATIVE_PULSE"]
+    renderers = {
+        "MARKET_MOOD": render_market_mood_html,
+        "NARRATIVE_PULSE": render_narrative_pulse_html,
+    }
 
-    async with cl.Step(name="Narrative Pulse", type="tool") as step:
-        step.output = "Scanning narratives..."
-        narrative = await mcp.get_narrative_pulse()
-    await send_widget(render_narrative_pulse_html(narrative), "NARRATIVE_PULSE")
+    for idx, widget_type in enumerate(order, start=1):
+        payload = run.widget_payloads.get(widget_type)
+        if payload is None:
+            continue
+        payload = validate_widget_payload(widget_type, payload)
+        progress = min(95, 30 + int((idx / total) * 60))
+        await send_request_state(
+            stage_by_widget.get(widget_type, f"Building {widget_type.lower()}"),
+            progress=progress,
+            request_kind=request_kind,
+            request_id=request_id,
+            asset_symbol=token,
+        )
+        renderer = renderers[widget_type]
+        await send_widget(renderer(payload), widget_type, token)
+
+    assembly_ms = int((time.perf_counter() - t_asm) * 1000)
+    logger.info(
+        "Pipeline stage metric",
+        extra={
+            "event": "pipeline_stage_metric",
+            "scenario": "quick_research",
+            "pipeline_run_id": run.run_id,
+            "stage": "widget_assembly",
+            "latency_ms": assembly_ms,
+        },
+    )
+    run.stage_metrics_ms["widget_assembly"] = assembly_ms
+    await send_pipeline_summary(
+        run_id=run.run_id,
+        scenario="quick_research",
+        asset_symbol=token,
+        status="completed",
+        stage_metrics_ms=run.stage_metrics_ms,
+        widget_completeness=_widget_completeness(run.widget_payloads),
+    )
+    await save_coin_context(token)
 
 
 async def handle_risk_overview(asset: Asset, profile: UserProfile, params: dict):
     """Template: risk overview — portfolio + risk warnings."""
-    await handle_portfolio_analysis(asset, profile, params)
-    await handle_risk_warning(asset, profile, params)
+    request_id, request_kind = _request_meta(params, "risk_overview")
+
+    plan = chat_pipeline.planner.build("risk_overview")
+    stage_by_widget = {job.widget_type: job.stage_label for job in plan.widget_jobs}
+
+    t_asm = time.perf_counter()
+    try:
+        run = await chat_pipeline.run_risk_overview(
+            mcp=mcp,
+            asset_symbol=asset.symbol,
+            user_id=profile.user_id,
+        )
+    except Exception as exc:
+        await send_pipeline_summary(
+            run_id=uuid.uuid4().hex[:12],
+            scenario="risk_overview",
+            asset_symbol=asset.symbol,
+            status="failed",
+            error=type(exc).__name__,
+        )
+        await cl.Message(content=f"Risk overview pipeline failed: {type(exc).__name__}").send()
+        return
+
+    card = run.widget_payloads.get("PORTFOLIO_ANALYSIS")
+    warning = None
+
+    if card is not None:
+        card = validate_widget_payload("PORTFOLIO_ANALYSIS", card)
+        await send_request_state(
+            stage_by_widget.get("PORTFOLIO_ANALYSIS", "Building portfolio analysis"),
+            progress=45,
+            request_kind=request_kind,
+            request_id=request_id,
+            asset_symbol=asset.symbol,
+        )
+        await send_widget(render_portfolio_analysis_html(card), "PORTFOLIO_ANALYSIS", asset.symbol)
+
+    if card is not None and card.rebalance_suggestions:
+        await cl.Message(
+            content="Want to execute the suggested rebalance?",
+            actions=[
+                cl.Action(
+                    name="quick_action",
+                    label="Execute Rebalance",
+                    payload={"value": "rebalance"},
+                ),
+                cl.Action(name="dismiss", label="Not now", payload={"value": "dismiss"}),
+            ],
+        ).send()
+
+    await send_request_state(
+        stage_by_widget.get("RISK_WARNING", "Building risk warnings"),
+        progress=80,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=asset.symbol,
+    )
+    warning = MockScenarios(asset=asset.symbol).risk_warning()
+    await send_widget(render_risk_warning_html(warning), "RISK_WARNING", asset.symbol)
+
+    assembly_ms = int((time.perf_counter() - t_asm) * 1000)
+    logger.info(
+        "Pipeline stage metric",
+        extra={
+            "event": "pipeline_stage_metric",
+            "scenario": "risk_overview",
+            "pipeline_run_id": run.run_id,
+            "stage": "widget_assembly",
+            "latency_ms": assembly_ms,
+        },
+    )
+    run.stage_metrics_ms["widget_assembly"] = assembly_ms
+    summary_payloads = dict(run.widget_payloads)
+    summary_payloads["RISK_WARNING"] = warning
+    await send_pipeline_summary(
+        run_id=run.run_id,
+        scenario="risk_overview",
+        asset_symbol=asset.symbol,
+        status="completed",
+        stage_metrics_ms=run.stage_metrics_ms,
+        widget_completeness=_widget_completeness(summary_payloads),
+    )
+    await save_coin_context(asset.symbol)
 
 
 async def handle_orders_status_template(asset: Asset, profile: UserProfile, params: dict):
@@ -768,8 +1410,169 @@ async def handle_orders_status_template(asset: Asset, profile: UserProfile, para
 
 async def handle_pre_trade(asset: Asset, profile: UserProfile, params: dict):
     """Template: pre-trade analysis — snapshot + trade plan."""
-    await handle_analyze(asset, profile)
-    await handle_trade_plan(asset, profile)
+    request_id, request_kind = _request_meta(params, "pre_trade")
+    await send_flow_state("setup_flow", asset_symbol=asset.symbol, context="pre-trade package")
+    await send_request_state(
+        "Collecting context",
+        progress=10,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=asset.symbol,
+    )
+
+    trade_agent: BaseAgent = cl.user_session.get("trade_agent")
+    if not trade_agent:
+        await cl.Message(content="Trade agent not initialized.").send()
+        return
+
+    plan = chat_pipeline.planner.build("pre_trade")
+    stage_by_widget = {job.widget_type: job.stage_label for job in plan.widget_jobs}
+
+    t_asm = time.perf_counter()
+    try:
+        run = await chat_pipeline.run_pre_trade(
+            mcp=mcp,
+            asset_symbol=asset.symbol,
+            user_id=profile.user_id,
+            timeframes=profile.analysis_config.default_timeframes,
+            trade_agent=trade_agent,
+            profile=profile,
+        )
+    except Exception as exc:
+        await send_pipeline_summary(
+            run_id=uuid.uuid4().hex[:12],
+            scenario="pre_trade",
+            asset_symbol=asset.symbol,
+            status="failed",
+            error=type(exc).__name__,
+        )
+        await cl.Message(content=f"Pre-trade pipeline failed: {type(exc).__name__}").send()
+        return
+
+    snapshot = run.widget_payloads.get("SNAPSHOT")
+    trade_plan = run.widget_payloads.get("SETUP")
+    if snapshot is None or trade_plan is None:
+        await cl.Message(content="Pre-trade pipeline failed to produce required outputs.").send()
+        return
+
+    snapshot = validate_widget_payload("SNAPSHOT", snapshot)
+    trade_plan = validate_widget_payload("SETUP", trade_plan)
+
+    cl.user_session.set("last_snapshot", snapshot)
+    cl.user_session.set("pending_plan", trade_plan)
+
+    setups: dict = cl.user_session.get("trade_setups", {})
+    now_iso = datetime.now(timezone.utc).isoformat()
+    first_entry = trade_plan.entries[0].price if trade_plan.entries else None
+    first_tp = trade_plan.take_profits[0].price if trade_plan.take_profits else None
+    setups[trade_plan.plan_id] = {
+        "planId": trade_plan.plan_id,
+        "asset": trade_plan.asset,
+        "status": "draft",
+        "side": trade_plan.side,
+        "timeframe": trade_plan.timeframe,
+        "entry": first_entry,
+        "target": first_tp,
+        "stop": trade_plan.stop_loss,
+        "riskPct": trade_plan.allocation_pct,
+        "expectedRr": trade_plan.expected_rr,
+        "executionStatus": "pending",
+        "confirmed": False,
+        "executed": False,
+        "createdAt": now_iso,
+        "updatedAt": now_iso,
+        "planData": trade_plan.model_dump(mode="json"),
+    }
+    cl.user_session.set("trade_setups", setups)
+    await save_coin_context(asset.symbol)
+
+    await send_request_state(
+        stage_by_widget.get("SNAPSHOT", "Building context snapshot"),
+        progress=40,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=asset.symbol,
+    )
+    await send_widget(render_snapshot_html(snapshot), "SNAPSHOT", asset.symbol)
+
+    await send_request_state(
+        stage_by_widget.get("SETUP", "Building setup card"),
+        progress=72,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=asset.symbol,
+    )
+    await send_widget(render_setup_card_html(trade_plan, profile), "SETUP", asset.symbol)
+
+    await send_request_state(
+        stage_by_widget.get("CONFIRM", "Building confirmation card"),
+        progress=88,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=asset.symbol,
+    )
+    confirm_data = MockScenarios(asset=asset.symbol).confirm_data(trade_plan)
+    confirm_data = validate_widget_payload("CONFIRM", confirm_data)
+    await send_widget(render_confirm_html(confirm_data), "CONFIRM", asset.symbol)
+
+    actions = [
+        cl.Action(
+            name="confirm_execute",
+            label="Confirm & Execute",
+            payload={"value": trade_plan.plan_id},
+            tooltip="Send this plan to the financial layer for execution",
+        ),
+        cl.Action(
+            name="show_trace",
+            label="Show Decision Trace",
+            payload={"value": trade_plan.plan_id},
+            tooltip="See why the agent chose this setup",
+        ),
+        cl.Action(
+            name="cancel_plan",
+            label="Cancel",
+            payload={"value": trade_plan.plan_id},
+            tooltip="Discard this plan",
+        ),
+    ]
+    await cl.Message(
+        content="**Pre-trade package ready.** Review snapshot and setup, then confirm or cancel.",
+        actions=actions,
+    ).send()
+
+    assembly_ms = int((time.perf_counter() - t_asm) * 1000)
+    logger.info(
+        "Pipeline stage metric",
+        extra={
+            "event": "pipeline_stage_metric",
+            "scenario": "pre_trade",
+            "pipeline_run_id": run.run_id,
+            "stage": "widget_assembly",
+            "latency_ms": assembly_ms,
+        },
+    )
+    run.stage_metrics_ms["widget_assembly"] = assembly_ms
+    summary_payloads = dict(run.widget_payloads)
+    summary_payloads["CONFIRM"] = confirm_data
+    await send_pipeline_summary(
+        run_id=run.run_id,
+        scenario="pre_trade",
+        asset_symbol=asset.symbol,
+        status="completed",
+        stage_metrics_ms=run.stage_metrics_ms,
+        widget_completeness=_widget_completeness(summary_payloads),
+    )
+    await save_coin_context(asset.symbol)
+
+    await send_request_state(
+        "Pre-trade ready",
+        status="done",
+        progress=100,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=asset.symbol,
+    )
+    await send_setup_state(asset.symbol)
 
 
 async def handle_confirm_execute_template(asset: Asset, profile: UserProfile, params: dict):

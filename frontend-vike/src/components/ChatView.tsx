@@ -41,13 +41,6 @@ interface SavedSession {
   timestamp: string;
 }
 
-interface RequestProgressState {
-  stage: string;
-  progress: number;
-  status: string;
-  requestKind: string;
-}
-
 interface RequestTraceCard {
   requestId: string;
   requestKind: string;
@@ -56,6 +49,58 @@ interface RequestTraceCard {
   stages: string[];
   createdAt: string;
   updatedAt: string;
+}
+
+interface StateEvent {
+  event: string;
+  createdAt: string;
+  [key: string]: unknown;
+}
+
+interface SetupStateItem {
+  planId: string;
+  asset: string;
+  status: "draft" | "active" | "confirmed" | "cancelled" | "executed" | "expired";
+  side?: string;
+  timeframe?: string;
+  entry?: number;
+  target?: number;
+  stop?: number;
+  riskPct?: number;
+  expectedRr?: number;
+  executionStatus?: string;
+  confirmed?: boolean;
+  executed?: boolean;
+  positionId?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+interface PipelineSummaryState {
+  runId: string;
+  scenario: string;
+  assetSymbol: string;
+  status: string;
+  stageMetricsMs?: Record<string, number>;
+  widgetCompleteness?: Record<string, number>;
+  error?: string;
+  updatedAt?: string;
+}
+
+interface HotCommand {
+  id: string;
+  label: string;
+  value: string;
+  costHint?: string;
+}
+
+interface BillingLedgerItem {
+  created_at?: string;
+  source?: string;
+  command?: string;
+  amount?: number;
+  balance_after?: number;
+  task_type?: string;
 }
 
 /**
@@ -88,7 +133,7 @@ interface ChatViewProps {
 export function ChatView({ compact = false }: ChatViewProps = {}) {
   const apiClient = useContext(ChainlitContext);
   const { connect, disconnect, sessionId, chatProfile, setChatProfile } = useChatSession();
-  const { messages, firstInteraction } = useChatMessages();
+  const { messages } = useChatMessages();
   const { sendMessage, stopTask } = useChatInteract();
   const { loading, connected, disabled, askUser, elements, actions } = useChatData();
   const tokenCount = useRecoilValue(tokenCountState);
@@ -105,11 +150,33 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [progressStep, setProgressStep] = useState(0);
   const [pendingRequest, setPendingRequest] = useState<{ label: string; startedAt: number } | null>(null);
   const [creditsLabel, setCreditsLabel] = useState("--");
-  const [backendProgress, setBackendProgress] = useState<RequestProgressState | null>(null);
+  const [commandCosts, setCommandCosts] = useState<Record<string, number>>({});
+  const [billingLedger, setBillingLedger] = useState<BillingLedgerItem[]>([]);
   const [serverAssetLabel, setServerAssetLabel] = useState("--");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [billingPanelOpen, setBillingPanelOpen] = useState(false);
+  const [billingFilterSource, setBillingFilterSource] = useState<string>("all");
+  const [billingFilterTask, setBillingFilterTask] = useState<string>("all");
+  const [billingChargedOnly, setBillingChargedOnly] = useState(false);
+  const [isContextSwitching, setIsContextSwitching] = useState(false);
+  const [profileMeta, setProfileMeta] = useState<{
+    style: string;
+    riskProfile: string;
+    subscriptionTier: string;
+  }>({ style: "--", riskProfile: "--", subscriptionTier: "--" });
+  const [llmMeta, setLlmMeta] = useState<{
+    provider: string;
+    model: string;
+    available: string;
+    hint: string;
+  }>({
+    provider: "unknown",
+    model: "unknown",
+    available: "Claude, Qwen, Demo",
+    hint: "Set LLM_PROVIDER env var to switch (auto/claude/qwen/demo)",
+  });
 
   // Per-coin message cache — survives tab switches, stores full message
   // state for each coin so switching back restores the conversation.
@@ -164,11 +231,6 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  // Auto-scroll to bottom
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, actions, askUser]);
 
   const pushLocalUserBubble = useCallback((text: string) => {
     setMessages((prev: any[]) => [
@@ -229,24 +291,33 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     [messages, elements],
   );
 
+  const stateEvents = useMemo(() => collectStateEvents(messages), [messages]);
+
+  // Auto-scroll to bottom for both new messages and staged request-state updates.
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "auto", block: "end" });
+  }, [messages, actions, askUser, stateEvents]);
+
   const requestCards = useMemo(() => {
     const traces = new Map<string, RequestTraceCard>();
+    const active = (activeToken || "").toUpperCase();
 
-    for (let idx = 0; idx < (elements ?? []).length; idx += 1) {
-      const el = elements[idx];
-      if (el?.type !== "custom" || el.name !== "RequestState") continue;
-      const props = (el as any).props ?? {};
-      const requestId = String(props.requestId || `request-${idx}`);
-      const stage = String(props.stage || "Processing request");
-      const createdAt = String(el.createdAt || new Date().toISOString());
+    for (let idx = 0; idx < stateEvents.length; idx += 1) {
+      const ev = stateEvents[idx];
+      if (ev.event !== "request_state") continue;
+      const evAsset = String(ev.assetSymbol || "").toUpperCase();
+      if (active && evAsset && evAsset !== active) continue;
+      const requestId = String(ev.requestId || `request-${idx}`);
+      const stage = String(ev.stage || "Processing request");
+      const createdAt = String(ev.createdAt || new Date().toISOString());
 
       const prev = traces.get(requestId);
       if (!prev) {
         traces.set(requestId, {
           requestId,
-          requestKind: String(props.requestKind || "request"),
-          status: String(props.status || "in_progress"),
-          progress: Number(props.progress || 0),
+          requestKind: String(ev.requestKind || "request"),
+          status: String(ev.status || "in_progress"),
+          progress: Number(ev.progress || 0),
           stages: [stage],
           createdAt,
           updatedAt: createdAt,
@@ -257,126 +328,184 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       const nextStages = prev.stages.includes(stage) ? prev.stages : [...prev.stages, stage];
       traces.set(requestId, {
         ...prev,
-        requestKind: String(props.requestKind || prev.requestKind),
-        status: String(props.status || prev.status),
-        progress: Number(props.progress || prev.progress),
+        requestKind: String(ev.requestKind || prev.requestKind),
+        status: String(ev.status || prev.status),
+        progress: Number(ev.progress || prev.progress),
         stages: nextStages,
         updatedAt: createdAt,
       });
     }
 
-    return Array.from(traces.values()).sort(
+    const ordered = Array.from(traces.values()).sort(
       (a, b) => Date.parse(a.createdAt || "") - Date.parse(b.createdAt || ""),
     );
-  }, [elements]);
 
-  const timelineItems = useMemo(() => {
-    const messageItems = flatMessages.map((msg) => ({
-      id: `msg-${msg.id}`,
-      kind: "message" as const,
-      createdAt: msg.createdAt,
-      message: msg,
-    }));
+    // Keep timeline clean: only show active request traces.
+    // Completed traces are represented by the assistant message itself.
+    return ordered.filter((trace) => trace.status === "in_progress" || trace.status === "stopped");
+  }, [stateEvents, activeToken]);
 
-    const requestItems = requestCards.map((trace) => ({
-      id: `request-${trace.requestId}`,
-      kind: "request" as const,
-      createdAt: trace.createdAt,
-      trace,
-    }));
+  useEffect(() => {
+    if (!isContextSwitching) return;
+    const token = (activeToken || "").toUpperCase();
+    if (token && serverAssetLabel.toUpperCase().startsWith(token)) {
+      setIsContextSwitching(false);
+    }
+  }, [activeToken, isContextSwitching, serverAssetLabel]);
 
-    return [...messageItems, ...requestItems].sort(
-      (a, b) => Date.parse(a.createdAt || "") - Date.parse(b.createdAt || ""),
+  const activeRequestTrace = useMemo(() => {
+    if (requestCards.length === 0) return null;
+    const sorted = [...requestCards].sort(
+      (a, b) => Date.parse(a.updatedAt || a.createdAt || "") - Date.parse(b.updatedAt || b.createdAt || ""),
     );
-  }, [flatMessages, requestCards]);
+    return sorted[sorted.length - 1] || null;
+  }, [requestCards]);
 
-  const latestUserPrompt = useMemo(() => {
-    const msg = [...flatMessages].reverse().find((m) => m.type === "user_message");
-    return msg?.output?.toLowerCase() || "";
-  }, [flatMessages]);
+  const shouldDockActiveTrace = useMemo(() => {
+    if (!activeRequestTrace) return false;
+
+    const latestUserTs = [...flatMessages]
+      .reverse()
+      .find((m) => m.type === "user_message")?.createdAt;
+    const anchorTs = Date.parse(latestUserTs || activeRequestTrace.createdAt || "");
+    if (!Number.isFinite(anchorTs)) return false;
+
+    return flatMessages.some(
+      (m) =>
+        m.type !== "user_message" &&
+        Number.isFinite(Date.parse(m.createdAt || "")) &&
+        Date.parse(m.createdAt || "") >= anchorTs,
+    );
+  }, [activeRequestTrace, flatMessages]);
+
+  const renderActiveTrace = (trace: RequestTraceCard) => {
+    const title = requestKindTitle(trace.requestKind);
+    const allStages = requestKindStages(trace.requestKind, trace.stages);
+    const currentStage = trace.stages[trace.stages.length - 1] || allStages[0];
+
+    const compactThinkingLine = (() => {
+      const stage = String(currentStage || "Processing").trim();
+      if (/^(Thinking|Analyzing|Scanning|Collecting|Building|Preparing|Checking|Routing)\b/i.test(stage)) {
+        return stage;
+      }
+      const verbs = ["Thinking", "Analyzing", "Scanning", "Collecting", "Building", "Preparing", "Checking", "Routing"];
+      const idx = Math.abs((trace.requestId || "").length + trace.stages.length) % verbs.length;
+      return `${verbs[idx]} ${stage.toLowerCase()}`;
+    })();
+
+    return (
+      <div
+        key={`request-${trace.requestId}`}
+        className={`rx-request-trace rx-request-trace--${trace.status}`}
+        role="status"
+        aria-live="polite"
+      >
+        <div className="rx-request-trace__head">
+          <span className="rx-request-trace__dot" />
+          <span className="rx-request-trace__title">{title}</span>
+        </div>
+        <div className="rx-request-trace__line">{renderStageLabel(compactThinkingLine)}</div>
+        {trace.status === "stopped" && (
+          <button
+            className="rx-request-trace__restart"
+            onClick={() => restartTraceScenario(trace)}
+            type="button"
+          >
+            Restart Scenario
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const restartCommandForRequestKind = useCallback(
+    (requestKind: string): string => {
+      const token = (activeToken || "ETH").toUpperCase();
+      const normalized = (requestKind || "").toLowerCase();
+      const mapping: Record<string, string> = {
+        dashboard: "dashboard",
+        analyze: "analyze",
+        status: "status",
+        feed: "feed",
+        risk: "risk",
+        audit: "audit",
+        compare: "compare",
+        trade_setup: "plan",
+        trade_ideas: "ideas",
+        model: "model",
+        daily_alpha: "today's alpha",
+        sentiment: "market mood",
+        whale_tracker: "show whales",
+        token_safety: `is ${token} safe`,
+        quick_research: "quick research",
+        risk_overview: "risk overview",
+        pre_trade: "pre trade",
+      };
+      return mapping[normalized] || normalized.replace(/_/g, " ");
+    },
+    [activeToken],
+  );
+
+  const restartTraceScenario = (trace: RequestTraceCard) => {
+    const cmd = restartCommandForRequestKind(trace.requestKind);
+    handleSend(cmd);
+  };
 
   useEffect(() => {
     let latestCredits: string | null = null;
-    let latestProgress: RequestProgressState | null = null;
     let latestAssetLabel: string | null = null;
 
-    for (const el of elements ?? []) {
-      if (el?.type !== "custom") continue;
-      if (el.name === "CreditsState") {
-        const status = (el as any).props?.status;
-        if (typeof status === "string" && status.trim()) {
-          latestCredits = status.trim();
+    for (const ev of stateEvents) {
+      if (ev.event === "credits_state") {
+        const status = String(ev.status || "").trim();
+        if (status) latestCredits = status;
+        if (ev.commandCosts && typeof ev.commandCosts === "object") {
+          setCommandCosts(ev.commandCosts as Record<string, number>);
         }
       }
-      if (el.name === "RequestState") {
-        const props = (el as any).props ?? {};
-        latestProgress = {
-          stage: String(props.stage || "Analyzing request"),
-          progress: Number(props.progress || 0),
-          status: String(props.status || "in_progress"),
-          requestKind: String(props.requestKind || ""),
-        };
+      if (ev.event === "billing_ledger_state" && Array.isArray(ev.items)) {
+        setBillingLedger(ev.items as BillingLedgerItem[]);
       }
-      if (el.name === "AssetState") {
-        const props = (el as any).props ?? {};
-        const symbol = String(props.symbol || "").toUpperCase();
-        const pair = String(props.pair || "").toUpperCase();
+      if (ev.event === "request_state") {
+        const evAsset = String(ev.assetSymbol || "").toUpperCase();
+        const active = (activeToken || "").toUpperCase();
+        const sameAsset = !active || !evAsset || evAsset === active;
+        if (sameAsset && String(ev.status || "") === "done") {
+          setPendingRequest(null);
+        }
+      }
+      if (ev.event === "asset_state") {
+        const symbol = String(ev.symbol || "").toUpperCase();
+        const pair = String(ev.pair || "").toUpperCase();
         latestAssetLabel = symbol && pair ? `${symbol} (${pair})` : symbol || null;
+      }
+      if (ev.event === "profile_state") {
+        setProfileMeta({
+          style: String(ev.style || "--"),
+          riskProfile: String(ev.riskProfile || "--"),
+          subscriptionTier: String(ev.subscriptionTier || "--"),
+        });
+      }
+      if (ev.event === "llm_state") {
+        const available = Array.isArray(ev.available)
+          ? ev.available.map((x) => String(x)).join(", ")
+          : String(ev.available || "Claude, Qwen, Demo");
+        setLlmMeta({
+          provider: String(ev.provider || "unknown"),
+          model: String(ev.model || "unknown"),
+          available,
+          hint: String(ev.hint || ""),
+        });
       }
     }
 
     if (latestCredits) {
       setCreditsLabel(latestCredits);
     }
-    if (latestProgress) {
-      setBackendProgress(latestProgress);
-      if (latestProgress.status === "done") {
-        setPendingRequest(null);
-      }
-    }
     if (latestAssetLabel) {
       setServerAssetLabel(latestAssetLabel);
     }
-  }, [elements]);
-
-  const progressStages = useMemo(() => {
-    if (backendProgress?.requestKind === "dashboard") {
-      return ["AI analyzing market", "Collecting signals", "Building dashboard", "Preparing widgets"];
-    }
-    if (backendProgress?.requestKind === "trade_setup") {
-      return ["Request accepted", "Building context snapshot", "Running AI trade analysis", "Preparing setup widgets"];
-    }
-    if (backendProgress?.requestKind === "analyze") {
-      return ["Collecting context", "Preparing widgets", "Analysis ready"];
-    }
-
-    const prompt = pendingRequest?.label.toLowerCase() || latestUserPrompt;
-    if (prompt.includes("dashboard") || prompt.includes("widgets")) {
-      return ["Syncing market feeds", "Building dashboard cards", "Composing compact layout"];
-    }
-    if (prompt.includes("plan") || prompt.includes("setup") || prompt.includes("trade")) {
-      return ["Collecting context snapshot", "Running AI trade analysis", "Building execution widgets"];
-    }
-    if (prompt.includes("analy") || prompt.includes("snapshot")) {
-      return ["Fetching context sources", "Calculating indicators", "Rendering final report"];
-    }
-    return ["Analyzing request", "Generating answer", "Rendering widgets"];
-  }, [backendProgress, latestUserPrompt, pendingRequest]);
-
-  useEffect(() => {
-    if (!loading && !pendingRequest) {
-      setProgressStep(0);
-      return;
-    }
-    setProgressStep(0);
-    const timer = setInterval(() => {
-      setProgressStep((prev) => {
-        if (prev >= progressStages.length - 1) return prev;
-        return prev + 1;
-      });
-    }, 900);
-    return () => clearInterval(timer);
-  }, [loading, pendingRequest, progressStages]);
+  }, [stateEvents, activeToken]);
 
   useEffect(() => {
     if (!pendingRequest) return;
@@ -388,6 +517,14 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       setPendingRequest(null);
     }
   }, [flatMessages, loading, pendingRequest]);
+
+  useEffect(() => {
+    if (!pendingRequest) return;
+    const timeout = setTimeout(() => {
+      setPendingRequest(null);
+    }, 30000);
+    return () => clearTimeout(timeout);
+  }, [pendingRequest]);
 
   // Save current session to localStorage before switching away
   const saveCurrentSession = useCallback(() => {
@@ -414,24 +551,12 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     }
   }, [flatMessages, chatProfile, sessionId]);
 
-  // Switch to a different token = cache current messages, restore target's, reconnect.
-  //
-  // The flow is carefully ordered to prevent message duplication:
-  //   1. Cancel any pending connect from a previous switch
-  //   2. Disconnect old socket IMMEDIATELY (prevents stale messages)
-  //   3. Cache current coin's messages & restore target coin's
-  //   4. Reconnect after a short delay (lets Recoil propagate chatProfile)
-  //   5. Backend sends NO messages when resuming (frontend has cache)
+  // Switch token context without generating chat messages.
+  // We cache/restore local timeline and send a silent action callback so
+  // backend updates server-side asset context in the same websocket session.
   const handleTokenSelect = useCallback(
     (symbol: string) => {
       if (symbol === chatProfile) return;
-
-      // Cancel pending connect from a previous switch
-      if (connectTimeoutRef.current) {
-        clearTimeout(connectTimeoutRef.current);
-        connectTimeoutRef.current = null;
-      }
-      const currentSwitch = ++switchCountRef.current;
 
       // Save current session to sidebar history
       saveCurrentSession();
@@ -459,14 +584,9 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
         }
       }
 
-      // Disconnect old socket IMMEDIATELY to prevent stale messages
-      // from being appended to Recoil state during the switch gap.
-      // The Chainlit session (by sessionId) persists server-side, so
-      // on_chat_start will still have access to the previous coin's data.
-      disconnect();
-
-      // 1. Set new profile (updates Recoil atom read by connect())
+      // Update local tab/profile state.
       setChatProfile(symbol);
+      setIsContextSwitching(true);
 
       // 2. Check if we have cached messages for the target coin
       const cached = coinCacheRef.current.get(symbol);
@@ -485,28 +605,27 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
         resetClientState();
       }
 
-      // 3. Reconnect with new profile after Recoil propagates.
-      // Uses connectFnRef to always call the latest debounced connect
-      // (avoids stale closure captures from old renders).
-      // switchCountRef guard drops the call if the user switched again.
-      const resuming = cached && cached.messages.length > 0;
-      connectTimeoutRef.current = setTimeout(() => {
-        if (switchCountRef.current !== currentSwitch) return;
-        connectFnRef.current({
-          transports: ["websocket"],
-          userEnv: {
-            selected_asset: symbol,
-            switching_coin: "true",
-            // Suppress welcome auto-message on any token switch.
-            resuming_coin: "true",
-            has_cached_messages: resuming ? "true" : "false",
+      // Switch server-side market context in-place (no reconnect flicker).
+      if (apiClient && sessionId) {
+        apiClient.callAction(
+          {
+            id: `set-asset-${uuid()}`,
+            forId: sessionId,
+            name: "set_asset_context",
+            label: "Set Asset Context",
+            payload: { value: symbol },
+            tooltip: "",
+            onClick: () => {},
           },
-        });
-      }, 100);
+          sessionId,
+        );
+      } else {
+        setIsContextSwitching(false);
+      }
     },
-    [chatProfile, setChatProfile, resetClientState, saveCurrentSession, disconnect,
-     messages, elements, actions, setMessages, setElements, setActions,
-     setTokenCount, setFirstInteraction, setLoading, setSideView, setTasklist],
+    [chatProfile, setChatProfile, resetClientState, saveCurrentSession,
+      messages, elements, actions, setMessages, setElements, setActions,
+      setTokenCount, setFirstInteraction, setLoading, setSideView, setTasklist, apiClient, sessionId],
   );
 
   // New chat = reset + reconnect (same profile)
@@ -560,6 +679,15 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
   const handleStop = useCallback(() => { stopTask(); }, [stopTask]);
 
+  const runExecutionPreset = useCallback(
+    (side: "buy" | "sell", value: string) => {
+      const token = (activeToken || "ETH").toUpperCase();
+      const command = side === "buy" ? `buy ${token} ${value} usd` : `sell ${token} ${value}`;
+      handleSend(command);
+    },
+    [activeToken, handleSend],
+  );
+
   // Handle clicking a saved session in the sidebar.
   // Sessions only store metadata (not full messages), so we can't
   // restore the conversation verbatim.  Instead we:
@@ -592,15 +720,14 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     [chatProfile, handleTokenSelect],
   );
 
-  // Classify actions into ask-related (onboarding buttons etc.) vs quick actions.
+  // Classify actions into ask-related buttons.
   //
   // IAction.forId is a required (non-optional) string in @chainlit/react-client,
   // so the old `!action.forId` filter never matched.  Instead we match actions
   // to the active ask by comparing forId to askUser.spec.step_id.
-  const { quickActions, askActionButtons } = useMemo(() => {
+  const askActionButtons = useMemo(() => {
     const askStepId = askUser?.spec?.type === "action" ? askUser.spec.step_id : undefined;
 
-    const quick: IAction[] = [];
     const askBtns: IAction[] = [];
 
     const askKeys = (askUser?.spec as any)?.keys as string[] | undefined;
@@ -608,21 +735,204 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     for (const action of actions) {
       if (askStepId && (action.forId === askStepId || askKeys?.includes(action.name))) {
         askBtns.push(action);
-      } else if (action.forId) {
-        quick.push(action);
       }
     }
-
-    // Deduplicate quick actions by name — keep the most recent instance.
-    // Different socket sessions generate different action IDs for the same
-    // logical button, so deduplicating by name prevents duplicate buttons
-    // after cache restore + reconnect.
-    const seen = new Map<string, IAction>();
-    for (const a of quick) {
-      seen.set(a.name, a);
-    }
-    return { quickActions: Array.from(seen.values()), askActionButtons: askBtns };
+    return askBtns;
   }, [actions, askUser]);
+
+  const setupState = useMemo(() => {
+    const active = (activeToken || "").toUpperCase();
+    const latest = [...stateEvents].reverse().find(
+      (ev) =>
+        ev.event === "setup_state" &&
+        (!active || !String(ev.assetSymbol || "") || String(ev.assetSymbol || "").toUpperCase() === active),
+    );
+    const setups = Array.isArray(latest?.setups) ? (latest?.setups as SetupStateItem[]) : [];
+    const safeSetups = setups.filter((s) => typeof s?.planId === "string" && s.planId.length > 0);
+    const sorted = [...safeSetups].sort(
+      (a, b) => Date.parse(a.updatedAt || a.createdAt || "") - Date.parse(b.updatedAt || b.createdAt || ""),
+    );
+    const open = sorted.filter((s) => !["cancelled", "expired"].includes(s.status));
+    const drafts = setups.filter((s) => s.status === "draft");
+    const confirmed = setups.filter((s) => s.status === "confirmed" || s.status === "active");
+    const latestDraft = drafts.length > 0 ? drafts[drafts.length - 1] : undefined;
+    return { setups: sorted, open, drafts, confirmed, latestDraft };
+  }, [stateEvents, activeToken]);
+
+  const pipelineSummary = useMemo(() => {
+    const active = (activeToken || "").toUpperCase();
+    const latest = [...stateEvents].reverse().find(
+      (ev) =>
+        ev.event === "pipeline_run_summary" &&
+        (!active || !String(ev.assetSymbol || "") || String(ev.assetSymbol || "").toUpperCase() === active),
+    );
+    return (latest as PipelineSummaryState | undefined) || null;
+  }, [stateEvents, activeToken]);
+
+  const totalPipelineMs = useMemo(() => {
+    if (!pipelineSummary?.stageMetricsMs) return 0;
+    return Object.values(pipelineSummary.stageMetricsMs).reduce((acc, v) => acc + (Number(v) || 0), 0);
+  }, [pipelineSummary]);
+
+  const completenessAvg = useMemo(() => {
+    if (!pipelineSummary?.widgetCompleteness) return 0;
+    const values = Object.values(pipelineSummary.widgetCompleteness).map((v) => Number(v) || 0);
+    if (values.length === 0) return 0;
+    return values.reduce((a, b) => a + b, 0) / values.length;
+  }, [pipelineSummary]);
+
+  const fmtPrice = useCallback((value?: number) => {
+    if (typeof value !== "number" || Number.isNaN(value)) return "--";
+    return `$${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  }, []);
+
+  const fmtPct = useCallback((value?: number) => {
+    if (typeof value !== "number" || Number.isNaN(value)) return "--";
+    return `${value.toFixed(1)}%`;
+  }, []);
+
+  const runHotCommand = useCallback(
+    (value: string, label?: string) => {
+      const token = (activeToken || "ETH").toUpperCase();
+      const commandMap: Record<string, string> = {
+        dashboard: "dashboard",
+        "market mood": "market mood",
+        feed: "feed",
+        "today's alpha": "today's alpha",
+        ideas: "ideas",
+        plan: "plan",
+        analyze: "analyze",
+        compare: "compare",
+        "is token safe": `is ${token} safe`,
+        "show whales": "show whales",
+        risk: "risk",
+        audit: "audit",
+        orders: "orders",
+        status: "status",
+      };
+      handleSend(commandMap[value] || value || label || "");
+    },
+    [activeToken, handleSend],
+  );
+
+  const runSetupAction = useCallback(
+    (actionName: string, label: string, planId?: string) => {
+      if (!apiClient || !sessionId || !planId) return;
+      pushLocalUserBubble(label);
+      setPendingRequest({ label, startedAt: Date.now() });
+      apiClient.callAction(
+        {
+          id: `setup-${uuid()}`,
+          forId: sessionId,
+          name: actionName,
+          label,
+          payload: { value: planId },
+          tooltip: "",
+          onClick: () => {},
+        },
+        sessionId,
+      );
+    },
+    [apiClient, sessionId, pushLocalUserBubble],
+  );
+
+  const hotCommands = useMemo(
+    (): HotCommand[] => {
+      const hint = (command: string, fallback: number): string => {
+        const cost = typeof commandCosts[command] === "number" ? commandCosts[command] : fallback;
+        if (cost <= 0) return "Free";
+        return cost === 1 ? "1 credit" : `${cost} credits`;
+      };
+      return [
+        { id: "dashboard", label: "Dashboard", value: "dashboard", costHint: hint("dashboard", 0) },
+        { id: "market-mood", label: "Market Mood", value: "market mood", costHint: hint("market mood", 1) },
+        { id: "feed", label: "Feed", value: "feed", costHint: hint("feed", 0) },
+        { id: "todays-alpha", label: "Today's Alpha", value: "today's alpha", costHint: hint("today's alpha", 2) },
+        { id: "ideas", label: "Ideas", value: "ideas", costHint: hint("ideas", 1) },
+        { id: "plan", label: "Plan", value: "plan", costHint: hint("plan", 5) },
+        { id: "analyze", label: "Analyze", value: "analyze", costHint: hint("analyze", 5) },
+        { id: "orders", label: "Orders", value: "orders", costHint: hint("orders", 0) },
+        { id: "status", label: "Status", value: "status", costHint: hint("status", 0) },
+      ];
+    },
+    [commandCosts],
+  );
+
+  const commandsBusy = loading || !!pendingRequest;
+  const hasStarted = flatMessages.some((m) => m.type === "user_message");
+
+  const billingRows = useMemo(() => [...billingLedger].reverse().slice(0, 20), [billingLedger]);
+
+  const billingSources = useMemo(() => {
+    const values = new Set<string>();
+    for (const row of billingRows) {
+      const source = String(row.source || "").trim();
+      if (source) values.add(source);
+    }
+    return Array.from(values).sort();
+  }, [billingRows]);
+
+  const billingTasks = useMemo(() => {
+    const values = new Set<string>();
+    for (const row of billingRows) {
+      const task = String(row.task_type || "").trim();
+      if (task) values.add(task);
+    }
+    return Array.from(values).sort();
+  }, [billingRows]);
+
+  const filteredBillingRows = useMemo(() => {
+    return billingRows.filter((row) => {
+      const source = String(row.source || "");
+      const task = String(row.task_type || "");
+      const amount = Number(row.amount || 0);
+      if (billingFilterSource !== "all" && source !== billingFilterSource) return false;
+      if (billingFilterTask !== "all" && task !== billingFilterTask) return false;
+      if (billingChargedOnly && !(amount > 0)) return false;
+      return true;
+    });
+  }, [billingRows, billingFilterSource, billingFilterTask, billingChargedOnly]);
+
+  const exportBillingRows = useCallback(() => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      filters: {
+        source: billingFilterSource,
+        task: billingFilterTask,
+        chargedOnly: billingChargedOnly,
+      },
+      items: filteredBillingRows,
+    };
+    return payload;
+  }, [filteredBillingRows, billingFilterSource, billingFilterTask, billingChargedOnly]);
+
+  const exportBillingJson = useCallback(() => {
+    const payload = exportBillingRows();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `billing-events-${Date.now()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, [exportBillingRows]);
+
+  const copyBillingJson = useCallback(async () => {
+    try {
+      const payload = exportBillingRows();
+      await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
+    } catch {
+      // clipboard may be unavailable in non-secure contexts
+    }
+  }, [exportBillingRows]);
+
+  const resetBillingFilters = useCallback(() => {
+    setBillingFilterSource("all");
+    setBillingFilterTask("all");
+    setBillingChargedOnly(false);
+  }, []);
 
   const inputDisabled = askUser?.spec.type === "text" ? false : disabled;
 
@@ -667,6 +977,12 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
           )}
 
           <TokenTabs activeToken={activeToken} onSelect={handleTokenSelect} />
+          {isContextSwitching && (
+            <span className="rx-chat__context-sync" aria-live="polite">
+              <span className="rx-chat__context-sync-dot" />
+              Updating context
+            </span>
+          )}
 
           {!compact && tokenCount > 0 && (
             <span className="rx-chat__tokens">{tokenCount} tokens</span>
@@ -677,11 +993,189 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
           <span className="rx-chat__credits" title="Credit balance">
             Credits: {creditsLabel}
           </span>
+          {!compact && billingLedger.length > 0 && (
+            <div className="rx-chat__billing" title="Recent billing events">
+              <span className="rx-chat__billing-title">Billing</span>
+              <span className="rx-chat__billing-item">
+                {(() => {
+                  const last = billingLedger[billingLedger.length - 1] || {};
+                  const amount = Number(last.amount || 0);
+                  const charge = amount > 0 ? `-${amount}` : "free";
+                  const cmd = String(last.command || last.task_type || "task");
+                  const bal = Number(last.balance_after ?? NaN);
+                  const balText = Number.isFinite(bal) ? `bal ${bal}` : "";
+                  return `${cmd} ${charge}${balText ? ` • ${balText}` : ""}`;
+                })()}
+              </span>
+            </div>
+          )}
+          <div className="rx-chat__settings-wrap">
+            <button
+              className="rx-chat__settings-btn"
+              onClick={() => setSettingsOpen((v) => !v)}
+              title="Settings"
+            >
+              •••
+            </button>
+            {settingsOpen && (
+              <div className="rx-chat__settings-panel">
+                <div className="rx-chat__settings-panel-head">
+                  <strong>Settings</strong>
+                  <button onClick={() => setSettingsOpen(false)}>Close</button>
+                </div>
+
+                <div className="rx-chat__settings-section">
+                  <div className="rx-chat__settings-section-title">Profile</div>
+                  <div className="rx-chat__settings-row">
+                    <span className="rx-chat__settings-key">Style</span>
+                    <span className="rx-chat__settings-value" title={profileMeta.style}>{profileMeta.style}</span>
+                  </div>
+                  <div className="rx-chat__settings-row">
+                    <span className="rx-chat__settings-key">Risk Profile</span>
+                    <span className="rx-chat__settings-value" title={profileMeta.riskProfile}>{profileMeta.riskProfile}</span>
+                  </div>
+                  <div className="rx-chat__settings-row">
+                    <span className="rx-chat__settings-key">Tier</span>
+                    <span className="rx-chat__settings-value" title={profileMeta.subscriptionTier}>{profileMeta.subscriptionTier}</span>
+                  </div>
+                </div>
+
+                <div className="rx-chat__settings-section">
+                  <div className="rx-chat__settings-section-title">Session</div>
+                  <div className="rx-chat__settings-row">
+                    <span className="rx-chat__settings-key">Active Token</span>
+                    <span className="rx-chat__settings-value" title={String(activeToken || "--")}>{String(activeToken || "--")}</span>
+                  </div>
+                  <div className="rx-chat__settings-row">
+                    <span className="rx-chat__settings-key">Server Asset</span>
+                    <span className="rx-chat__settings-value" title={serverAssetLabel}>{serverAssetLabel}</span>
+                  </div>
+                  <div className="rx-chat__settings-row">
+                    <span className="rx-chat__settings-key">Credits</span>
+                    <span className="rx-chat__settings-value" title={creditsLabel}>{creditsLabel}</span>
+                  </div>
+                </div>
+
+                <div className="rx-chat__settings-section">
+                  <div className="rx-chat__settings-section-title">LLM Configuration</div>
+                  <div className="rx-chat__settings-row">
+                    <span className="rx-chat__settings-key">Provider</span>
+                    <span className="rx-chat__settings-value" title={llmMeta.provider || "unknown"}>
+                      {llmMeta.provider || "unknown"}
+                    </span>
+                  </div>
+                  <div className="rx-chat__settings-row">
+                    <span className="rx-chat__settings-key">Model</span>
+                    <span className="rx-chat__settings-value" title={llmMeta.model || "unknown"}>
+                      {llmMeta.model || "unknown"}
+                    </span>
+                  </div>
+                  <div className="rx-chat__settings-row">
+                    <span className="rx-chat__settings-key">Available</span>
+                    <span className="rx-chat__settings-value" title={llmMeta.available || "Claude, Qwen, Demo"}>
+                      {llmMeta.available || "Claude, Qwen, Demo"}
+                    </span>
+                  </div>
+                  {llmMeta.hint ? (
+                    <div className="rx-chat__settings-note">{llmMeta.hint}</div>
+                  ) : null}
+                </div>
+
+                <div className="rx-chat__settings-panel-actions">
+                  <div className="rx-chat__settings-action-row">
+                    <div className="rx-chat__settings-action-meta">
+                      <span className="rx-chat__settings-action-title">Billing Log</span>
+                      <span className="rx-chat__settings-action-subtitle">Inspect recent ledger events</span>
+                    </div>
+                    <button onClick={() => { setBillingPanelOpen((v) => !v); }}>
+                      {billingPanelOpen ? "Hide" : "Open"}
+                    </button>
+                  </div>
+                  <div className="rx-chat__settings-action-row">
+                    <div className="rx-chat__settings-action-meta">
+                      <span className="rx-chat__settings-action-title">Re-run Onboarding</span>
+                      <span className="rx-chat__settings-action-subtitle">Reset profile and regenerate defaults</span>
+                    </div>
+                    <button onClick={() => { setSettingsOpen(false); handleSend("reset profile"); }}>
+                      Run
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+            {billingPanelOpen && (
+              <div className="rx-chat__billing-panel">
+                <div className="rx-chat__billing-panel-head">
+                  <strong>Billing Events</strong>
+                  <button onClick={() => setBillingPanelOpen(false)}>Close</button>
+                </div>
+                <div className="rx-chat__billing-filters">
+                  <select value={billingFilterSource} onChange={(e) => setBillingFilterSource(e.target.value)}>
+                    <option value="all">All sources</option>
+                    {billingSources.map((source) => (
+                      <option key={`source-${source}`} value={source}>{source}</option>
+                    ))}
+                  </select>
+                  <select value={billingFilterTask} onChange={(e) => setBillingFilterTask(e.target.value)}>
+                    <option value="all">All tasks</option>
+                    {billingTasks.map((task) => (
+                      <option key={`task-${task}`} value={task}>{task}</option>
+                    ))}
+                  </select>
+                  <label className="rx-chat__billing-charged-only">
+                    <input
+                      type="checkbox"
+                      checked={billingChargedOnly}
+                      onChange={(e) => setBillingChargedOnly(e.target.checked)}
+                    />
+                    Charged only
+                  </label>
+                </div>
+                <div className="rx-chat__billing-panel-actions">
+                  <button onClick={resetBillingFilters}>Reset Filters</button>
+                  <button onClick={copyBillingJson}>Copy JSON</button>
+                  <button onClick={exportBillingJson}>Export JSON</button>
+                </div>
+                {filteredBillingRows.length === 0 ? (
+                  <div className="rx-chat__billing-empty">No billing events yet.</div>
+                ) : (
+                  <div className="rx-chat__billing-list">
+                    {filteredBillingRows.map((row, idx) => {
+                      const amount = Number(row.amount || 0);
+                      const when = formatRelativeTime(String(row.created_at || ""));
+                      const command = String(row.command || row.task_type || "task");
+                      const source = String(row.source || "system");
+                      const balance = Number(row.balance_after ?? NaN);
+                      return (
+                        <div key={`billing-${idx}-${command}-${source}`} className="rx-chat__billing-row">
+                          <div className="rx-chat__billing-row-top">
+                            <span className="rx-chat__billing-cmd">{command}</span>
+                            <span className={`rx-chat__billing-amount ${amount > 0 ? "rx-chat__billing-amount--charged" : "rx-chat__billing-amount--free"}`}>
+                              {amount > 0 ? `-${amount}` : "free"}
+                            </span>
+                          </div>
+                          <div className="rx-chat__billing-row-meta">
+                            <span>{source}</span>
+                            {Number.isFinite(balance) ? <span>balance {balance}</span> : null}
+                            {when ? <span>{when}</span> : null}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </header>
 
-        <main className="rx-chat__messages">
+        <main className={hasStarted ? "rx-chat__messages rx-chat__messages--started" : "rx-chat__messages"}>
           {flatMessages.length === 0 && connected && (
-            <WelcomeScreen onSuggestion={handleSend} />
+            <WelcomeScreen
+              onSuggestion={handleSend}
+              onAction={runHotCommand}
+              activeToken={activeToken || "ETH"}
+            />
           )}
 
           {flatMessages.length === 0 && !connected && (
@@ -691,36 +1185,11 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
             </div>
           )}
 
-          {timelineItems.map((item) => {
-            if (item.kind === "request") {
-              const title = requestKindTitle(item.trace.requestKind);
-              return (
-                <div key={item.id} className="rx-request-trace" role="status" aria-live="polite">
-                  <div className="rx-request-trace__head">
-                    <span className="rx-request-trace__title">{title}</span>
-                    <span className={`rx-request-trace__status rx-request-trace__status--${item.trace.status}`}>
-                      {item.trace.status === "done" ? "Done" : "In progress"}
-                    </span>
-                  </div>
-                  <div className="rx-request-trace__bar">
-                    <span
-                      className="rx-request-trace__fill"
-                      style={{ width: `${Math.max(0, Math.min(100, item.trace.progress))}%` }}
-                    />
-                  </div>
-                  <ul className="rx-request-trace__stages">
-                    {item.trace.stages.map((stage) => (
-                      <li key={`${item.trace.requestId}-${stage}`}>{stage}</li>
-                    ))}
-                  </ul>
-                </div>
-              );
-            }
-
+          {flatMessages.map((msg) => {
             return (
-              <ErrorBoundary key={item.id}>
+              <ErrorBoundary key={`msg-${msg.id}`}>
                 <MessageBubble
-                  message={item.message}
+                  message={msg}
                   elements={elements}
                   onActionClick={handleMessageAction}
                 />
@@ -728,35 +1197,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
             );
           })}
 
-          {(loading || !!pendingRequest || backendProgress?.status === "in_progress") &&
-            flatMessages.length > 0 && !flatMessages.some((m) => m.streaming) && (
-            <div className="rx-chat__progress" aria-live="polite">
-              <div className="rx-chat__progress-head">
-                <span className="rx-chat__thinking-icon" />
-                <span className="rx-chat__thinking-text">
-                  {backendProgress?.stage || "AI is working on your request"}
-                </span>
-              </div>
-              <div className="rx-chat__progress-bar">
-                <span
-                  className="rx-chat__progress-fill"
-                  style={{
-                    width: `${backendProgress?.progress || ((progressStep + 1) / progressStages.length) * 100}%`,
-                  }}
-                />
-              </div>
-              <ul className="rx-chat__progress-list">
-                {progressStages.map((stage, idx) => (
-                  <li
-                    key={stage}
-                    className={idx <= progressStep ? "is-active" : ""}
-                  >
-                    {stage}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+          {activeRequestTrace && !shouldDockActiveTrace && renderActiveTrace(activeRequestTrace)}
 
           {askUser && askUser.spec.type === "action" && askActionButtons.length > 0 && (
             <div className="rx-chat__actions">
@@ -776,19 +1217,138 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
           <div ref={messagesEndRef} />
         </main>
 
-        {/* Sticky Quick Actions bar */}
-        {quickActions.length > 0 && (
+        {activeRequestTrace && shouldDockActiveTrace && (
+          <div className="rx-chat__active-trace">
+            {renderActiveTrace(activeRequestTrace)}
+          </div>
+        )}
+
+        {setupState.open.length > 0 && (
+          <div className="rx-setup-tracker">
+            <div className="rx-setup-tracker__head">Active Setups</div>
+            <div className="rx-setup-tracker__list">
+              {setupState.open.map((setup, idx) => {
+                const planId = typeof setup.planId === "string" && setup.planId ? setup.planId : `setup-${idx}`;
+                const sideLabel = typeof setup.side === "string" ? setup.side.toUpperCase() : "--";
+                const positionId = typeof setup.positionId === "string" ? setup.positionId : "";
+                return (
+                <div key={`setup-${planId}`} className="rx-setup-tracker__item">
+                  <div className="rx-setup-tracker__top">
+                    <span className="rx-setup-tracker__id">{planId.slice(0, 8)}</span>
+                    <span className={`rx-setup-tracker__status rx-setup-tracker__status--${setup.status}`}>{setup.status}</span>
+                  </div>
+                  <div className="rx-setup-tracker__meta">
+                    {setup.asset} {sideLabel}
+                    {setup.timeframe ? ` • ${setup.timeframe}` : ""}
+                    {setup.executionStatus ? ` • exec:${setup.executionStatus}` : ""}
+                    {positionId ? ` • pos:${positionId.slice(0, 8)}` : ""}
+                  </div>
+                  <div className="rx-setup-tracker__stats">
+                    <span>E {fmtPrice(setup.entry)}</span>
+                    <span>TP {fmtPrice(setup.target)}</span>
+                    <span>SL {fmtPrice(setup.stop)}</span>
+                    <span>Risk {fmtPct(setup.riskPct)}</span>
+                    <span>R/R {typeof setup.expectedRr === "number" ? setup.expectedRr.toFixed(2) : "--"}</span>
+                  </div>
+                  <div className="rx-setup-tracker__actions">
+                    {setup.status === "draft" && (
+                      <>
+                        <button className="rx-quick-actions__btn" onClick={() => runSetupAction("confirm_execute", `Execute ${setup.asset}`, planId)} disabled={commandsBusy}>Execute</button>
+                        <button className="rx-quick-actions__btn" onClick={() => runSetupAction("show_trace", `Trace ${setup.asset}`, planId)} disabled={commandsBusy}>Trace</button>
+                        <button className="rx-quick-actions__btn" onClick={() => runSetupAction("cancel_plan", `Cancel ${setup.asset}`, planId)} disabled={commandsBusy}>Cancel</button>
+                      </>
+                    )}
+                    {(setup.status === "active" || setup.status === "confirmed") && (
+                      <>
+                        <button className="rx-quick-actions__btn" onClick={() => runSetupAction("show_trace", `Trace ${setup.asset}`, planId)} disabled={commandsBusy}>Trace</button>
+                        <button className="rx-quick-actions__btn" onClick={() => runSetupAction("cancel_plan", `Cancel ${setup.asset}`, planId)} disabled={commandsBusy}>Cancel</button>
+                      </>
+                    )}
+                    {setup.status === "executed" && (
+                      <>
+                        <button className="rx-quick-actions__btn" onClick={() => runSetupAction("show_trace", `Trace ${setup.asset}`, planId)} disabled={commandsBusy}>Trace</button>
+                        <button className="rx-quick-actions__btn" onClick={() => runSetupAction("close_setup", `Close Setup ${setup.asset}`, planId)} disabled={commandsBusy}>Close Setup</button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );})}
+            </div>
+          </div>
+        )}
+
+        {pipelineSummary && (
+          <div className="rx-pipeline-summary">
+            <div className="rx-pipeline-summary__head">
+              <span className="rx-pipeline-summary__title">Last Run</span>
+              <span className={`rx-pipeline-summary__status rx-pipeline-summary__status--${pipelineSummary.status}`}>
+                {pipelineSummary.status}
+              </span>
+            </div>
+            <div className="rx-pipeline-summary__meta">
+              {pipelineSummary.scenario} • {pipelineSummary.runId.slice(0, 8)}
+            </div>
+            <div className="rx-pipeline-summary__stats">
+              <span>Latency {totalPipelineMs}ms</span>
+              <span>Completeness {(completenessAvg * 100).toFixed(0)}%</span>
+              {pipelineSummary.updatedAt ? <span>{formatRelativeTime(pipelineSummary.updatedAt)}</span> : null}
+            </div>
+            {pipelineSummary.error ? (
+              <div className="rx-pipeline-summary__error">{pipelineSummary.error}</div>
+            ) : null}
+          </div>
+        )}
+
+        {hasStarted && (
+          <div className="rx-execution-rail" aria-label="Quick execution presets">
+            <div className="rx-execution-rail__side rx-execution-rail__side--sell">
+              <button className="rx-execution-rail__axis rx-execution-rail__axis--sell" disabled>S</button>
+              {["10%", "20%", "50%", "100%"].map((p) => (
+                <button
+                  key={`sell-${p}`}
+                  className="rx-execution-rail__btn rx-execution-rail__btn--sell"
+                  onClick={() => runExecutionPreset("sell", p)}
+                  disabled={commandsBusy}
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+            <div className="rx-execution-rail__side rx-execution-rail__side--buy">
+              <button className="rx-execution-rail__axis rx-execution-rail__axis--buy" disabled>B</button>
+              {[50, 100, 300, 500, 1000].map((usd) => (
+                <button
+                  key={`buy-${usd}`}
+                  className="rx-execution-rail__btn rx-execution-rail__btn--buy"
+                  onClick={() => runExecutionPreset("buy", String(usd))}
+                  disabled={commandsBusy}
+                >
+                  ${usd}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {hasStarted && (
           <div className="rx-quick-actions">
-            {quickActions.map((action) => (
-              <button
-                key={action.id}
-                className="rx-quick-actions__btn"
-                title={action.tooltip}
-                onClick={() => handleMessageAction(action)}
-              >
-                {action.label}
-              </button>
-            ))}
+            <div className="rx-quick-actions__items rx-quick-actions__items--single-row">
+              {hotCommands.map((item) => (
+                <button
+                  key={item.id}
+                  className="rx-quick-actions__btn"
+                  onClick={() => runHotCommand(item.value, item.label)}
+                  disabled={commandsBusy}
+                  title={item.costHint ? `Cost: ${item.costHint}` : undefined}
+                >
+                  <span>{item.label}</span>
+                </button>
+              ))}
+
+              {setupState.drafts.length > 0 && (
+                <span className="rx-quick-actions__chip">Drafts: {setupState.drafts.length}</span>
+              )}
+            </div>
           </div>
         )}
 
@@ -831,6 +1391,15 @@ function flattenMessages(steps: any[], elements: any[]): FlatMessage[] {
 
   for (const step of steps) {
     const output = step.output ?? "";
+    const isStatePayload = typeof output === "string" && output.includes("__RX_STATE__:");
+    const isStateStep = (step.name || "").toLowerCase() === "state";
+    if (isStatePayload || isStateStep) {
+      if (step.steps?.length) {
+        result.push(...flattenMessages(step.steps, elements));
+      }
+      continue;
+    }
+
     const hasContent = output.trim().length > 0;
     const widgetHtml = widgetHtmlByStepId.get(step.id);
     const hasWidget = !!widgetHtml;
@@ -874,6 +1443,34 @@ function MenuIcon() {
   );
 }
 
+function collectStateEvents(steps: any[]): StateEvent[] {
+  const events: StateEvent[] = [];
+
+  const walk = (nodes: any[]) => {
+    for (const node of nodes) {
+      const output = String(node?.output || "");
+      const marker = "__RX_STATE__:";
+      if (output.startsWith(marker)) {
+        try {
+          const payload = JSON.parse(output.slice(marker.length));
+          events.push({
+            ...payload,
+            createdAt: String(node?.createdAt || new Date().toISOString()),
+          });
+        } catch {
+          // ignore malformed state payloads
+        }
+      }
+      if (Array.isArray(node?.steps) && node.steps.length > 0) {
+        walk(node.steps);
+      }
+    }
+  };
+
+  walk(steps || []);
+  return events;
+}
+
 function requestKindTitle(kind: string): string {
   const map: Record<string, string> = {
     dashboard: "Dashboard",
@@ -881,4 +1478,64 @@ function requestKindTitle(kind: string): string {
     analyze: "Analysis",
   };
   return map[kind] || "Request";
+}
+
+function requestKindStages(kind: string, fallback: string[] = []): string[] {
+  const map: Record<string, string[]> = {
+    dashboard: ["Collecting context", "Preparing widgets", "Analysis ready"],
+    analyze: ["Collecting context", "Preparing widgets", "Analysis ready"],
+    trade_setup: ["Collecting context", "Preparing widgets", "Analysis ready"],
+    sentiment: ["Collecting context", "Preparing widgets", "Analysis ready"],
+    whale_tracker: ["Collecting context", "Preparing widgets", "Analysis ready"],
+    trade_ideas: ["Collecting context", "Preparing widgets", "Analysis ready"],
+    compare: ["Collecting context", "Preparing widgets", "Analysis ready"],
+    risk: ["Collecting context", "Preparing widgets", "Analysis ready"],
+    audit: ["Collecting context", "Preparing widgets", "Analysis ready"],
+    orders: ["Collecting context", "Preparing widgets", "Analysis ready"],
+    status: ["Collecting context", "Preparing widgets", "Analysis ready"],
+    feed: ["Collecting context", "Preparing widgets", "Analysis ready"],
+    model: ["Collecting context", "Preparing widgets", "Analysis ready"],
+  };
+  const stages = map[kind] || [];
+
+  if (fallback.length > 0) {
+    const hasUnknownFallbackStage = fallback.some((stage) => !stages.includes(stage));
+    if (hasUnknownFallbackStage) {
+      return fallback;
+    }
+  }
+
+  if (stages.length > 0) {
+    return stages;
+  }
+
+  return fallback.length > 0 ? fallback : ["Collecting context", "Preparing widgets", "Analysis ready"];
+}
+
+function formatRelativeTime(value: string): string {
+  const ts = Date.parse(value);
+  if (Number.isNaN(ts)) return "";
+  const deltaSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (deltaSec < 5) return "just now";
+  if (deltaSec < 60) return `${deltaSec}s ago`;
+  const deltaMin = Math.floor(deltaSec / 60);
+  if (deltaMin < 60) return `${deltaMin}m ago`;
+  const deltaHr = Math.floor(deltaMin / 60);
+  if (deltaHr < 24) return `${deltaHr}h ago`;
+  const deltaDay = Math.floor(deltaHr / 24);
+  return `${deltaDay}d ago`;
+}
+
+function renderStageLabel(stage: string): React.ReactNode {
+  const m = stage.match(/analysis|analyzing/i);
+  if (!m || m.index == null) return stage;
+  const i = m.index;
+  const j = i + m[0].length;
+  return (
+    <>
+      {stage.slice(0, i)}
+      <span className="rx-analysis-word">{stage.slice(i, j)}</span>
+      {stage.slice(j)}
+    </>
+  );
 }

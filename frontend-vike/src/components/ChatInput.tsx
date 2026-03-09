@@ -17,6 +17,9 @@ interface ChatInputProps {
  */
 export function ChatInput({ onSend, onStop, disabled, loading }: ChatInputProps) {
   const [value, setValue] = useState("");
+  const [mode, setMode] = useState<"Plan" | "Trade">("Plan");
+  const [model, setModel] = useState("RXAI v1");
+  const [scenario, setScenario] = useState("Standard");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Auto-resize textarea
@@ -58,12 +61,12 @@ export function ChatInput({ onSend, onStop, disabled, loading }: ChatInputProps)
         <textarea
           ref={textareaRef}
           className="rx-input__textarea"
-          placeholder="Ask about any token, market analysis, trade setup..."
+          placeholder="Ask about token, market analysis, trade setup..."
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={handleKeyDown}
           disabled={disabled && !loading}
-          rows={1}
+          rows={2}
         />
 
         {loading ? (
@@ -84,6 +87,41 @@ export function ChatInput({ onSend, onStop, disabled, loading }: ChatInputProps)
             <SendIcon />
           </button>
         )}
+      </div>
+
+      <div className="rx-input__controls" aria-label="Input utility controls">
+        <div className="rx-input__modes" role="tablist" aria-label="Mode">
+          <button
+            type="button"
+            className={`rx-input__mode ${mode === "Plan" ? "is-active" : ""}`}
+            onClick={() => setMode("Plan")}
+          >
+            Plan
+          </button>
+          <button
+            type="button"
+            className={`rx-input__mode ${mode === "Trade" ? "is-active" : ""}`}
+            onClick={() => setMode("Trade")}
+          >
+            Trade
+          </button>
+        </div>
+
+        <label className="rx-input__select-wrap" title="Model selector">
+          <select value={model} onChange={(e) => setModel(e.target.value)}>
+            <option>RXAI v1</option>
+            <option>Sonnet</option>
+            <option>Auto</option>
+          </select>
+        </label>
+
+        <label className="rx-input__select-wrap" title="Scenario selector">
+          <select value={scenario} onChange={(e) => setScenario(e.target.value)}>
+            <option>Standard</option>
+            <option>Scalp</option>
+            <option>Swing</option>
+          </select>
+        </label>
       </div>
 
       <div className="rx-input__hint">

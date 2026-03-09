@@ -141,10 +141,18 @@ async def save_coin_context(symbol: str | None = None) -> None:
             return
         symbol = asset.symbol
 
+    request_states_by_coin = cl.user_session.get("request_states_by_coin", {}) or {}
+    flow_states_by_coin = cl.user_session.get("flow_states_by_coin", {}) or {}
+    pipeline_summaries_by_coin = cl.user_session.get("pipeline_summaries_by_coin", {}) or {}
     ctx = {
         "positions": cl.user_session.get("positions", {}),
         "last_snapshot": cl.user_session.get("last_snapshot"),
         "pending_plan": cl.user_session.get("pending_plan"),
+        "trade_setups": cl.user_session.get("trade_setups", {}),
+        "request_state": request_states_by_coin.get(symbol),
+        "flow_state": flow_states_by_coin.get(symbol),
+        "pipeline_summaries": pipeline_summaries_by_coin.get(symbol, []),
+        "pipeline_summary": (pipeline_summaries_by_coin.get(symbol, []) or [None])[-1],
     }
     await _backend.save_coin_context(_get_user_id(), symbol, ctx)
 
@@ -155,6 +163,24 @@ async def restore_coin_context(symbol: str) -> None:
     cl.user_session.set("positions", ctx.get("positions", {}))
     cl.user_session.set("last_snapshot", ctx.get("last_snapshot"))
     cl.user_session.set("pending_plan", ctx.get("pending_plan"))
+    cl.user_session.set("trade_setups", ctx.get("trade_setups", {}))
+    request_state = ctx.get("request_state")
+    cl.user_session.set("request_state", request_state)
+    by_coin = cl.user_session.get("request_states_by_coin", {}) or {}
+    by_coin[symbol] = request_state
+    cl.user_session.set("request_states_by_coin", by_coin)
+
+    flow_state = ctx.get("flow_state")
+    cl.user_session.set("flow_state", flow_state)
+    flow_by_coin = cl.user_session.get("flow_states_by_coin", {}) or {}
+    flow_by_coin[symbol] = flow_state
+    cl.user_session.set("flow_states_by_coin", flow_by_coin)
+
+    pipeline_summaries = ctx.get("pipeline_summaries", []) or []
+    cl.user_session.set("pipeline_summary", ctx.get("pipeline_summary"))
+    summaries_by_coin = cl.user_session.get("pipeline_summaries_by_coin", {}) or {}
+    summaries_by_coin[symbol] = pipeline_summaries
+    cl.user_session.set("pipeline_summaries_by_coin", summaries_by_coin)
 
 
 async def update_profile(profile: UserProfile) -> None:
@@ -258,6 +284,8 @@ def init_session_services(asset: Asset) -> None:
     cl.user_session.set("asset", asset)
     cl.user_session.set("chat_mode", "welcome")
     cl.user_session.set("position_agent", PositionAgent())
+    if cl.user_session.get("trade_setups") is None:
+        cl.user_session.set("trade_setups", {})
     cl.user_session.set(
         "financial_layer",
         FinancialLayer(

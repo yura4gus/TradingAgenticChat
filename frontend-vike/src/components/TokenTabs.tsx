@@ -1,5 +1,3 @@
-import React from "react";
-
 interface Token {
   symbol: string;
   name: string;

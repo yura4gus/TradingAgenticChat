@@ -305,19 +305,17 @@ def _base_styles() -> str:
 /* ===== RX Widget Base ===== */
 .rx-widget {{
   font-family: var(--rx-font-family);
-  font-size: var(--rx-font-size-base);
+  font-size: var(--rx-font-size-sm);
   line-height: var(--rx-line-height);
   color: var(--rx-color-text);
   background: var(--rx-color-bg-card);
-  border: 1px solid var(--rx-color-border);
-  border-radius: var(--rx-radius-lg);
+  border: none;
+  border-radius: var(--rx-radius-md);
   overflow: hidden;
-  margin: var(--rx-spacing-sm) 0;
-  box-shadow: var(--rx-shadow-sm);
-  transition: border-color var(--rx-transition-fast);
-}}
-.rx-widget:hover {{
-  border-color: var(--rx-color-primary);
+  margin: 4px 0;
+  transition: background var(--rx-transition-fast);
+  width: min(380px, 100%);
+  max-width: 380px;
 }}
 
 /* Header */
@@ -325,8 +323,7 @@ def _base_styles() -> str:
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--rx-spacing-md) var(--rx-spacing-lg);
-  border-bottom: 1px solid var(--rx-color-border-subtle);
+  padding: 4px 8px;
   background: var(--rx-color-bg-section);
 }}
 .rx-widget__header-left {{
@@ -340,10 +337,10 @@ def _base_styles() -> str:
   gap: var(--rx-spacing-sm);
 }}
 .rx-widget__icon {{
-  font-size: var(--rx-font-size-lg);
+  font-size: var(--rx-font-size-base);
 }}
 .rx-widget__title {{
-  font-size: var(--rx-font-size-md);
+  font-size: var(--rx-font-size-xs);
   font-weight: var(--rx-font-weight-semibold);
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -354,7 +351,7 @@ def _base_styles() -> str:
   color: var(--rx-color-text);
 }}
 .rx-widget__subtitle {{
-  font-size: var(--rx-font-size-sm);
+  font-size: var(--rx-font-size-xs);
   color: var(--rx-color-text-muted);
 }}
 
@@ -362,7 +359,7 @@ def _base_styles() -> str:
 .rx-badge {{
   display: inline-flex;
   align-items: center;
-  padding: 2px var(--rx-spacing-sm);
+  padding: 0 6px;
   border-radius: var(--rx-radius-full);
   font-size: var(--rx-font-size-xs);
   font-weight: var(--rx-font-weight-semibold);
@@ -370,50 +367,45 @@ def _base_styles() -> str:
   letter-spacing: 0.05em;
   background: var(--rx-color-bg-section);
   color: var(--rx-color-text-secondary);
-  border: 1px solid var(--rx-color-border);
+  border: none;
 }}
 .rx-badge--live {{
   background: var(--rx-color-success-bg);
   color: var(--rx-color-success);
-  border-color: var(--rx-color-success);
 }}
 .rx-badge--buy {{
   background: var(--rx-color-buy-bg);
   color: var(--rx-color-buy);
-  border-color: var(--rx-color-buy);
 }}
 .rx-badge--sell {{
   background: var(--rx-color-sell-bg);
   color: var(--rx-color-sell);
-  border-color: var(--rx-color-sell);
 }}
 .rx-badge--info {{
   background: var(--rx-color-info-bg);
   color: var(--rx-color-info);
-  border-color: var(--rx-color-info);
 }}
 
 /* Body */
 .rx-widget__body {{
-  padding: var(--rx-spacing-lg);
+  padding: 4px 8px;
 }}
 
 /* Footer */
 .rx-widget__footer {{
-  padding: var(--rx-spacing-md) var(--rx-spacing-lg);
-  border-top: 1px solid var(--rx-color-border-subtle);
+  padding: 3px 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: var(--rx-spacing-sm);
+  gap: var(--rx-spacing-xs);
 }}
 
 /* Meta */
 .rx-widget__meta {{
   display: flex;
   align-items: center;
-  gap: var(--rx-spacing-md);
+  gap: var(--rx-spacing-xs);
   font-size: var(--rx-font-size-xs);
   color: var(--rx-color-text-muted);
 }}
@@ -429,7 +421,7 @@ def _base_styles() -> str:
 }}
 .rx-gauge__track {{
   flex: 1;
-  height: var(--rx-gauge-height);
+  height: 4px;
   background: var(--rx-gauge-bg);
   border-radius: var(--rx-radius-full);
   overflow: hidden;
@@ -444,12 +436,12 @@ def _base_styles() -> str:
 .rx-gauge--danger .rx-gauge__fill {{ background: var(--rx-color-danger); }}
 .rx-gauge--warning .rx-gauge__fill {{ background: var(--rx-color-warning); }}
 .rx-gauge__label {{
-  font-size: var(--rx-font-size-sm);
+  font-size: var(--rx-font-size-xs);
   color: var(--rx-color-text-secondary);
   min-width: 60px;
 }}
 .rx-gauge__value {{
-  font-size: var(--rx-font-size-sm);
+  font-size: var(--rx-font-size-xs);
   font-weight: var(--rx-font-weight-semibold);
   font-family: var(--rx-font-mono);
   min-width: 30px;
@@ -460,22 +452,24 @@ def _base_styles() -> str:
 .rx-split-bar {{
   display: flex;
   align-items: center;
-  gap: var(--rx-spacing-sm);
-  margin: var(--rx-spacing-xs) 0;
+  gap: 4px;
+  margin: 2px 0;
 }}
 .rx-split-bar__track {{
   flex: 1;
   display: flex;
-  height: var(--rx-gauge-height);
+  height: 4px;
   border-radius: var(--rx-radius-full);
   overflow: hidden;
 }}
 .rx-split-bar__buy {{ background: var(--rx-color-buy); }}
 .rx-split-bar__sell {{ background: var(--rx-color-sell); }}
 .rx-split-bar__label {{
-  font-size: var(--rx-font-size-sm);
+  font-size: 10px;
+  line-height: 1.1;
   font-family: var(--rx-font-mono);
-  min-width: 36px;
+  min-width: 28px;
+  white-space: nowrap;
 }}
 .rx-split-bar__label--left {{ color: var(--rx-color-buy); text-align: right; }}
 .rx-split-bar__label--right {{ color: var(--rx-color-sell); text-align: left; }}
@@ -485,18 +479,16 @@ def _base_styles() -> str:
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--rx-spacing-xs) 0;
-  border-bottom: 1px solid var(--rx-color-border-subtle);
+  padding: 0;
 }}
-.rx-stat:last-child {{ border-bottom: none; }}
 .rx-stat__icon {{ margin-right: var(--rx-spacing-xs); }}
 .rx-stat__label {{
-  font-size: var(--rx-font-size-sm);
+  font-size: 10px;
   color: var(--rx-color-text-secondary);
 }}
 .rx-stat__value {{
   font-family: var(--rx-font-mono);
-  font-size: var(--rx-font-size-sm);
+  font-size: 10px;
   font-weight: var(--rx-font-weight-medium);
 }}
 .rx-stat--success .rx-stat__value {{ color: var(--rx-color-success); }}
@@ -506,8 +498,8 @@ def _base_styles() -> str:
 /* KV Grid */
 .rx-kv-grid {{
   display: grid;
-  gap: var(--rx-spacing-sm);
-  margin: var(--rx-spacing-sm) 0;
+  gap: 4px;
+  margin: 4px 0;
 }}
 .rx-kv-grid--cols-2 {{ grid-template-columns: repeat(2, 1fr); }}
 .rx-kv-grid--cols-3 {{ grid-template-columns: repeat(3, 1fr); }}
@@ -516,7 +508,7 @@ def _base_styles() -> str:
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: var(--rx-spacing-sm);
+  padding: 4px;
   background: var(--rx-color-bg-section);
   border-radius: var(--rx-radius-sm);
 }}
@@ -527,25 +519,24 @@ def _base_styles() -> str:
   letter-spacing: 0.05em;
 }}
 .rx-kv-grid__value {{
-  font-size: var(--rx-font-size-base);
+  font-size: var(--rx-font-size-xs);
   font-weight: var(--rx-font-weight-semibold);
   font-family: var(--rx-font-mono);
 }}
 
 /* Section */
 .rx-section {{
-  margin: var(--rx-spacing-md) 0;
+  margin: 4px 0;
 }}
 .rx-section:first-child {{ margin-top: 0; }}
 .rx-section__title {{
-  font-size: var(--rx-font-size-sm);
+  font-size: var(--rx-font-size-xs);
   font-weight: var(--rx-font-weight-semibold);
   color: var(--rx-color-text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  margin-bottom: var(--rx-spacing-sm);
-  padding-bottom: var(--rx-spacing-xs);
-  border-bottom: 1px solid var(--rx-color-border-subtle);
+  margin-bottom: 2px;
+  padding-bottom: 0;
 }}
 .rx-section__content {{
   /* content inherits */
@@ -555,7 +546,7 @@ def _base_styles() -> str:
 .rx-tag {{
   display: inline-flex;
   align-items: center;
-  padding: 2px var(--rx-spacing-sm);
+  padding: 0 6px;
   border-radius: var(--rx-radius-sm);
   font-size: var(--rx-font-size-xs);
   font-weight: var(--rx-font-weight-medium);
@@ -594,12 +585,12 @@ def _base_styles() -> str:
   display: inline-flex;
   align-items: center;
   gap: var(--rx-spacing-xs);
-  padding: var(--rx-spacing-xs) var(--rx-spacing-md);
+  padding: 3px 8px;
   border-radius: var(--rx-radius-sm);
-  font-size: var(--rx-font-size-sm);
+  font-size: var(--rx-font-size-xs);
   font-weight: var(--rx-font-weight-medium);
   cursor: pointer;
-  border: 1px solid transparent;
+  border: none;
   transition: all var(--rx-transition-fast);
   white-space: nowrap;
 }}
@@ -611,9 +602,8 @@ def _base_styles() -> str:
   background: var(--rx-color-primary-hover);
 }}
 .rx-action--secondary {{
-  background: transparent;
+  background: var(--rx-color-bg-section);
   color: var(--rx-color-primary);
-  border-color: var(--rx-color-border);
 }}
 .rx-action--secondary:hover {{
   background: var(--rx-color-bg-section);
@@ -643,36 +633,98 @@ def _base_styles() -> str:
 .rx-table {{
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--rx-font-size-sm);
+  font-size: 11px;
+  line-height: 1.2;
 }}
 .rx-table th {{
   text-align: left;
   font-weight: var(--rx-font-weight-medium);
   color: var(--rx-color-text-muted);
-  padding: var(--rx-spacing-xs) var(--rx-spacing-sm);
-  border-bottom: 1px solid var(--rx-color-border);
-  font-size: var(--rx-font-size-xs);
+  padding: 2px 5px;
+  border-bottom: none;
+  font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
+  line-height: 1.2;
+  white-space: nowrap;
 }}
 .rx-table td {{
-  padding: var(--rx-spacing-xs) var(--rx-spacing-sm);
-  border-bottom: 1px solid var(--rx-color-border-subtle);
+  padding: 2px 5px;
+  border-bottom: none;
   font-family: var(--rx-font-mono);
+  line-height: 1.25;
+  vertical-align: middle;
 }}
 .rx-table tr:last-child td {{ border-bottom: none; }}
+
+.rx-table--compact th,
+.rx-table--compact td {{
+  padding-top: 1px;
+  padding-bottom: 1px;
+}}
+
+.rx-cell--mono {{
+  font-family: var(--rx-font-mono);
+  white-space: nowrap;
+}}
+
+.rx-cell--num {{
+  font-family: var(--rx-font-mono);
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}}
+
+.rx-cell--split {{
+  min-width: 120px;
+}}
+
+.rx-num--success {{ color: var(--rx-color-success); }}
+.rx-num--danger {{ color: var(--rx-color-danger); }}
+
+/* ===== Command Catalog ===== */
+.rx-catalog__hint {{
+  font-size: var(--rx-font-size-xs);
+  color: var(--rx-color-text-secondary);
+  margin-bottom: 6px;
+}}
+
+.rx-catalog__desc {{
+  font-size: var(--rx-font-size-xs);
+  color: var(--rx-color-text-secondary);
+  margin-top: 1px;
+}}
+
+.rx-catalog__table td {{
+  vertical-align: top;
+}}
+
+.rx-catalog__run {{
+  border: none;
+  background: color-mix(in srgb, var(--rx-color-primary) 16%, transparent);
+  color: var(--rx-color-text);
+  border-radius: var(--rx-radius-sm);
+  padding: 2px 8px;
+  font-size: var(--rx-font-size-xs);
+  cursor: pointer;
+  white-space: nowrap;
+}}
+
+.rx-catalog__run:hover {{
+  background: color-mix(in srgb, var(--rx-color-primary) 24%, transparent);
+}}
 
 /* ===== Sentiment Scale ===== */
 .rx-sentiment-scale {{
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--rx-spacing-sm) 0;
+  padding: 4px 0;
   position: relative;
 }}
 .rx-sentiment-scale__track {{
   flex: 1;
-  height: 8px;
+  height: 6px;
   border-radius: var(--rx-radius-full);
   background: linear-gradient(to right,
     var(--rx-color-fear-extreme),
@@ -686,13 +738,12 @@ def _base_styles() -> str:
 .rx-sentiment-scale__marker {{
   position: absolute;
   top: -4px;
-  width: 16px;
-  height: 16px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
   background: var(--rx-color-text);
-  border: 2px solid var(--rx-color-bg-card);
+  border: none;
   transform: translateX(-50%);
-  box-shadow: var(--rx-shadow-sm);
 }}
 
 /* ===== Alert/Warning ===== */
@@ -708,22 +759,18 @@ def _base_styles() -> str:
 .rx-alert--warning {{
   background: var(--rx-color-warning-bg);
   color: var(--rx-color-warning);
-  border-left: 3px solid var(--rx-color-warning);
 }}
 .rx-alert--danger {{
   background: var(--rx-color-danger-bg);
   color: var(--rx-color-danger);
-  border-left: 3px solid var(--rx-color-danger);
 }}
 .rx-alert--success {{
   background: var(--rx-color-success-bg);
   color: var(--rx-color-success);
-  border-left: 3px solid var(--rx-color-success);
 }}
 .rx-alert--info {{
   background: var(--rx-color-info-bg);
   color: var(--rx-color-info);
-  border-left: 3px solid var(--rx-color-info);
 }}
 
 /* ===== Price Level Ladder ===== */
@@ -732,13 +779,10 @@ def _base_styles() -> str:
   align-items: center;
   padding: var(--rx-spacing-xs) var(--rx-spacing-sm);
   gap: var(--rx-spacing-sm);
-  border-bottom: 1px solid var(--rx-color-border-subtle);
 }}
-.rx-level:last-child {{ border-bottom: none; }}
-.rx-level--resistance {{ border-left: 3px solid var(--rx-color-sell); }}
-.rx-level--support {{ border-left: 3px solid var(--rx-color-buy); }}
+.rx-level--resistance {{ background: color-mix(in srgb, var(--rx-color-sell) 10%, transparent); }}
+.rx-level--support {{ background: color-mix(in srgb, var(--rx-color-buy) 10%, transparent); }}
 .rx-level--current {{
-  border-left: 3px solid var(--rx-color-primary);
   background: var(--rx-color-info-bg);
 }}
 .rx-level__price {{
@@ -759,16 +803,15 @@ def _base_styles() -> str:
 .rx-tx {{
   display: flex;
   align-items: center;
-  gap: var(--rx-spacing-sm);
-  padding: var(--rx-spacing-sm);
-  border-bottom: 1px solid var(--rx-color-border-subtle);
-  font-size: var(--rx-font-size-sm);
+  gap: 4px;
+  padding: 2px 0;
+  font-size: 11px;
+  line-height: 1.2;
 }}
-.rx-tx:last-child {{ border-bottom: none; }}
-.rx-tx__icon {{ font-size: var(--rx-font-size-lg); }}
+.rx-tx__icon {{ font-size: 11px; }}
 .rx-tx__details {{ flex: 1; }}
 .rx-tx__address {{ font-family: var(--rx-font-mono); color: var(--rx-color-text-secondary); }}
-.rx-tx__amount {{ font-family: var(--rx-font-mono); font-weight: var(--rx-font-weight-semibold); }}
+.rx-tx__amount {{ font-family: var(--rx-font-mono); font-weight: var(--rx-font-weight-semibold); white-space: nowrap; }}
 .rx-tx__signal {{ font-size: var(--rx-font-size-xs); }}
 """
     return _CACHED_STYLES

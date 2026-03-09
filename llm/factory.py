@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from llm.provider import ClaudeProvider, DemoProvider, LLMProvider, QwenProvider
 from logging_config import get_logger
 
@@ -16,6 +18,26 @@ def _is_placeholder_key(key: str) -> bool:
         or key.startswith("sk-ant-...")
         or key in ("your-key-here", "YOUR_API_KEY")
     )
+
+
+def is_production_safe_provider_config(
+    provider_name: str,
+    anthropic_api_key: str = "",
+    qwen_base_url: str = "",
+) -> bool:
+    """Return True when config is safe for production use.
+
+    Production-safe means the configured mode cannot silently degrade to demo.
+    """
+    provider = (provider_name or "auto").strip().lower()
+
+    if provider == "demo":
+        return False
+    if provider == "claude":
+        return not _is_placeholder_key(anthropic_api_key)
+    if provider == "qwen":
+        return bool(qwen_base_url.strip())
+    return (not _is_placeholder_key(anthropic_api_key)) or bool(qwen_base_url.strip())
 
 
 def _qwen_reachable(base_url: str, timeout: float = 2.0) -> bool:
@@ -54,6 +76,16 @@ def create_llm_provider(
     Returns:
         Configured LLMProvider instance.
     """
+    strict_production = os.environ.get("APP_ENV", "").strip().lower() in {"prod", "production"}
+    strict_production = strict_production or os.environ.get("ENVIRONMENT", "").strip().lower() in {
+        "prod",
+        "production",
+    }
+    strict_production = strict_production or os.environ.get("ENV", "").strip().lower() in {
+        "prod",
+        "production",
+    }
+
     if provider_name == "claude":
         if not anthropic_api_key:
             raise ValueError("ANTHROPIC_API_KEY required for Claude provider")
@@ -67,6 +99,8 @@ def create_llm_provider(
         )
 
     if provider_name == "demo":
+        if strict_production:
+            raise ValueError("Demo provider is not allowed in production")
         return DemoProvider()
 
     # Auto: try Claude → Qwen → Demo
@@ -90,6 +124,9 @@ def create_llm_provider(
             "Qwen endpoint at %s is not reachable — falling back to demo mode",
             qwen_base_url,
         )
+
+    if strict_production:
+        raise ValueError("Production LLM configuration invalid: no non-demo provider available")
 
     logger.info("Using DemoProvider (rule-based fallback, no API keys needed)")
     return DemoProvider()
