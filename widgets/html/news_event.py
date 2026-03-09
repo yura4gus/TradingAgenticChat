@@ -52,6 +52,7 @@ def render_news_html(card: NewsCard, age: str = "", include_styles: bool = True)
         header=header,
         body_html=body,
         actions=actions,
+        data_source=card.meta.data_source,
         extra_classes=["rx-widget--inline"],
     )
     return widget.to_html(include_styles=include_styles)
@@ -100,6 +101,7 @@ def render_onchain_event_html(
         body_html=body,
         actions=actions,
         asset=card.asset,
+        data_source=card.meta.data_source,
         extra_classes=["rx-widget--inline"],
     )
     return widget.to_html(include_styles=include_styles)

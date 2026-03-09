@@ -88,5 +88,6 @@ def render_portfolio_analysis_html(card: PortfolioAnalysisCard, include_styles: 
         body_html=body,
         meta=meta,
         actions=actions,
+        data_source=card.meta.data_source,
     )
     return widget.to_html(include_styles=include_styles)

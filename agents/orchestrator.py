@@ -21,23 +21,25 @@ class AgentOrchestrator:
     ) -> PipelineRun:
         t0 = time.perf_counter()
 
-        quick_stats_task = mcp.get_quick_stats(asset_symbol)
-        market_mood_task = mcp.get_market_mood(asset_symbol)
-        flow_pressure_task = mcp.get_flow_pressure(asset_symbol)
-        levels_task = mcp.get_levels(asset_symbol)
-        indicators_task = mcp.get_indicators(asset_symbol)
-        whale_tracker_task = mcp.get_whale_tracker(asset_symbol)
+        # Phase 1: fetch QUICK_STATS first to anchor price for all other widgets
+        quick_stats = await mcp.get_quick_stats(asset_symbol)
+        price_context = (
+            f"Current {asset_symbol} price: ${quick_stats.price:,.2f}, "
+            f"24h change: {quick_stats.change_24h_pct:+.1f}%, "
+            f"market cap: ${quick_stats.market_cap:,.0f}. "
+            f"Use this price as the anchor for all levels, flows, and analysis."
+        )
 
+        # Phase 2: fetch remaining widgets in parallel with price context
         (
-            quick_stats, market_mood, flow_pressure,
+            market_mood, flow_pressure,
             levels, indicators, whale_tracker,
         ) = await asyncio.gather(
-            quick_stats_task,
-            market_mood_task,
-            flow_pressure_task,
-            levels_task,
-            indicators_task,
-            whale_tracker_task,
+            mcp.get_market_mood(asset_symbol, price_context=price_context),
+            mcp.get_flow_pressure(asset_symbol, price_context=price_context),
+            mcp.get_levels(asset_symbol, price_context=price_context),
+            mcp.get_indicators(asset_symbol, price_context=price_context),
+            mcp.get_whale_tracker(asset_symbol, price_context=price_context),
         )
 
         latency_ms = int((time.perf_counter() - t0) * 1000)

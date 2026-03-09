@@ -165,6 +165,20 @@ async def send_flow_state(
         step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
 
 
+def _widget_sources(payloads: dict[str, object]) -> dict[str, str]:
+    """Extract data source label for each widget payload."""
+    result: dict[str, str] = {}
+    for key, payload in payloads.items():
+        src = ""
+        if hasattr(payload, "meta") and hasattr(payload.meta, "data_source"):
+            src = payload.meta.data_source or ""
+        if not src and hasattr(payload, "__dict__"):
+            # Check for nested data_source field
+            src = getattr(payload, "data_source", "")
+        result[key] = src or "unknown"
+    return result
+
+
 def _widget_completeness(payloads: dict[str, object]) -> dict[str, float]:
     result: dict[str, float] = {}
     for key, payload in payloads.items():
@@ -205,6 +219,7 @@ async def send_pipeline_summary(
     status: str,
     stage_metrics_ms: dict[str, int] | None = None,
     widget_completeness: dict[str, float] | None = None,
+    widget_sources: dict[str, str] | None = None,
     error: str | None = None,
     persist: bool = True,
 ) -> None:
@@ -217,6 +232,7 @@ async def send_pipeline_summary(
         "status": status,
         "stageMetricsMs": stage_metrics_ms or {},
         "widgetCompleteness": widget_completeness or {},
+        "widgetSources": widget_sources or {},
         "error": error or "",
         "updatedAt": datetime.now(timezone.utc).isoformat(),
     }
@@ -975,12 +991,7 @@ async def handle_dashboard(asset: Asset, profile: UserProfile):
     run.stage_metrics_ms["widget_assembly"] = assembly_ms
 
     # Log data source per widget for debugging
-    sources: dict[str, str] = {}
-    for wt, payload in run.widget_payloads.items():
-        src = ""
-        if hasattr(payload, "meta") and hasattr(payload.meta, "data_source"):
-            src = payload.meta.data_source or "unknown"
-        sources[wt] = src
+    sources = _widget_sources(run.widget_payloads)
     logger.info(
         "Dashboard data sources",
         extra={"event": "dashboard_data_sources", "sources": sources, "asset": symbol},
@@ -993,6 +1004,7 @@ async def handle_dashboard(asset: Asset, profile: UserProfile):
         status="completed",
         stage_metrics_ms=run.stage_metrics_ms,
         widget_completeness=_widget_completeness(run.widget_payloads),
+        widget_sources=sources,
     )
     await save_coin_context(symbol)
 
@@ -1619,6 +1631,14 @@ async def handle_quick_research(asset: Asset, profile: UserProfile, params: dict
         },
     )
     run.stage_metrics_ms["widget_assembly"] = assembly_ms
+
+    # Log data source per widget for debugging
+    sources = _widget_sources(run.widget_payloads)
+    logger.info(
+        "Quick research data sources",
+        extra={"event": "quick_research_data_sources", "sources": sources, "asset": token},
+    )
+
     await send_pipeline_summary(
         run_id=run.run_id,
         scenario="quick_research",
@@ -1626,8 +1646,19 @@ async def handle_quick_research(asset: Asset, profile: UserProfile, params: dict
         status="completed",
         stage_metrics_ms=run.stage_metrics_ms,
         widget_completeness=_widget_completeness(run.widget_payloads),
+        widget_sources=sources,
     )
     await save_coin_context(token)
+
+    # Generate LLM summary if available
+    if mcp.has_llm_research:
+        summary_context = {
+            wt: getattr(p, "model_dump", lambda: {})(mode="json") if hasattr(p, "model_dump") else {}
+            for wt, p in run.widget_payloads.items()
+        }
+        summary = await mcp.generate_summary("QUICK_RESEARCH", token, summary_context)
+        if summary:
+            await cl.Message(content=summary).send()
 
 
 async def handle_risk_overview(asset: Asset, profile: UserProfile, params: dict):
@@ -1689,7 +1720,24 @@ async def handle_risk_overview(asset: Asset, profile: UserProfile, params: dict)
         request_id=request_id,
         asset_symbol=asset.symbol,
     )
-    warning = MockScenarios(asset=asset.symbol).risk_warning()
+    # Try LLM research for risk warning
+    if mcp.has_llm_research:
+        from llm.research import WIDGET_SCHEMAS
+        from widgets.html.risk_warning import RiskWarningData
+
+        raw = await mcp._llm_research.generate_widget_data(
+            "RISK_WARNING", asset.symbol, WIDGET_SCHEMAS["RISK_WARNING"],
+            f"Generate realistic risk warnings for {asset.symbol} based on current market conditions.",
+        )
+        if raw:
+            try:
+                warning = RiskWarningData(**raw)
+            except Exception:
+                pass
+    # Fallback to mock
+    if warning is None:
+        warning = MockScenarios(asset=asset.symbol).risk_warning()
+    warning = validate_widget_payload("RISK_WARNING", warning)
     await send_widget(render_risk_warning_html(warning), "RISK_WARNING", asset.symbol)
 
     assembly_ms = int((time.perf_counter() - t_asm) * 1000)
@@ -1713,6 +1761,7 @@ async def handle_risk_overview(asset: Asset, profile: UserProfile, params: dict)
         status="completed",
         stage_metrics_ms=run.stage_metrics_ms,
         widget_completeness=_widget_completeness(summary_payloads),
+        widget_sources=_widget_sources(summary_payloads),
     )
     await save_coin_context(asset.symbol)
 

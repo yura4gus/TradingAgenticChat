@@ -37,6 +37,13 @@ Rules:
 - Output ONLY valid JSON matching the requested schema, no extra text
 - Do NOT wrap the JSON in markdown code blocks
 - If you don't know exact current prices, use your best estimate and be consistent
+- CRITICAL: If a price context is provided (e.g. "Current SOL price: $98.42"), \
+you MUST use that exact price as the anchor. All support/resistance levels, \
+indicator values, and flow amounts must be consistent with that price. \
+Never generate levels that are 2x or 0.5x the given price.
+- For support levels: generate values BELOW the current price (typically 1-15% below)
+- For resistance levels: generate values ABOVE the current price (typically 1-15% above)
+- For indicator values like EMA/SMA: keep them within 5% of the current price
 """
 
 _FOLLOWUP_SYSTEM_PROMPT = """\

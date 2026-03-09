@@ -87,6 +87,7 @@ class WidgetCard:
     meta: CardMeta = field(default_factory=CardMeta)
     actions: ActionGroup = field(default_factory=ActionGroup)
     asset: str = ""
+    data_source: str = ""  # "llm", "mcp", "demo", "mock" — for debug
     extra_classes: list[str] = field(default_factory=list)
     extra_data: dict[str, str] = field(default_factory=dict)
 
@@ -108,6 +109,8 @@ class WidgetCard:
         ]
         if self.asset:
             data_attrs.append(f'data-asset="{_esc_attr(self.asset)}"')
+        if self.data_source:
+            data_attrs.append(f'data-source="{_esc_attr(self.data_source)}"')
         for key, val in self.extra_data.items():
             data_attrs.append(f'data-{key}="{_esc_attr(val)}"')
         data_str = " ".join(data_attrs)

@@ -95,5 +95,6 @@ def render_narrative_pulse_html(card: NarrativePulseCard, include_styles: bool =
         meta=meta,
         actions=actions,
         asset=card.narrative,
+        data_source=card.meta.data_source,
     )
     return widget.to_html(include_styles=include_styles)

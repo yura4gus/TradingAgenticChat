@@ -92,5 +92,6 @@ def render_whale_tracker_html(card: WhaleTrackerCard, include_styles: bool = Tru
         meta=meta,
         actions=actions,
         asset=card.asset,
+        data_source=card.meta.data_source,
     )
     return widget.to_html(include_styles=include_styles)
