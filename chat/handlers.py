@@ -59,6 +59,43 @@ logger = get_logger(__name__)
 chat_pipeline = ChatPipeline()
 
 # ---------------------------------------------------------------------------
+# Unified process layer vocabulary
+# ---------------------------------------------------------------------------
+
+STAGE_LABELS = {
+    "collecting": "Collecting market context",
+    "analyzing": "Analyzing market context",
+    "building_dashboard": "Building dashboard widgets",
+    "building_mood": "Building market mood",
+    "building_flow": "Building flow pressure",
+    "building_levels": "Building price levels",
+    "building_indicators": "Building indicators",
+    "building_whales": "Building whale tracker",
+    "building_stats": "Building quick stats",
+    "building_snapshot": "Building context snapshot",
+    "building_setup": "Building trade setup",
+    "building_ideas": "Building trade ideas",
+    "building_comparison": "Building comparison",
+    "checking_risk": "Checking risk exposure",
+    "checking_orders": "Checking active orders",
+    "checking_positions": "Checking positions",
+    "checking_safety": "Checking token safety",
+    "reviewing_trace": "Reviewing decision trace",
+    "preparing_plan": "Preparing trade plan",
+    "preparing_analysis": "Preparing analysis",
+    "preparing_feed": "Preparing global feed",
+    "preparing_portfolio": "Preparing portfolio view",
+    "preparing_profile": "Preparing profile",
+    "finalizing": "Finalizing results",
+}
+
+# Handlers that use expanded mode (multi-widget, show steps)
+_EXPANDED_KINDS = frozenset({
+    "dashboard", "analyze", "trade_setup", "pre_trade",
+    "risk_overview", "quick_research", "daily_alpha",
+})
+
+# ---------------------------------------------------------------------------
 # HTML widget message helper
 # ---------------------------------------------------------------------------
 
@@ -85,6 +122,7 @@ async def send_request_state(
     request_kind: str = "",
     request_id: str = "",
     asset_symbol: str = "",
+    mode: str = "",
 ) -> None:
     """Emit request progress state via hidden tool step payload."""
     resolved_symbol = (asset_symbol or "").upper()
@@ -120,6 +158,7 @@ async def send_request_state(
         by_coin[resolved_symbol] = request_state
         cl.user_session.set("request_states_by_coin", by_coin)
 
+    resolved_mode = mode or ("expanded" if request_kind in _EXPANDED_KINDS else "compact")
     payload = {
         "event": "request_state",
         "stage": stage,
@@ -128,6 +167,7 @@ async def send_request_state(
         "requestKind": request_kind,
         "requestId": request_id,
         "assetSymbol": resolved_symbol,
+        "mode": resolved_mode,
     }
     async with cl.Step(name="State", type="tool") as step:
         step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
@@ -650,11 +690,20 @@ async def check_credits(profile: UserProfile, task_type: str) -> bool:
 async def handle_sentiment(asset: Asset, profile: UserProfile, params: dict):
     """Template: sentiment / market mood."""
     token = params.get("token", asset.symbol).upper()
+    request_id, request_kind = _request_meta(params, "sentiment")
+    await send_request_state(
+        STAGE_LABELS["collecting"], progress=10,
+        request_kind=request_kind, request_id=request_id, asset_symbol=token,
+    )
 
     async with cl.Step(name="Market Mood", type="tool") as step:
         step.output = f"Fetching sentiment for {token}..."
         card = await mcp.get_market_mood(token)
 
+    await send_request_state(
+        STAGE_LABELS["building_mood"], progress=60,
+        request_kind=request_kind, request_id=request_id, asset_symbol=token,
+    )
     html = render_market_mood_html(card)
     await send_widget(html, "MARKET_MOOD", token)
 
@@ -664,13 +713,28 @@ async def handle_sentiment(asset: Asset, profile: UserProfile, params: dict):
         if summary:
             await cl.Message(content=summary).send()
 
+    await send_request_state(
+        "Market mood ready", status="done", progress=100,
+        request_kind=request_kind, request_id=request_id, asset_symbol=token,
+    )
+
 
 async def handle_whale_tracker(asset: Asset, profile: UserProfile, params: dict):
     """Template: whale tracker."""
+    request_id, request_kind = _request_meta(params, "whale_tracker")
+    await send_request_state(
+        STAGE_LABELS["collecting"], progress=10,
+        request_kind=request_kind, request_id=request_id, asset_symbol=asset.symbol,
+    )
+
     async with cl.Step(name="Whale Tracker", type="tool") as step:
         step.output = f"Tracking whales for {asset.symbol}..."
         card = await mcp.get_whale_tracker(asset.symbol)
 
+    await send_request_state(
+        STAGE_LABELS["building_whales"], progress=60,
+        request_kind=request_kind, request_id=request_id, asset_symbol=asset.symbol,
+    )
     html = render_whale_tracker_html(card)
     await send_widget(html, "WHALE_TRACKER", asset.symbol)
 
@@ -680,14 +744,29 @@ async def handle_whale_tracker(asset: Asset, profile: UserProfile, params: dict)
         if summary:
             await cl.Message(content=summary).send()
 
+    await send_request_state(
+        "Whale tracker ready", status="done", progress=100,
+        request_kind=request_kind, request_id=request_id, asset_symbol=asset.symbol,
+    )
+
 
 async def handle_token_safety(asset: Asset, profile: UserProfile, params: dict):
     """Template: is $TOKEN safe?"""
     token = params.get("token", asset.symbol).upper()
+    request_id, request_kind = _request_meta(params, "token_safety")
+    await send_request_state(
+        STAGE_LABELS["collecting"], progress=10,
+        request_kind=request_kind, request_id=request_id, asset_symbol=token,
+    )
 
     async with cl.Step(name="Token Onchain", type="tool") as step:
         step.output = f"Running on-chain analysis for {token}..."
         card = await mcp.get_token_onchain(token)
+
+    await send_request_state(
+        STAGE_LABELS["checking_safety"], progress=60,
+        request_kind=request_kind, request_id=request_id, asset_symbol=token,
+    )
 
     batch = WidgetBatch()
     html = render_token_onchain_html(card)
@@ -720,6 +799,11 @@ async def handle_token_safety(asset: Asset, profile: UserProfile, params: dict):
 
     await batch.send(actions=actions)
 
+    await send_request_state(
+        "Token safety ready", status="done", progress=100,
+        request_kind=request_kind, request_id=request_id, asset_symbol=token,
+    )
+
 
 async def handle_daily_alpha(asset: Asset, profile: UserProfile, params: dict):
     """Template: today's alpha / daily brief."""
@@ -747,10 +831,20 @@ async def handle_daily_alpha(asset: Asset, profile: UserProfile, params: dict):
 
 async def handle_narrative(asset: Asset, profile: UserProfile, params: dict):
     """Template: narrative pulse."""
+    request_id, request_kind = _request_meta(params, "narrative")
+    await send_request_state(
+        STAGE_LABELS["collecting"], progress=10,
+        request_kind=request_kind, request_id=request_id, asset_symbol=asset.symbol,
+    )
+
     async with cl.Step(name="Narrative Pulse", type="tool") as step:
         step.output = "Scanning narratives..."
         card = await mcp.get_narrative_pulse()
 
+    await send_request_state(
+        "Building narrative pulse", progress=60,
+        request_kind=request_kind, request_id=request_id, asset_symbol=asset.symbol,
+    )
     html = render_narrative_pulse_html(card)
     await send_widget(html, "NARRATIVE_PULSE")
 
@@ -760,13 +854,28 @@ async def handle_narrative(asset: Asset, profile: UserProfile, params: dict):
         if summary:
             await cl.Message(content=summary).send()
 
+    await send_request_state(
+        "Narrative pulse ready", status="done", progress=100,
+        request_kind=request_kind, request_id=request_id, asset_symbol=asset.symbol,
+    )
+
 
 async def handle_portfolio_analysis(asset: Asset, profile: UserProfile, params: dict):
     """Template: analyze my portfolio."""
+    request_id, request_kind = _request_meta(params, "portfolio_analysis")
+    await send_request_state(
+        STAGE_LABELS["collecting"], progress=10,
+        request_kind=request_kind, request_id=request_id,
+    )
+
     async with cl.Step(name="Portfolio Analysis", type="tool") as step:
         step.output = "Analyzing portfolio..."
         card = await mcp.get_portfolio_analysis(profile.user_id)
 
+    await send_request_state(
+        STAGE_LABELS["preparing_portfolio"], progress=60,
+        request_kind=request_kind, request_id=request_id,
+    )
     batch = WidgetBatch()
     html = render_portfolio_analysis_html(card)
     batch.add_widget(html, "PORTFOLIO_ANALYSIS")
@@ -791,6 +900,11 @@ async def handle_portfolio_analysis(asset: Asset, profile: UserProfile, params: 
 
     await batch.send(actions=actions)
 
+    await send_request_state(
+        "Portfolio ready", status="done", progress=100,
+        request_kind=request_kind, request_id=request_id,
+    )
+
 
 async def handle_rebalance(asset: Asset, profile: UserProfile, params: dict):
     """Template: rebalance portfolio."""
@@ -801,10 +915,20 @@ async def handle_rebalance(asset: Asset, profile: UserProfile, params: dict):
 async def handle_btc_analysis(asset: Asset, profile: UserProfile, params: dict):
     """Template: comprehensive asset analysis."""
     symbol = asset.symbol if isinstance(asset, Asset) else asset
+    request_id, request_kind = _request_meta(params, "btc_analysis")
+    await send_request_state(
+        STAGE_LABELS["collecting"], progress=10,
+        request_kind=request_kind, request_id=request_id, asset_symbol=symbol,
+    )
+
     async with cl.Step(name=f"{symbol} Analysis", type="tool") as step:
         step.output = f"Building comprehensive analysis for {symbol}..."
         card = await mcp.get_btc_analysis(symbol)
 
+    await send_request_state(
+        STAGE_LABELS["preparing_analysis"], progress=60,
+        request_kind=request_kind, request_id=request_id, asset_symbol=symbol,
+    )
     html = render_btc_analysis_html(card)
     await send_widget(html, "BTC_ANALYSIS", symbol)
 
@@ -813,6 +937,11 @@ async def handle_btc_analysis(asset: Asset, profile: UserProfile, params: dict):
         summary = await mcp.generate_summary("BTC_ANALYSIS", symbol, card.model_dump())
         if summary:
             await cl.Message(content=summary).send()
+
+    await send_request_state(
+        "Analysis ready", status="done", progress=100,
+        request_kind=request_kind, request_id=request_id, asset_symbol=symbol,
+    )
 
 
 async def handle_trade_ideas(asset: Asset, profile: UserProfile = None, params: dict = None):
@@ -1699,29 +1828,30 @@ async def handle_natural_language(text: str, asset: Asset, profile: UserProfile)
         return False
 
     if any(phrase in lowered for phrase in help_phrases):
-        credits_status = credit_manager.render_credits_status(profile)
-        await cl.Message(
-            content=(
-                f"I can help you with **{asset.symbol}**. Try:\n\n"
-                '- **"dashboard"** — auto-widget overview (free)\n'
-                '- **"market mood"** — sentiment analysis (1 cr)\n'
-                '- **"show whales"** — whale tracker (2 cr)\n'
-                '- **"today\'s alpha"** — trade setups (2 cr)\n'
-                '- **"analyze"** — comprehensive analysis card (5 cr)\n'
-                '- **"snapshot"** — raw full context snapshot (5 cr)\n'
-                '- **"plan"** — generate a trade plan (5 cr)\n'
-                '- **"ideas"** — AI trade ideas (1 cr)\n'
-                '- **"compare"** — ETH vs SOL comparison (2 cr)\n'
-                '- **"orders"** — active orders status (free)\n'
-                '- **"risk"** — risk warnings (free)\n'
-                '- **"audit"** — decision trace (free)\n'
-                '- **"feed"** — global events feed (free)\n'
-                '- **"status"** — position status (free)\n'
-                '- **"model"** — LLM provider info (free)\n'
-                '- **"reset profile"** — re-run onboarding (free)\n\n'
-                f"*{credits_status}*"
-            ),
-        ).send()
+        from widgets.html import render_command_catalog_html
+        token = asset.symbol
+        commands = [
+            ("Dashboard", "Auto-widget overview for current asset", "Free", "dashboard"),
+            ("Market Mood", "Sentiment and momentum pulse", "1 cr", "market mood"),
+            ("Show Whales", "Whale flows and notable transactions", "2 cr", "show whales"),
+            ("Today's Alpha", "Curated trade setups for today", "2 cr", "today's alpha"),
+            ("Analyze", "Comprehensive analysis card", "5 cr", "analyze"),
+            ("Snapshot", "Raw full context snapshot", "5 cr", "snapshot"),
+            ("Plan", "Generate trade plan with entry/SL/TP", "5 cr", "plan"),
+            (f"Is {token} Safe?", "On-chain safety deep dive and risk flags", "3 cr", f"is {token} safe"),
+            ("Ideas", "AI-generated trade ideas", "1 cr", "ideas"),
+            ("Compare", "Token comparison and relative edge", "2 cr", "compare"),
+            ("Orders", "Active orders and fill status", "Free", "orders"),
+            ("Risk", "Risk warnings and exposure checks", "Free", "risk"),
+            ("Audit", "Decision trace and reasoning factors", "Free", "audit"),
+            ("Feed", "Global market and on-chain events", "Free", "feed"),
+            ("Status", "Open positions and position state", "Free", "status"),
+            ("Model", "Current LLM/provider information", "Free", "model"),
+            ("Reset Profile", "Re-run onboarding and profile setup", "Free", "reset profile"),
+        ]
+        html = render_command_catalog_html(commands, asset=token, include_styles=True)
+        await send_widget(html, "COMMAND_CATALOG", token)
+        return
     elif "orders" in lowered or "order status" in lowered:
         await handle_orders_status(target_asset)
     elif "cancel all" in lowered and ("order" in lowered or positions):
@@ -1869,10 +1999,21 @@ async def handle_profiling(asset: Asset, profile: UserProfile, params: dict):
     from onboarding.flow import run_onboarding
     from widgets.html import render_profile_update_html as _render_profile
 
+    request_id, request_kind = _request_meta(params, "profiling")
+    await send_request_state(
+        STAGE_LABELS["preparing_profile"], progress=20,
+        request_kind=request_kind, request_id=request_id,
+    )
+
     new_profile = await run_onboarding()
     await update_profile(new_profile)
     html = _render_profile(new_profile)
     await send_widget(html, "PROFILE_UPDATE")
+
+    await send_request_state(
+        "Profile ready", status="done", progress=100,
+        request_kind=request_kind, request_id=request_id,
+    )
 
 
 async def handle_asset_snapshot(asset: Asset, profile: UserProfile, params: dict):

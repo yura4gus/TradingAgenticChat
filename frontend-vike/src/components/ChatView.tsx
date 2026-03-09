@@ -55,6 +55,7 @@ interface RequestTraceCard {
   finalCompletion?: string[];
   createdAt: string;
   updatedAt: string;
+  mode: string;
 }
 
 interface StateEvent {
@@ -343,6 +344,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
             : undefined,
           createdAt,
           updatedAt: createdAt,
+          mode: String(ev.mode || "compact"),
         });
         continue;
       }
@@ -375,6 +377,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
           ? (ev.finalCompletion as unknown[]).map((v) => String(v))
           : prev.finalCompletion,
         updatedAt: createdAt,
+        mode: String(ev.mode || prev.mode || "compact"),
       });
     }
 
@@ -382,13 +385,6 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       (a, b) => Date.parse(a.createdAt || "") - Date.parse(b.createdAt || ""),
     );
 
-    // Keep active traces visible; keep last completed trace as final summary.
-    const activeOrStopped = ordered.filter(
-      (trace) => trace.status === "in_progress" || trace.status === "stopped",
-    );
-    if (activeOrStopped.length > 0) return activeOrStopped;
-    return ordered.length > 0 ? [ordered[ordered.length - 1]] : [];
-  }, [stateEvents, activeToken, flatMessages]);
 
   useEffect(() => {
     if (!isContextSwitching) return;
@@ -406,23 +402,6 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     return sorted[sorted.length - 1] || null;
   }, [requestCards]);
 
-  const shouldDockActiveTrace = useMemo(() => {
-    if (!activeRequestTrace) return false;
-
-    const latestUserTs = [...flatMessages]
-      .reverse()
-      .find((m) => m.type === "user_message")?.createdAt;
-    const anchorTs = Date.parse(latestUserTs || activeRequestTrace.createdAt || "");
-    if (!Number.isFinite(anchorTs)) return false;
-
-    return flatMessages.some(
-      (m) =>
-        m.type !== "user_message" &&
-        Number.isFinite(Date.parse(m.createdAt || "")) &&
-        Date.parse(m.createdAt || "") >= anchorTs,
-    );
-  }, [activeRequestTrace, flatMessages]);
-
   const renderActiveTrace = (trace: RequestTraceCard) => {
     const title = trace.taskHeader || requestKindTitle(trace.requestKind);
     const allStages =
@@ -430,14 +409,6 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
         ? trace.expandedSteps
         : requestKindStages(trace.requestKind, trace.stages);
     const currentStage = trace.stages[trace.stages.length - 1] || allStages[0];
-    const widgetStates =
-      trace.widgetAssemblyStates && trace.widgetAssemblyStates.length > 0
-        ? trace.widgetAssemblyStates
-        : widgetAssemblyStates(trace.stages);
-    const finalSummary =
-      trace.finalCompletion && trace.finalCompletion.length > 0
-        ? trace.finalCompletion
-        : finalSummaryLines(trace, widgetStates);
 
     const compactThinkingLine = (() => {
       const stage = String(currentStage || "Processing").trim();
@@ -449,6 +420,23 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       return `${verbs[idx]} ${stage.toLowerCase()}`;
     })();
 
+    // Done state: show completion line
+    if (trace.status === "done") {
+      return (
+        <div
+          key={`request-${trace.requestId}`}
+          className="rx-request-trace rx-request-trace--done"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="rx-request-trace__head">
+            <span className="rx-request-trace__dot" />
+            <span className="rx-request-trace__title">{currentStage || `${title} ready`}</span>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div
         key={`request-${trace.requestId}`}
@@ -459,40 +447,8 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
         <div className="rx-request-trace__head">
           <span className="rx-request-trace__dot" />
           <span className="rx-request-trace__title">{title}</span>
+          {!isExpanded && <span className="rx-request-trace__stage">{renderStageLabel(compactThinkingLine)}</span>}
         </div>
-        <div className="rx-request-trace__line">{renderStageLabel(trace.compactStatus || compactThinkingLine)}</div>
-        {trace.contextLine ? <div className="rx-request-trace__context">{trace.contextLine}</div> : null}
-        <details className="rx-request-trace__details">
-          <summary>Process details</summary>
-          <ul className="rx-request-trace__stages">
-            {allStages.map((step) => {
-              const isDone = trace.stages.includes(step) || trace.status === "done";
-              const isCurrent = currentStage === step && trace.status !== "done";
-              const cls = isCurrent ? "is-current" : isDone ? "is-done" : "is-pending";
-              return (
-                <li key={`${trace.requestId}-${step}`} className={cls}>
-                  {step}
-                </li>
-              );
-            })}
-          </ul>
-          {widgetStates.length > 0 ? (
-            <div className="rx-request-trace__widgets">
-              {widgetStates.map((item) => (
-                <span key={`${trace.requestId}-${item}`} className="rx-request-trace__widget-chip">
-                  {item}
-                </span>
-              ))}
-            </div>
-          ) : null}
-          {trace.status === "done" && finalSummary.length > 0 ? (
-            <div className="rx-request-trace__final">
-              {finalSummary.map((line) => (
-                <div key={`${trace.requestId}-${line}`}>{line}</div>
-              ))}
-            </div>
-          ) : null}
-        </details>
         {trace.status === "stopped" && (
           <button
             className="rx-request-trace__restart"
@@ -1293,7 +1249,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
             );
           })}
 
-          {activeRequestTrace && !shouldDockActiveTrace && renderActiveTrace(activeRequestTrace)}
+          {activeRequestTrace && renderActiveTrace(activeRequestTrace)}
 
           {askUser && askUser.spec.type === "action" && askActionButtons.length > 0 && (
             <div className="rx-chat__actions">
@@ -1312,12 +1268,6 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
           <div ref={messagesEndRef} />
         </main>
-
-        {activeRequestTrace && shouldDockActiveTrace && (
-          <div className="rx-chat__active-trace">
-            {renderActiveTrace(activeRequestTrace)}
-          </div>
-        )}
 
         {setupState.open.length > 0 && (
           <div className="rx-setup-tracker">
@@ -1569,26 +1519,6 @@ function collectStateEvents(steps: any[]): StateEvent[] {
 
 function requestKindTitle(kind: string): string {
   const map: Record<string, string> = {
-    dashboard: "Building Dashboard",
-    trade_setup: "Preparing Trade Setup",
-    analyze: "Analyzing Market Context",
-    sentiment: "Analyzing Market Mood",
-    whale_tracker: "Checking Whale Activity",
-    daily_alpha: "Preparing Daily Alpha",
-    trade_ideas: "Generating Trade Ideas",
-    compare: "Comparing Assets",
-    risk: "Checking Risk",
-    risk_overview: "Checking Risk",
-    audit: "Reviewing Decision Trace",
-    orders: "Checking Orders",
-    status: "Reviewing Positions",
-    feed: "Scanning Market Flows",
-    model: "Checking Model Context",
-    follow_up: "Interpreting Previous Signals",
-    quick_research: "Running Quick Research",
-    pre_trade: "Preparing Execution Logic",
-    execution: "Preparing Execution Logic",
-    modify_setup: "Updating Setup",
   };
   return map[kind] || "Request";
 }
