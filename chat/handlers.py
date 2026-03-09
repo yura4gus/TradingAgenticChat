@@ -132,6 +132,241 @@ async def send_request_state(
     async with cl.Step(name="State", type="tool") as step:
         step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
 
+    await send_process_state(
+        request_id=request_id,
+        request_kind=request_kind,
+        stage=stage,
+        status=status,
+        progress=max(0, min(100, progress)),
+        asset_symbol=resolved_symbol,
+    )
+
+
+_PROCESS_STANDARD: dict[str, dict[str, object]] = {
+    "dashboard": {
+        "task": "Building Dashboard for {asset}",
+        "steps": [
+            "Collecting market context",
+            "Checking price action",
+            "Scanning whale activity",
+            "Building dashboard widgets",
+            "Preparing final summary",
+        ],
+        "widgets": [
+            "gathering market snapshot",
+            "building mood widget",
+            "building whale widget",
+            "building flow widget",
+            "preparing summary",
+        ],
+    },
+    "analyze": {
+        "task": "Analyzing {asset} on 4H",
+        "steps": [
+            "Collecting market context",
+            "Checking price action",
+            "Checking on-chain signals",
+            "Reviewing market mood",
+            "Preparing final summary",
+        ],
+        "widgets": ["gathering market snapshot", "preparing summary"],
+    },
+    "trade_setup": {
+        "task": "Preparing Trend Setup for {asset}",
+        "steps": [
+            "Collecting market context",
+            "Analyzing trend",
+            "Checking risk",
+            "Building setup widget",
+            "Preparing execution logic",
+        ],
+        "widgets": ["building setup widget", "preparing summary"],
+    },
+    "sentiment": {
+        "task": "Analyzing Market Mood for {asset}",
+        "steps": ["Collecting market context", "Reviewing market mood", "Building mood widget"],
+        "widgets": ["building mood widget", "preparing summary"],
+    },
+    "whale_tracker": {
+        "task": "Checking Whale Activity for {asset}",
+        "steps": [
+            "Collecting market context",
+            "Checking on-chain signals",
+            "Building whale widget",
+        ],
+        "widgets": ["building whale widget", "preparing summary"],
+    },
+    "trade_ideas": {
+        "task": "Generating Trade Ideas for {asset}",
+        "steps": ["Collecting market context", "Analyzing trend", "Building setup widget"],
+        "widgets": ["building setup widget", "preparing summary"],
+    },
+    "orders": {
+        "task": "Checking Orders for {asset}",
+        "steps": [
+            "Collecting execution context",
+            "Checking order state",
+            "Preparing order summary",
+        ],
+        "widgets": ["preparing summary"],
+    },
+    "status": {
+        "task": "Reviewing Positions for {asset}",
+        "steps": [
+            "Collecting execution context",
+            "Checking position state",
+            "Preparing status summary",
+        ],
+        "widgets": ["preparing summary"],
+    },
+    "execution": {
+        "task": "Preparing Execution Logic for {asset}",
+        "steps": ["Checking risk", "Submitting execution", "Building execution widgets"],
+        "widgets": ["building setup widget", "preparing summary"],
+    },
+    "modify_setup": {
+        "task": "Updating Setup for {asset}",
+        "steps": [
+            "Reviewing previous context",
+            "Applying setup changes",
+            "Preparing setup summary",
+        ],
+        "widgets": ["building setup widget", "preparing summary"],
+    },
+    "follow_up": {
+        "task": "Interpreting Previous Context",
+        "steps": ["Reviewing previous context", "Interpreting widget", "Summarizing signal"],
+        "widgets": ["preparing summary"],
+    },
+}
+
+
+def _process_compact_status(stage: str) -> str:
+    s = stage.lower()
+    if "whale" in s:
+        return "Checking whale activity"
+    if "context" in s or "snapshot" in s:
+        return "Collecting market context"
+    if "mood" in s:
+        return "Reviewing market mood"
+    if "flow" in s:
+        return "Scanning market flows"
+    if "risk" in s:
+        return "Checking risk"
+    if "setup" in s:
+        return "Building setup widget"
+    if "dashboard" in s:
+        return "Building dashboard"
+    if "summary" in s or "ready" in s:
+        return "Preparing final summary"
+    if "execution" in s or "orders" in s:
+        return "Preparing execution logic"
+    return stage or "Analyzing"
+
+
+def _process_task_header(request_kind: str, asset_symbol: str) -> str:
+    asset = (asset_symbol or "ETH").upper()
+    spec = _PROCESS_STANDARD.get(request_kind or "", {})
+    task = str(spec.get("task", "Processing {asset}"))
+    return task.format(asset=asset)
+
+
+def _process_steps(request_kind: str, fallback_stages: list[str]) -> list[str]:
+    spec = _PROCESS_STANDARD.get(request_kind or "", {})
+    steps = spec.get("steps")
+    if isinstance(steps, list) and steps:
+        return [str(s) for s in steps]
+    if fallback_stages:
+        return fallback_stages
+    return ["Collecting context", "Building widgets", "Preparing summary"]
+
+
+def _process_widget_states(request_kind: str, seen_stages: list[str]) -> list[str]:
+    spec = _PROCESS_STANDARD.get(request_kind or "", {})
+    base = [str(w) for w in spec.get("widgets", []) if str(w)]
+    dynamic: list[str] = []
+    for stage in seen_stages:
+        s = stage.lower()
+        if ("snapshot" in s or "context" in s) and "gathering market snapshot" not in dynamic:
+            dynamic.append("gathering market snapshot")
+        if "mood" in s and "building mood widget" not in dynamic:
+            dynamic.append("building mood widget")
+        if "whale" in s and "building whale widget" not in dynamic:
+            dynamic.append("building whale widget")
+        if "flow" in s and "building flow widget" not in dynamic:
+            dynamic.append("building flow widget")
+        if ("setup" in s or "confirm" in s) and "building setup widget" not in dynamic:
+            dynamic.append("building setup widget")
+        if ("summary" in s or "ready" in s) and "preparing summary" not in dynamic:
+            dynamic.append("preparing summary")
+    merged: list[str] = []
+    for item in [*base, *dynamic]:
+        if item not in merged:
+            merged.append(item)
+    return merged
+
+
+async def send_process_state(
+    *,
+    request_id: str,
+    request_kind: str,
+    stage: str,
+    status: str,
+    progress: int,
+    asset_symbol: str,
+) -> None:
+    if not request_id:
+        return
+
+    traces = cl.user_session.get("process_trace_map", {}) or {}
+    trace = traces.get(request_id, {"stages": [], "requestKind": request_kind})
+    stages = [str(s) for s in trace.get("stages", []) if str(s)]
+    if stage and stage not in stages:
+        stages.append(stage)
+
+    normalized_kind = (
+        request_kind or str(trace.get("requestKind", "request"))
+    ).strip() or "request"
+    task_header = _process_task_header(normalized_kind, asset_symbol)
+    compact = _process_compact_status(stage)
+    expanded = _process_steps(normalized_kind, stages)
+    widget_states = _process_widget_states(normalized_kind, stages)
+
+    final_completion: list[str] = []
+    if status == "done":
+        final_completion.append(f"{task_header} ready")
+        if widget_states:
+            final_completion.append(f"{len(widget_states)} widget states built")
+        final_completion.append(compact)
+
+    traces[request_id] = {
+        "requestKind": normalized_kind,
+        "stages": stages,
+        "status": status,
+        "progress": progress,
+        "assetSymbol": asset_symbol,
+        "taskHeader": task_header,
+    }
+    cl.user_session.set("process_trace_map", traces)
+
+    payload = {
+        "event": "process_state",
+        "requestId": request_id,
+        "requestKind": normalized_kind,
+        "status": status,
+        "progress": progress,
+        "assetSymbol": asset_symbol,
+        "stage": stage,
+        "taskHeader": task_header,
+        "compactStatus": compact,
+        "contextLine": f"Context: {asset_symbol or 'market'} pipeline",
+        "expandedSteps": expanded,
+        "widgetAssemblyStates": widget_states,
+        "finalCompletion": final_completion,
+    }
+    async with cl.Step(name="State", type="tool") as step:
+        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
+
 
 async def send_flow_state(
     flow: str,
@@ -604,7 +839,9 @@ async def handle_trade_ideas(asset: Asset, profile: UserProfile = None, params: 
         from widgets.html.idea_card import IdeaData
 
         data = await mcp._llm_research.generate_widget_data(
-            "IDEA_CARD", symbol, WIDGET_SCHEMAS["IDEA_CARD"],
+            "IDEA_CARD",
+            symbol,
+            WIDGET_SCHEMAS["IDEA_CARD"],
             f"Generate a realistic trade idea for {symbol} based on current market conditions.",
         )
         if data:
@@ -671,7 +908,9 @@ async def handle_compare(asset: Asset = None, profile: UserProfile = None, param
         from widgets.html.compare import CompareAsset, CompareData
 
         raw = await mcp._llm_research.generate_widget_data(
-            "COMPARE", symbol, WIDGET_SCHEMAS["COMPARE"],
+            "COMPARE",
+            symbol,
+            WIDGET_SCHEMAS["COMPARE"],
             f"Compare {symbol} with its natural peer. Use realistic market data.",
         )
         if raw:
@@ -732,7 +971,9 @@ async def handle_risk_warning(asset, profile: UserProfile = None, params: dict =
         from widgets.html.risk_warning import RiskWarningData
 
         raw = await mcp._llm_research.generate_widget_data(
-            "RISK_WARNING", symbol, WIDGET_SCHEMAS["RISK_WARNING"],
+            "RISK_WARNING",
+            symbol,
+            WIDGET_SCHEMAS["RISK_WARNING"],
             f"Generate realistic risk warnings for {symbol} based on current market conditions.",
         )
         if raw:
@@ -789,7 +1030,9 @@ async def handle_decision_trace(asset, profile: UserProfile = None, params: dict
         from widgets.html.decision_trace import DecisionTraceData, TraceSignal
 
         raw = await mcp._llm_research.generate_widget_data(
-            "DECISION_TRACE", symbol, WIDGET_SCHEMAS["DECISION_TRACE"],
+            "DECISION_TRACE",
+            symbol,
+            WIDGET_SCHEMAS["DECISION_TRACE"],
             f"Generate a realistic decision audit trace for {symbol}. "
             "Show what signals an AI trading agent would use to make a decision.",
         )
@@ -838,7 +1081,8 @@ async def handle_orders_status(asset, profile: UserProfile = None, params: dict 
     asset_sym = asset.symbol if isinstance(asset, Asset) else str(asset)
     symbol = asset.symbol if isinstance(asset, Asset) else asset
     await send_flow_state(
-        "orders_flow", asset_symbol=asset_sym,
+        "orders_flow",
+        asset_symbol=asset_sym,
         context="checking active orders",
     )
     await send_request_state(
@@ -861,7 +1105,9 @@ async def handle_orders_status(asset, profile: UserProfile = None, params: dict 
         from widgets.html.orders_status import OrderInfo, OrdersStatusData
 
         raw = await mcp._llm_research.generate_widget_data(
-            "ORDERS_STATUS", symbol, WIDGET_SCHEMAS["ORDERS_STATUS"],
+            "ORDERS_STATUS",
+            symbol,
+            WIDGET_SCHEMAS["ORDERS_STATUS"],
             f"Generate realistic order status data for {symbol}.",
         )
         if raw:
@@ -888,7 +1134,9 @@ async def handle_orders_status(asset, profile: UserProfile = None, params: dict 
     # LLM summary
     if mcp.has_llm_research:
         summary = await mcp.generate_summary(
-            "ORDERS_STATUS", symbol, orders.__dict__ if hasattr(orders, "__dict__") else {},
+            "ORDERS_STATUS",
+            symbol,
+            orders.__dict__ if hasattr(orders, "__dict__") else {},
         )
         if summary:
             await cl.Message(content=summary).send()
@@ -1012,16 +1260,22 @@ async def handle_dashboard(asset: Asset, profile: UserProfile):
     dashboard_summary = ""
     if mcp.has_llm_research:
         summary_context = {
-            wt: getattr(p, "model_dump", lambda: {})(mode="json") if hasattr(p, "model_dump") else {}
+            wt: getattr(p, "model_dump", lambda: {})(mode="json")
+            if hasattr(p, "model_dump")
+            else {}
             for wt, p in run.widget_payloads.items()
         }
         dashboard_summary = await mcp.generate_summary(
-            "DASHBOARD", symbol, summary_context,
+            "DASHBOARD",
+            symbol,
+            summary_context,
         )
 
     agent: BaseAgent = cl.user_session.get("trade_agent")
     persona = agent.persona_name if agent else "Agent"
-    summary_text = dashboard_summary or f"Dashboard loaded. **{persona}** is ready to generate a setup."
+    summary_text = (
+        dashboard_summary or f"Dashboard loaded. **{persona}** is ready to generate a setup."
+    )
     await cl.Message(
         content=summary_text,
         actions=[
@@ -1169,6 +1423,7 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile):
     # Build setup + confirm progressively from plan data (no mock).
     setup_html = render_setup_card_html(plan, profile)
     from widgets.html.confirm import ConfirmData
+
     avg_entry = plan.avg_entry_price()
     confirm_data = ConfirmData(
         asset=plan.asset,
@@ -1248,8 +1503,10 @@ async def handle_status():
 
     if not positions:
         await send_flow_state(
-            "execution_flow", status="idle",
-            asset_symbol=symbol, context="no active positions",
+            "execution_flow",
+            status="idle",
+            asset_symbol=symbol,
+            context="no active positions",
         )
         await cl.Message(content="No active positions for this asset.").send()
         await send_request_state(
@@ -1262,7 +1519,8 @@ async def handle_status():
         return
 
     await send_flow_state(
-        "execution_flow", asset_symbol=symbol,
+        "execution_flow",
+        asset_symbol=symbol,
         context="checking active positions",
     )
 
@@ -1392,10 +1650,23 @@ async def handle_natural_language(text: str, asset: Asset, profile: UserProfile)
     """
 
     analyze_keywords = [
-        "look", "check", "market", "price", "analysis", "snapshot", "context",
+        "look",
+        "check",
+        "market",
+        "price",
+        "analysis",
+        "snapshot",
+        "context",
     ]
     plan_keywords = [
-        "buy", "sell", "long", "short", "entry", "trade", "open", "setup",
+        "buy",
+        "sell",
+        "long",
+        "short",
+        "entry",
+        "trade",
+        "open",
+        "setup",
     ]
     # Multi-word phrases must come before single words in the pattern
     manage_keywords = ["take profit", "stop", "close", "exit", "move", "tp", "sl"]
@@ -1512,8 +1783,23 @@ async def handle_natural_language(text: str, asset: Asset, profile: UserProfile)
             operation=lambda: handle_analyze(asset, profile),
         )
     else:
+        followup_request_id = uuid.uuid4().hex[:10]
+        await send_request_state(
+            "Reviewing previous context",
+            progress=30,
+            request_kind="follow_up",
+            request_id=followup_request_id,
+            asset_symbol=target_asset.symbol,
+        )
         # LLM-powered conversational follow-up
         if mcp.has_llm_research:
+            await send_request_state(
+                "Interpreting widget context",
+                progress=62,
+                request_kind="follow_up",
+                request_id=followup_request_id,
+                asset_symbol=target_asset.symbol,
+            )
             # Build context from recent widgets and session state
             widget_context_parts = []
             last_snapshot = cl.user_session.get("last_snapshot")
@@ -1540,10 +1826,20 @@ async def handle_natural_language(text: str, asset: Asset, profile: UserProfile)
 
             widget_context = "\n".join(widget_context_parts) if widget_context_parts else ""
             answer = await mcp.generate_followup(
-                text, target_asset.symbol, widget_context,
+                text,
+                target_asset.symbol,
+                widget_context,
             )
             if answer:
                 await cl.Message(content=answer).send()
+                await send_request_state(
+                    "Follow-up ready",
+                    status="done",
+                    progress=100,
+                    request_kind="follow_up",
+                    request_id=followup_request_id,
+                    asset_symbol=target_asset.symbol,
+                )
                 return
 
         await cl.Message(
@@ -1552,6 +1848,14 @@ async def handle_natural_language(text: str, asset: Asset, profile: UserProfile)
                 "Try a direct action like `orders ETH`, `modify plan`, `cancel all ETH`, or `plan`."
             )
         ).send()
+        await send_request_state(
+            "Follow-up ready",
+            status="done",
+            progress=100,
+            request_kind="follow_up",
+            request_id=followup_request_id,
+            asset_symbol=target_asset.symbol,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -1653,7 +1957,9 @@ async def handle_quick_research(asset: Asset, profile: UserProfile, params: dict
     # Generate LLM summary if available
     if mcp.has_llm_research:
         summary_context = {
-            wt: getattr(p, "model_dump", lambda: {})(mode="json") if hasattr(p, "model_dump") else {}
+            wt: getattr(p, "model_dump", lambda: {})(mode="json")
+            if hasattr(p, "model_dump")
+            else {}
             for wt, p in run.widget_payloads.items()
         }
         summary = await mcp.generate_summary("QUICK_RESEARCH", token, summary_context)
@@ -1726,7 +2032,9 @@ async def handle_risk_overview(asset: Asset, profile: UserProfile, params: dict)
         from widgets.html.risk_warning import RiskWarningData
 
         raw = await mcp._llm_research.generate_widget_data(
-            "RISK_WARNING", asset.symbol, WIDGET_SCHEMAS["RISK_WARNING"],
+            "RISK_WARNING",
+            asset.symbol,
+            WIDGET_SCHEMAS["RISK_WARNING"],
             f"Generate realistic risk warnings for {asset.symbol} based on current market conditions.",
         )
         if raw:
@@ -1875,6 +2183,7 @@ async def handle_pre_trade(asset: Asset, profile: UserProfile, params: dict):
         asset_symbol=asset.symbol,
     )
     from widgets.html.confirm import ConfirmData as _ConfirmData
+
     _avg_entry = trade_plan.avg_entry_price()
     confirm_data = _ConfirmData(
         asset=trade_plan.asset,
@@ -1967,9 +2276,7 @@ async def handle_cancel_orders_template(asset: Asset, profile: UserProfile, para
     """Template: cancel orders for an asset."""
     token = params.get("token", asset.symbol).upper()
     await handle_orders_status(asset, profile, params)
-    await cl.Message(
-        content=f"Order cancellation for {token} — coming in next release."
-    ).send()
+    await cl.Message(content=f"Order cancellation for {token} — coming in next release.").send()
 
 
 async def handle_position_management(asset: Asset, profile: UserProfile, params: dict):
@@ -1985,9 +2292,7 @@ async def handle_level_monitoring(asset: Asset, profile: UserProfile, params: di
 
     html = render_levels_html(card)
     await send_widget(html, "LEVELS", asset.symbol)
-    await cl.Message(
-        content="Level alert system — coming in next release."
-    ).send()
+    await cl.Message(content="Level alert system — coming in next release.").send()
 
 
 async def handle_decision_audit_template(asset: Asset, profile: UserProfile, params: dict):

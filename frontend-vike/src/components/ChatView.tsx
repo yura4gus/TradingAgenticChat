@@ -47,6 +47,12 @@ interface RequestTraceCard {
   status: string;
   progress: number;
   stages: string[];
+  taskHeader: string;
+  compactStatus: string;
+  contextLine: string;
+  expandedSteps?: string[];
+  widgetAssemblyStates?: string[];
+  finalCompletion?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -301,10 +307,12 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   const requestCards = useMemo(() => {
     const traces = new Map<string, RequestTraceCard>();
     const active = (activeToken || "").toUpperCase();
+    const latestUserPrompt = [...flatMessages].reverse().find((m) => m.type === "user_message")?.output || "";
+    const assetForHeader = active || "ETH";
 
     for (let idx = 0; idx < stateEvents.length; idx += 1) {
       const ev = stateEvents[idx];
-      if (ev.event !== "request_state") continue;
+      if (ev.event !== "request_state" && ev.event !== "process_state") continue;
       const evAsset = String(ev.assetSymbol || "").toUpperCase();
       if (active && evAsset && evAsset !== active) continue;
       const requestId = String(ev.requestId || `request-${idx}`);
@@ -313,12 +321,26 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
       const prev = traces.get(requestId);
       if (!prev) {
+        const taskHeader = deriveTaskHeader(String(ev.requestKind || "request"), stage, assetForHeader, latestUserPrompt);
+        const compactStatus = compactStatusFromStage(stage);
         traces.set(requestId, {
           requestId,
           requestKind: String(ev.requestKind || "request"),
           status: String(ev.status || "in_progress"),
           progress: Number(ev.progress || 0),
           stages: [stage],
+          taskHeader: String(ev.taskHeader || taskHeader),
+          compactStatus: String(ev.compactStatus || compactStatus),
+          contextLine: String(ev.contextLine || contextLineFromPrompt(latestUserPrompt, assetForHeader)),
+          expandedSteps: Array.isArray(ev.expandedSteps)
+            ? (ev.expandedSteps as unknown[]).map((v) => String(v))
+            : undefined,
+          widgetAssemblyStates: Array.isArray(ev.widgetAssemblyStates)
+            ? (ev.widgetAssemblyStates as unknown[]).map((v) => String(v))
+            : undefined,
+          finalCompletion: Array.isArray(ev.finalCompletion)
+            ? (ev.finalCompletion as unknown[]).map((v) => String(v))
+            : undefined,
           createdAt,
           updatedAt: createdAt,
         });
@@ -332,6 +354,26 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
         status: String(ev.status || prev.status),
         progress: Number(ev.progress || prev.progress),
         stages: nextStages,
+        taskHeader: String(
+          ev.taskHeader
+            || deriveTaskHeader(
+              String(ev.requestKind || prev.requestKind),
+              stage,
+              assetForHeader,
+              latestUserPrompt,
+            ),
+        ),
+        compactStatus: String(ev.compactStatus || compactStatusFromStage(stage)),
+        contextLine: String(ev.contextLine || contextLineFromPrompt(latestUserPrompt, assetForHeader)),
+        expandedSteps: Array.isArray(ev.expandedSteps)
+          ? (ev.expandedSteps as unknown[]).map((v) => String(v))
+          : prev.expandedSteps,
+        widgetAssemblyStates: Array.isArray(ev.widgetAssemblyStates)
+          ? (ev.widgetAssemblyStates as unknown[]).map((v) => String(v))
+          : prev.widgetAssemblyStates,
+        finalCompletion: Array.isArray(ev.finalCompletion)
+          ? (ev.finalCompletion as unknown[]).map((v) => String(v))
+          : prev.finalCompletion,
         updatedAt: createdAt,
       });
     }
@@ -340,10 +382,13 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       (a, b) => Date.parse(a.createdAt || "") - Date.parse(b.createdAt || ""),
     );
 
-    // Keep timeline clean: only show active request traces.
-    // Completed traces are represented by the assistant message itself.
-    return ordered.filter((trace) => trace.status === "in_progress" || trace.status === "stopped");
-  }, [stateEvents, activeToken]);
+    // Keep active traces visible; keep last completed trace as final summary.
+    const activeOrStopped = ordered.filter(
+      (trace) => trace.status === "in_progress" || trace.status === "stopped",
+    );
+    if (activeOrStopped.length > 0) return activeOrStopped;
+    return ordered.length > 0 ? [ordered[ordered.length - 1]] : [];
+  }, [stateEvents, activeToken, flatMessages]);
 
   useEffect(() => {
     if (!isContextSwitching) return;
@@ -379,9 +424,20 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   }, [activeRequestTrace, flatMessages]);
 
   const renderActiveTrace = (trace: RequestTraceCard) => {
-    const title = requestKindTitle(trace.requestKind);
-    const allStages = requestKindStages(trace.requestKind, trace.stages);
+    const title = trace.taskHeader || requestKindTitle(trace.requestKind);
+    const allStages =
+      trace.expandedSteps && trace.expandedSteps.length > 0
+        ? trace.expandedSteps
+        : requestKindStages(trace.requestKind, trace.stages);
     const currentStage = trace.stages[trace.stages.length - 1] || allStages[0];
+    const widgetStates =
+      trace.widgetAssemblyStates && trace.widgetAssemblyStates.length > 0
+        ? trace.widgetAssemblyStates
+        : widgetAssemblyStates(trace.stages);
+    const finalSummary =
+      trace.finalCompletion && trace.finalCompletion.length > 0
+        ? trace.finalCompletion
+        : finalSummaryLines(trace, widgetStates);
 
     const compactThinkingLine = (() => {
       const stage = String(currentStage || "Processing").trim();
@@ -404,7 +460,39 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
           <span className="rx-request-trace__dot" />
           <span className="rx-request-trace__title">{title}</span>
         </div>
-        <div className="rx-request-trace__line">{renderStageLabel(compactThinkingLine)}</div>
+        <div className="rx-request-trace__line">{renderStageLabel(trace.compactStatus || compactThinkingLine)}</div>
+        {trace.contextLine ? <div className="rx-request-trace__context">{trace.contextLine}</div> : null}
+        <details className="rx-request-trace__details">
+          <summary>Process details</summary>
+          <ul className="rx-request-trace__stages">
+            {allStages.map((step) => {
+              const isDone = trace.stages.includes(step) || trace.status === "done";
+              const isCurrent = currentStage === step && trace.status !== "done";
+              const cls = isCurrent ? "is-current" : isDone ? "is-done" : "is-pending";
+              return (
+                <li key={`${trace.requestId}-${step}`} className={cls}>
+                  {step}
+                </li>
+              );
+            })}
+          </ul>
+          {widgetStates.length > 0 ? (
+            <div className="rx-request-trace__widgets">
+              {widgetStates.map((item) => (
+                <span key={`${trace.requestId}-${item}`} className="rx-request-trace__widget-chip">
+                  {item}
+                </span>
+              ))}
+            </div>
+          ) : null}
+          {trace.status === "done" && finalSummary.length > 0 ? (
+            <div className="rx-request-trace__final">
+              {finalSummary.map((line) => (
+                <div key={`${trace.requestId}-${line}`}>{line}</div>
+              ))}
+            </div>
+          ) : null}
+        </details>
         {trace.status === "stopped" && (
           <button
             className="rx-request-trace__restart"
@@ -466,7 +554,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       if (ev.event === "billing_ledger_state" && Array.isArray(ev.items)) {
         setBillingLedger(ev.items as BillingLedgerItem[]);
       }
-      if (ev.event === "request_state") {
+      if (ev.event === "request_state" || ev.event === "process_state") {
         const evAsset = String(ev.assetSymbol || "").toUpperCase();
         const active = (activeToken || "").toUpperCase();
         const sameAsset = !active || !evAsset || evAsset === active;
@@ -795,20 +883,20 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     (value: string, label?: string) => {
       const token = (activeToken || "ETH").toUpperCase();
       const commandMap: Record<string, string> = {
-        dashboard: "dashboard",
-        "market mood": "market mood",
-        feed: "feed",
-        "today's alpha": "today's alpha",
-        ideas: "ideas",
-        plan: "plan",
-        analyze: "analyze",
-        compare: "compare",
-        "is token safe": `is ${token} safe`,
-        "show whales": "show whales",
-        risk: "risk",
-        audit: "audit",
-        orders: "orders",
-        status: "status",
+        dashboard: `Build dashboard for ${token} on 4H`,
+        "market mood": `Analyze market mood for ${token} on 4H`,
+        feed: `Scan market flows and news for ${token}`,
+        "today's alpha": `Generate today's alpha for ${token} with setups and risk notes`,
+        ideas: `Generate trade ideas for ${token} on 4H`,
+        plan: `Generate trend-following setup for ${token} on 4H with entry and invalidation`,
+        analyze: `Analyze ${token} on 4H with trend, whales, and risk context`,
+        compare: `Compare ${token} against its strongest peer and summarize the edge`,
+        "is token safe": `Is ${token} safe on-chain`,
+        "show whales": `Check whale activity for ${token} on 4H`,
+        risk: `Check risk state for ${token} and open setups`,
+        audit: `Explain decision trace for ${token}`,
+        orders: `Show active orders for ${token}`,
+        status: `Show live position status for ${token}`,
       };
       handleSend(commandMap[value] || value || label || "");
     },
@@ -818,8 +906,16 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   const runSetupAction = useCallback(
     (actionName: string, label: string, planId?: string) => {
       if (!apiClient || !sessionId || !planId) return;
-      pushLocalUserBubble(label);
-      setPendingRequest({ label, startedAt: Date.now() });
+      const token = (activeToken || "ETH").toUpperCase();
+      const autoPromptMap: Record<string, string> = {
+        confirm_execute: `Execute setup for ${token} with risk checks`,
+        show_trace: `Explain decision trace for ${token} setup`,
+        cancel_plan: `Cancel current setup for ${token}`,
+        close_setup: `Close setup tracking for ${token}`,
+      };
+      const autoPrompt = autoPromptMap[actionName] || label;
+      pushLocalUserBubble(autoPrompt);
+      setPendingRequest({ label: autoPrompt, startedAt: Date.now() });
       apiClient.callAction(
         {
           id: `setup-${uuid()}`,
@@ -833,7 +929,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
         sessionId,
       );
     },
-    [apiClient, sessionId, pushLocalUserBubble],
+    [apiClient, sessionId, pushLocalUserBubble, activeToken],
   );
 
   const hotCommands = useMemo(
@@ -1473,28 +1569,69 @@ function collectStateEvents(steps: any[]): StateEvent[] {
 
 function requestKindTitle(kind: string): string {
   const map: Record<string, string> = {
-    dashboard: "Dashboard",
-    trade_setup: "Trade Setup",
-    analyze: "Analysis",
+    dashboard: "Building Dashboard",
+    trade_setup: "Preparing Trade Setup",
+    analyze: "Analyzing Market Context",
+    sentiment: "Analyzing Market Mood",
+    whale_tracker: "Checking Whale Activity",
+    daily_alpha: "Preparing Daily Alpha",
+    trade_ideas: "Generating Trade Ideas",
+    compare: "Comparing Assets",
+    risk: "Checking Risk",
+    risk_overview: "Checking Risk",
+    audit: "Reviewing Decision Trace",
+    orders: "Checking Orders",
+    status: "Reviewing Positions",
+    feed: "Scanning Market Flows",
+    model: "Checking Model Context",
+    follow_up: "Interpreting Previous Signals",
+    quick_research: "Running Quick Research",
+    pre_trade: "Preparing Execution Logic",
+    execution: "Preparing Execution Logic",
+    modify_setup: "Updating Setup",
   };
   return map[kind] || "Request";
 }
 
 function requestKindStages(kind: string, fallback: string[] = []): string[] {
   const map: Record<string, string[]> = {
-    dashboard: ["Collecting context", "Preparing widgets", "Analysis ready"],
-    analyze: ["Collecting context", "Preparing widgets", "Analysis ready"],
-    trade_setup: ["Collecting context", "Preparing widgets", "Analysis ready"],
-    sentiment: ["Collecting context", "Preparing widgets", "Analysis ready"],
-    whale_tracker: ["Collecting context", "Preparing widgets", "Analysis ready"],
-    trade_ideas: ["Collecting context", "Preparing widgets", "Analysis ready"],
-    compare: ["Collecting context", "Preparing widgets", "Analysis ready"],
-    risk: ["Collecting context", "Preparing widgets", "Analysis ready"],
-    audit: ["Collecting context", "Preparing widgets", "Analysis ready"],
-    orders: ["Collecting context", "Preparing widgets", "Analysis ready"],
-    status: ["Collecting context", "Preparing widgets", "Analysis ready"],
-    feed: ["Collecting context", "Preparing widgets", "Analysis ready"],
-    model: ["Collecting context", "Preparing widgets", "Analysis ready"],
+    dashboard: [
+      "Collecting market context",
+      "Checking price action",
+      "Scanning whale activity",
+      "Building dashboard widgets",
+      "Preparing final summary",
+    ],
+    analyze: [
+      "Collecting market context",
+      "Checking price action",
+      "Scanning on-chain signals",
+      "Reviewing market mood",
+      "Preparing final summary",
+    ],
+    trade_setup: [
+      "Collecting market context",
+      "Analyzing trend",
+      "Checking risk",
+      "Building setup widget",
+      "Preparing execution logic",
+    ],
+    sentiment: ["Collecting market context", "Reviewing market mood", "Building mood widget"],
+    whale_tracker: ["Collecting market context", "Checking on-chain signals", "Building whale widget"],
+    trade_ideas: ["Collecting market context", "Analyzing trend", "Building setup widget"],
+    compare: ["Collecting market context", "Comparing signals", "Preparing comparison summary"],
+    risk: ["Collecting market context", "Checking risk", "Building risk widget"],
+    risk_overview: ["Collecting market context", "Checking risk", "Building risk widget"],
+    audit: ["Collecting market context", "Tracing decisions", "Preparing explanation"],
+    orders: ["Collecting execution context", "Checking order state", "Preparing order summary"],
+    status: ["Collecting execution context", "Checking position state", "Preparing status summary"],
+    feed: ["Collecting market context", "Scanning market flows", "Building flow widgets"],
+    model: ["Collecting model context", "Preparing provider summary"],
+    follow_up: ["Reviewing previous context", "Interpreting widget", "Summarizing signal"],
+    quick_research: ["Collecting market context", "Scanning market flows", "Preparing concise summary"],
+    pre_trade: ["Collecting market context", "Analyzing trend", "Preparing execution logic"],
+    execution: ["Checking risk", "Submitting execution", "Building execution widgets"],
+    modify_setup: ["Reviewing previous context", "Applying setup changes", "Preparing setup summary"],
   };
   const stages = map[kind] || [];
 
@@ -1510,6 +1647,77 @@ function requestKindStages(kind: string, fallback: string[] = []): string[] {
   }
 
   return fallback.length > 0 ? fallback : ["Collecting context", "Preparing widgets", "Analysis ready"];
+}
+
+function deriveTaskHeader(kind: string, stage: string, asset: string, userPrompt: string): string {
+  const timeframeMatch = userPrompt.match(/\b(1m|5m|15m|1h|4h|1d|1w)\b/i);
+  const tf = timeframeMatch ? timeframeMatch[1].toUpperCase() : "4H";
+  const symbolMatch = userPrompt.match(/\b(BTC|ETH|SOL|BNB|ARB|GOLD)\b/i);
+  const symbol = (symbolMatch?.[1] || asset || "ETH").toUpperCase();
+
+  const map: Record<string, string> = {
+    dashboard: `Building Dashboard for ${symbol}`,
+    analyze: `Analyzing ${symbol} on ${tf}`,
+    trade_setup: `Preparing Trend Setup for ${symbol}`,
+    sentiment: `Analyzing Market Mood for ${symbol}`,
+    whale_tracker: `Checking Whale Activity for ${symbol}`,
+    follow_up: "Interpreting Previous Context",
+  };
+  if (map[kind]) return map[kind];
+  if (/whale/i.test(stage)) return `Checking Whale Activity for ${symbol}`;
+  return requestKindTitle(kind);
+}
+
+function compactStatusFromStage(stage: string): string {
+  const normalized = stage.toLowerCase();
+  if (normalized.includes("whale")) return "Checking whale activity";
+  if (normalized.includes("context") || normalized.includes("snapshot")) return "Collecting market context";
+  if (normalized.includes("mood")) return "Reviewing market mood";
+  if (normalized.includes("flow")) return "Scanning market flows";
+  if (normalized.includes("setup")) return "Preparing setup widget";
+  if (normalized.includes("dashboard")) return "Building dashboard";
+  if (normalized.includes("widget") || normalized.includes("building")) return "Assembling widgets";
+  if (normalized.includes("ready") || normalized.includes("done")) return "Finalizing summary";
+  return stage || "Analyzing";
+}
+
+function contextLineFromPrompt(prompt: string, asset: string): string {
+  const text = prompt.trim();
+  if (text.length === 0) return `Context: ${asset} market context`;
+  return `Context: ${text.slice(0, 90)}`;
+}
+
+function widgetAssemblyStates(stages: string[]): string[] {
+  const known = [
+    "market snapshot",
+    "mood widget",
+    "whale widget",
+    "flow widget",
+    "setup widget",
+    "summary",
+  ];
+  const hits = new Set<string>();
+  for (const stage of stages) {
+    const s = stage.toLowerCase();
+    if (s.includes("snapshot") || s.includes("context")) hits.add("gathering market snapshot");
+    if (s.includes("mood")) hits.add("building mood widget");
+    if (s.includes("whale")) hits.add("building whale widget");
+    if (s.includes("flow")) hits.add("building flow widget");
+    if (s.includes("setup") || s.includes("confirm")) hits.add("building setup widget");
+    if (s.includes("summary") || s.includes("ready")) hits.add("preparing summary");
+  }
+  const ordered = Array.from(hits);
+  return ordered.sort((a, b) => known.findIndex((k) => a.includes(k)) - known.findIndex((k) => b.includes(k)));
+}
+
+function finalSummaryLines(trace: RequestTraceCard, widgets: string[]): string[] {
+  if (trace.status !== "done") return [];
+  const title = requestKindTitle(trace.requestKind).replace(/^Preparing\s+|^Building\s+|^Analyzing\s+/i, "");
+  const lines = [`${title} ready`];
+  if (widgets.length > 0) lines.push(`${widgets.length} widgets/stages built`);
+  const lastStage = trace.stages[trace.stages.length - 1] || "Summary prepared";
+  lines.push(compactStatusFromStage(lastStage));
+  return lines;
 }
 
 function formatRelativeTime(value: string): string {

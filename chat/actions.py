@@ -78,6 +78,7 @@ def _log_action_intent(command: str, route: str, handler: str, source: str = "ho
         },
     )
 
+
 # ---------------------------------------------------------------------------
 # Quick action callbacks
 # ---------------------------------------------------------------------------
@@ -407,6 +408,7 @@ async def on_confirm_execute(action: cl.Action):
         return
 
     plan_id = action.payload.get("value", "")
+    request_id = uuid.uuid4().hex[:10]
     setups: dict = cl.user_session.get("trade_setups", {})
     setup = setups.get(plan_id, {})
     plan = None
@@ -426,6 +428,14 @@ async def on_confirm_execute(action: cl.Action):
         await cl.Message(content="Plan not found or expired.").send()
         return
 
+    await send_request_state(
+        "Preparing execution logic",
+        progress=12,
+        request_kind="execution",
+        request_id=request_id,
+        asset_symbol=plan.asset,
+    )
+
     now_iso = datetime.now(timezone.utc).isoformat()
     if plan_id in setups:
         setups[plan_id]["status"] = "active"
@@ -436,7 +446,8 @@ async def on_confirm_execute(action: cl.Action):
         cl.user_session.set("trade_setups", setups)
         await send_setup_state()
         await send_flow_state(
-            "execution_flow", asset_symbol=plan.asset,
+            "execution_flow",
+            asset_symbol=plan.asset,
             context="executing confirmed setup",
         )
 
@@ -451,6 +462,13 @@ async def on_confirm_execute(action: cl.Action):
     )
 
     try:
+        await send_request_state(
+            "Submitting orders",
+            progress=55,
+            request_kind="execution",
+            request_id=request_id,
+            asset_symbol=plan.asset,
+        )
         async with cl.Step(name="Execution", type="tool") as step:
             step.output = "Sending orders to financial layer..."
             position = await financial_layer.execute_plan(plan)
@@ -464,9 +482,15 @@ async def on_confirm_execute(action: cl.Action):
         await save_coin_context(plan.asset)
         await send_setup_state(plan.asset)
         err_name = type(exc).__name__
-        await cl.Message(
-            content=f"Execution failed for setup `{plan_id}`: {err_name}"
-        ).send()
+        await cl.Message(content=f"Execution failed for setup `{plan_id}`: {err_name}").send()
+        await send_request_state(
+            "Execution failed",
+            status="done",
+            progress=100,
+            request_kind="execution",
+            request_id=request_id,
+            asset_symbol=plan.asset,
+        )
         return
 
     logger.info(
@@ -496,6 +520,13 @@ async def on_confirm_execute(action: cl.Action):
     await send_flow_state("execution_flow", asset_symbol=plan.asset, context="position live")
 
     # Show receipt + position status in a single assistant message
+    await send_request_state(
+        "Building execution widgets",
+        progress=82,
+        request_kind="execution",
+        request_id=request_id,
+        asset_symbol=plan.asset,
+    )
     mock = MockScenarios(asset=plan.asset)
     receipt = mock.trade_receipt(plan)
     receipt.position_id = position.position_id
@@ -537,6 +568,14 @@ async def on_confirm_execute(action: cl.Action):
     batch.add_widget(pos_html, "POSITION_STATUS", plan.asset)
     batch.add_note("**Position is live.** Use the buttons below to manage it.")
     await batch.send(actions=actions)
+    await send_request_state(
+        "Execution ready",
+        status="done",
+        progress=100,
+        request_kind="execution",
+        request_id=request_id,
+        asset_symbol=plan.asset,
+    )
 
 
 @cl.action_callback("show_trace")
@@ -586,6 +625,13 @@ async def on_show_risk_warning(action: cl.Action):
 @cl.action_callback("cancel_plan")
 async def on_cancel_plan(action: cl.Action):
     plan_id = action.payload.get("value", "")
+    request_id = uuid.uuid4().hex[:10]
+    await send_request_state(
+        "Updating setup state",
+        progress=50,
+        request_kind="modify_setup",
+        request_id=request_id,
+    )
     current = cl.user_session.get("pending_plan")
     if current and current.plan_id == plan_id:
         cl.user_session.set("pending_plan", None)
@@ -594,10 +640,7 @@ async def on_cancel_plan(action: cl.Action):
     if plan_id in setups:
         if setups[plan_id].get("status") == "executed":
             await cl.Message(
-                content=(
-                    "Setup already executed. Use **Close Setup**"
-                    " to stop tracking this idea."
-                )
+                content=("Setup already executed. Use **Close Setup** to stop tracking this idea.")
             ).send()
             return
         setups[plan_id]["status"] = "cancelled"
@@ -609,16 +652,33 @@ async def on_cancel_plan(action: cl.Action):
     await save_coin_context(asset_symbol or None)
     await send_setup_state(asset_symbol)
     await send_flow_state(
-        "setup_flow", status="idle",
-        asset_symbol=asset_symbol, context="setup cancelled",
+        "setup_flow",
+        status="idle",
+        asset_symbol=asset_symbol,
+        context="setup cancelled",
     )
     await cl.Message(content="Trade plan cancelled.").send()
+    await send_request_state(
+        "Setup updated",
+        status="done",
+        progress=100,
+        request_kind="modify_setup",
+        request_id=request_id,
+        asset_symbol=asset_symbol,
+    )
 
 
 @cl.action_callback("close_setup")
 async def on_close_setup(action: cl.Action):
     """Close setup tracking without closing any live position."""
     plan_id = action.payload.get("value", "")
+    request_id = uuid.uuid4().hex[:10]
+    await send_request_state(
+        "Updating setup state",
+        progress=50,
+        request_kind="modify_setup",
+        request_id=request_id,
+    )
     setups: dict = cl.user_session.get("trade_setups", {})
     if plan_id not in setups:
         await cl.Message(content="Setup not found.").send()
@@ -636,8 +696,10 @@ async def on_close_setup(action: cl.Action):
     await save_coin_context(asset_symbol or None)
     await send_setup_state(asset_symbol)
     await send_flow_state(
-        "setup_flow", status="idle",
-        asset_symbol=asset_symbol, context="setup closed",
+        "setup_flow",
+        status="idle",
+        asset_symbol=asset_symbol,
+        context="setup closed",
     )
     await cl.Message(
         content=(
@@ -645,6 +707,14 @@ async def on_close_setup(action: cl.Action):
             "This closes setup tracking only and does not close any live position."
         )
     ).send()
+    await send_request_state(
+        "Setup updated",
+        status="done",
+        progress=100,
+        request_kind="modify_setup",
+        request_id=request_id,
+        asset_symbol=asset_symbol,
+    )
 
 
 @cl.action_callback("dismiss")
@@ -735,6 +805,13 @@ async def on_move_stop_breakeven(action: cl.Action):
     if not financial_layer:
         await cl.Message(content="Financial layer not initialized.").send()
         return
+    request_id = uuid.uuid4().hex[:10]
+    await send_request_state(
+        "Preparing execution logic",
+        progress=25,
+        request_kind="execution",
+        request_id=request_id,
+    )
     async with cl.Step(name="Modify Stop", type="tool") as step:
         step.output = f"Moving stop to breakeven (${position.entry_avg:,.2f})..."
         result = await financial_layer.modify_stop(action_value, position.entry_avg)
@@ -745,6 +822,14 @@ async def on_move_stop_breakeven(action: cl.Action):
             f"Status: {result.get('status', 'unknown')}"
         )
     ).send()
+    await send_request_state(
+        "Execution update ready",
+        status="done",
+        progress=100,
+        request_kind="execution",
+        request_id=request_id,
+        asset_symbol=position.asset,
+    )
 
 
 @cl.action_callback("partial_close")
@@ -754,6 +839,13 @@ async def on_partial_close(action: cl.Action):
     if not financial_layer:
         await cl.Message(content="Financial layer not initialized.").send()
         return
+    request_id = uuid.uuid4().hex[:10]
+    await send_request_state(
+        "Preparing execution logic",
+        progress=25,
+        request_kind="execution",
+        request_id=request_id,
+    )
     async with cl.Step(name="Partial Close", type="tool") as step:
         step.output = "Closing 50% of position..."
         result = await financial_layer.partial_close(action_value, 50.0)
@@ -764,6 +856,13 @@ async def on_partial_close(action: cl.Action):
             f"Status: {result.get('status', 'unknown')}"
         )
     ).send()
+    await send_request_state(
+        "Execution update ready",
+        status="done",
+        progress=100,
+        request_kind="execution",
+        request_id=request_id,
+    )
 
 
 @cl.action_callback("cancel_position")
@@ -773,6 +872,13 @@ async def on_cancel_position(action: cl.Action):
     if not financial_layer:
         await cl.Message(content="Financial layer not initialized.").send()
         return
+    request_id = uuid.uuid4().hex[:10]
+    await send_request_state(
+        "Preparing execution logic",
+        progress=25,
+        request_kind="execution",
+        request_id=request_id,
+    )
     async with cl.Step(name="Cancel Orders", type="tool") as step:
         step.output = "Cancelling all orders..."
         result = await financial_layer.cancel_orders(action_value)
@@ -787,6 +893,13 @@ async def on_cancel_position(action: cl.Action):
     await cl.Message(
         content=f"All orders cancelled.\nStatus: {result.get('status', 'unknown')}"
     ).send()
+    await send_request_state(
+        "Execution update ready",
+        status="done",
+        progress=100,
+        request_kind="execution",
+        request_id=request_id,
+    )
 
 
 # ---------------------------------------------------------------------------
