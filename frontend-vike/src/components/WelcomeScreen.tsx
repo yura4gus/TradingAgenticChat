@@ -11,11 +11,11 @@ interface WelcomeScreenProps {
 export function WelcomeScreen({ onSuggestion, onAction, activeToken = "ETH" }: WelcomeScreenProps) {
   const token = activeToken.toUpperCase();
   const suggestions = [
-    { label: `${token} Dashboard`, command: "dashboard" },
-    { label: `${token} Analysis`, command: "analyze" },
-    { label: "Market Mood", command: "market mood" },
-    { label: `${token} Trade Setup`, command: "plan" },
-    { label: "Show Whales", command: "show whales" },
+    { label: `Build ${token} Dashboard`, command: "dashboard" },
+    { label: `Analyze ${token} on 4H`, command: "analyze" },
+    { label: `Market Mood for ${token}`, command: "market mood" },
+    { label: `Trend Setup for ${token}`, command: "plan" },
+    { label: `Check Whales for ${token}`, command: "show whales" },
   ];
 
   return (

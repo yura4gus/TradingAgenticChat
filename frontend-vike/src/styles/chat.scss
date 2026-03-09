@@ -556,6 +556,10 @@
   background: $warning-strong;
 }
 
+.rx-request-trace--done .rx-request-trace__dot {
+  background: $success-strong;
+}
+
 .rx-request-trace__title {
   @include text-xs-regular;
   font-weight: 700;
@@ -592,6 +596,63 @@
   color: rgba(228, 236, 248, 0.96);
   margin-left: 16px;
   min-height: 16px;
+}
+
+.rx-request-trace__context {
+  @include text-xs-regular;
+  color: rgba(170, 183, 202, 0.9);
+  margin-left: 16px;
+}
+
+.rx-request-trace__details {
+  margin-top: 4px;
+  margin-left: 16px;
+
+  summary {
+    @include text-xs-regular;
+    color: rgba(188, 203, 224, 0.94);
+    cursor: pointer;
+    user-select: none;
+    list-style: none;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  summary::before {
+    content: '▸';
+    margin-right: 6px;
+    color: $accent-primary;
+  }
+
+  &[open] summary::before {
+    content: '▾';
+  }
+}
+
+.rx-request-trace__widgets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.rx-request-trace__widget-chip {
+  @include text-xs-regular;
+  font-family: $font-mono;
+  color: rgba(216, 230, 248, 0.95);
+  background: rgba($accent-primary, 0.16);
+  border-radius: $radius-pill;
+  padding: 1px 8px;
+}
+
+.rx-request-trace__final {
+  @include text-xs-regular;
+  display: grid;
+  gap: 2px;
+  margin-top: 4px;
+  color: rgba(225, 241, 232, 0.95);
 }
 
 .rx-request-trace__stages li.is-done {
