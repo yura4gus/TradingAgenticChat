@@ -112,7 +112,11 @@ class MCPOrchestrator:
         if not data:
             return None
         try:
-            return model_cls.model_validate(data)
+            result = model_cls.model_validate(data)
+            # Tag data source as LLM
+            if hasattr(result, "meta") and hasattr(result.meta, "data_source"):
+                result.meta.data_source = "llm"
+            return result
         except Exception:
             logger.debug("LLM research data failed validation for %s/%s", widget_type, asset)
             return None
@@ -141,7 +145,9 @@ class MCPOrchestrator:
         )
         if real and isinstance(real, dict) and "mood" in real:
             try:
-                return MarketMoodCard(**real)
+                card = MarketMoodCard(**real)
+                card.meta.data_source = "mcp"
+                return card
             except Exception:
                 logger.debug("Failed to parse real market mood for %s", asset)
 
@@ -186,7 +192,7 @@ class MCPOrchestrator:
                 rsi_daily=28,
                 dominance=58.0,
             ),
-            meta=CardMeta(source_count=12, updated_ago="2m ago", confidence=72),
+            meta=CardMeta(source_count=12, updated_ago="2m ago", confidence=72, data_source="demo"),
         )
 
     async def get_whale_tracker(self, asset: str) -> WhaleTrackerCard:
@@ -198,7 +204,9 @@ class MCPOrchestrator:
         )
         if real and isinstance(real, dict) and "inflow_24h" in real:
             try:
-                return WhaleTrackerCard(**real)
+                card = WhaleTrackerCard(**real)
+                card.meta.data_source = "mcp"
+                return card
             except Exception:
                 logger.debug("Failed to parse real whale data for %s", asset)
 
@@ -315,7 +323,7 @@ class MCPOrchestrator:
             outflow_24h=flows["outflow"],
             net_flow_24h=flows["net"],
             notable_txs=txs,
-            meta=CardMeta(confidence=85, updated_ago="5m ago"),
+            meta=CardMeta(confidence=85, updated_ago="5m ago", data_source="demo"),
         )
 
     async def get_token_onchain(self, asset: str) -> TokenOnchainCard:
@@ -349,7 +357,7 @@ class MCPOrchestrator:
                 {"icon": "x", "text": "No audit"},
             ],
             safety_score=72,
-            meta=CardMeta(confidence=75, updated_ago="10m ago"),
+            meta=CardMeta(confidence=75, updated_ago="10m ago", data_source="demo"),
         )
 
     async def get_narrative_pulse(self, narrative: str = "Market") -> NarrativePulseCard:
@@ -374,7 +382,7 @@ class MCPOrchestrator:
             pattern="XMR leads -> ZEC follows in 24-48h (82%)",
             insight="SCRT hasn't caught up yet. Historical lag: 3-5 days",
             suggested_play="SCRT Catch-up Play",
-            meta=CardMeta(confidence=68, updated_ago="1h ago"),
+            meta=CardMeta(confidence=68, updated_ago="1h ago", data_source="demo"),
         )
 
     async def get_portfolio_analysis(self, user_id: str) -> PortfolioAnalysisCard:
@@ -411,7 +419,7 @@ class MCPOrchestrator:
                     reason="Add SOL (lower correlation)",
                 ),
             ],
-            meta=CardMeta(confidence=80, updated_ago="just now"),
+            meta=CardMeta(confidence=80, updated_ago="just now", data_source="demo"),
         )
 
     async def get_btc_analysis(self, asset: str = "BTC") -> BtcAnalysisCard:
@@ -620,7 +628,7 @@ class MCPOrchestrator:
             mood_label=d["mood_label"],
             key_levels=d["levels"],
             scenarios=d["scenarios"],
-            meta=CardMeta(confidence=65, updated_ago="15m ago"),
+            meta=CardMeta(confidence=65, updated_ago="15m ago", data_source="demo"),
         )
 
     async def get_quick_stats(self, asset: str) -> QuickStatsCard:
@@ -643,7 +651,7 @@ class MCPOrchestrator:
                     rank=real.get("rank", 0),
                     circulating_supply=real.get("circulating_supply", 0),
                     fdv=real.get("fdv", 0),
-                    meta=CardMeta(confidence=95, updated_ago="live"),
+                    meta=CardMeta(confidence=95, updated_ago="live", data_source="mcp"),
                 )
             except Exception:
                 logger.debug("Failed to parse real quick stats for %s", asset)
@@ -737,7 +745,7 @@ class MCPOrchestrator:
             rank=s["rank"],
             circulating_supply=s["supply"],
             fdv=s["fdv"],
-            meta=CardMeta(confidence=95, updated_ago="live"),
+            meta=CardMeta(confidence=95, updated_ago="live", data_source="demo"),
         )
 
     async def get_flow_pressure(self, asset: str) -> FlowPressureCard:
@@ -749,7 +757,9 @@ class MCPOrchestrator:
         )
         if real and isinstance(real, dict) and "overall_bias" in real:
             try:
-                return FlowPressureCard(**real)
+                card = FlowPressureCard(**real)
+                card.meta.data_source = "mcp"
+                return card
             except Exception:
                 logger.debug("Failed to parse real flow pressure for %s", asset)
 
@@ -948,7 +958,7 @@ class MCPOrchestrator:
             flows=d["flows"],
             large_orders_buy=d["large_buy"],
             large_orders_sell=d["large_sell"],
-            meta=CardMeta(confidence=78, updated_ago="live"),
+            meta=CardMeta(confidence=78, updated_ago="live", data_source="demo"),
         )
 
     async def get_levels(self, asset: str) -> LevelsCard:
@@ -960,7 +970,9 @@ class MCPOrchestrator:
         )
         if real and isinstance(real, dict) and "levels" in real:
             try:
-                return LevelsCard(**real)
+                card = LevelsCard(**real)
+                card.meta.data_source = "mcp"
+                return card
             except Exception:
                 logger.debug("Failed to parse real levels for %s", asset)
 
@@ -1079,7 +1091,7 @@ class MCPOrchestrator:
             nearest_support=nearest_s,
             nearest_resistance=nearest_r,
             range_pct=round(range_pct, 1),
-            meta=CardMeta(confidence=82, updated_ago="2m ago"),
+            meta=CardMeta(confidence=82, updated_ago="2m ago", data_source="demo"),
         )
 
     async def get_indicators(self, asset: str, timeframe: str = "1h") -> IndicatorsCard:
@@ -1091,7 +1103,9 @@ class MCPOrchestrator:
         )
         if real and isinstance(real, dict) and "overall_signal" in real:
             try:
-                return IndicatorsCard(**real)
+                card = IndicatorsCard(**real)
+                card.meta.data_source = "mcp"
+                return card
             except Exception:
                 logger.debug("Failed to parse real indicators for %s", asset)
 
@@ -1283,7 +1297,7 @@ class MCPOrchestrator:
                     timeframe=timeframe,
                 ),
             ],
-            meta=CardMeta(confidence=75, updated_ago="live"),
+            meta=CardMeta(confidence=75, updated_ago="live", data_source="demo"),
         )
 
     async def get_auto_widgets(self, asset: str) -> dict:

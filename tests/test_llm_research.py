@@ -258,6 +258,95 @@ async def test_mcp_try_llm_widget_returns_card_on_valid_json():
     assert result is not None
     assert result.asset == "BTC"
     assert result.price == 68000
+    assert result.meta.data_source == "llm"
+
+
+@pytest.mark.asyncio
+async def test_mcp_demo_fallback_tags_data_source():
+    """Demo fallback data must be tagged with data_source='demo'."""
+    from mcp_bus.orchestrator import MCPOrchestrator
+
+    orc = MCPOrchestrator()
+    # No LLM, no MCP servers → demo fallback
+    card = await orc.get_quick_stats("BTC")
+    assert card.meta.data_source == "demo"
+    mood = await orc.get_market_mood("BTC")
+    assert mood.meta.data_source == "demo"
+    flow = await orc.get_flow_pressure("BTC")
+    assert flow.meta.data_source == "demo"
+    levels = await orc.get_levels("BTC")
+    assert levels.meta.data_source == "demo"
+    indicators = await orc.get_indicators("BTC")
+    assert indicators.meta.data_source == "demo"
+    whales = await orc.get_whale_tracker("BTC")
+    assert whales.meta.data_source == "demo"
+    analysis = await orc.get_btc_analysis("BTC")
+    assert analysis.meta.data_source == "demo"
+    token = await orc.get_token_onchain("BTC")
+    assert token.meta.data_source == "demo"
+    narrative = await orc.get_narrative_pulse()
+    assert narrative.meta.data_source == "demo"
+    portfolio = await orc.get_portfolio_analysis("user1")
+    assert portfolio.meta.data_source == "demo"
+
+
+@pytest.mark.asyncio
+async def test_mcp_demo_fallback_all_assets():
+    """Demo fallback works for multiple assets including unknown ones."""
+    from mcp_bus.orchestrator import MCPOrchestrator
+
+    orc = MCPOrchestrator()
+    for asset in ("ETH", "SOL", "BNB", "ARB", "DOGE"):
+        card = await orc.get_quick_stats(asset)
+        assert card.meta.data_source == "demo"
+        assert card.asset == asset
+        mood = await orc.get_market_mood(asset)
+        assert mood.meta.data_source == "demo"
+        flow = await orc.get_flow_pressure(asset)
+        assert flow.meta.data_source == "demo"
+        levels = await orc.get_levels(asset)
+        assert levels.meta.data_source == "demo"
+        indicators = await orc.get_indicators(asset)
+        assert indicators.meta.data_source == "demo"
+        whales = await orc.get_whale_tracker(asset)
+        assert whales.meta.data_source == "demo"
+
+
+@pytest.mark.asyncio
+async def test_card_meta_data_source_field():
+    """CardMeta supports data_source field."""
+    from models.widgets import CardMeta
+
+    meta = CardMeta(confidence=80, data_source="llm")
+    assert meta.data_source == "llm"
+    meta_default = CardMeta()
+    assert meta_default.data_source == ""
+    meta_mcp = CardMeta(data_source="mcp")
+    assert meta_mcp.data_source == "mcp"
+    meta_demo = CardMeta(data_source="demo")
+    assert meta_demo.data_source == "demo"
+    # Serialization
+    data = meta.model_dump()
+    assert data["data_source"] == "llm"
+
+
+@pytest.mark.asyncio
+async def test_mcp_llm_widget_tags_all_card_types():
+    """LLM research tags data_source on all widget types with meta."""
+    from mcp_bus.orchestrator import MCPOrchestrator
+    from models.widgets import MarketMoodCard
+
+    mood_json = (
+        '{"asset": "BTC", "mood": {"score": 45, "label": "Cautious", "emoji": "neutral_face"}, '
+        '"signals": {"fear": [], "greed": []}, '
+        '"components": {"social_sentiment": 42}, '
+        '"meta": {"source_count": 5, "updated_ago": "1m", "confidence": 80}}'
+    )
+    orc = MCPOrchestrator()
+    orc.attach_llm_research(LLMResearchProvider(_FakeLLM(response_text=mood_json)))
+    result = await orc._try_llm_widget("MARKET_MOOD", "BTC", MarketMoodCard)
+    assert result is not None
+    assert result.meta.data_source == "llm"
 
 
 @pytest.mark.asyncio
