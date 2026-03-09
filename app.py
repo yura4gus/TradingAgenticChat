@@ -19,17 +19,12 @@ import chainlit as cl
 # Import chat package (registers all @cl.action_callback via side-effect)
 import chat.actions  # noqa: F401  — registers action callbacks with Chainlit
 from chat.actions import execute_template
-from chat.intent_router import (
-    is_help_query,
-    normalize_text,
-    resolve_context_intent,
-    resolve_explicit_intent,
-)
-from chat.runtime_guard import validate_runtime_config
+from chat.billing import record_billing_event, run_billed
 from chat.handlers import (
-    handle_btc_analysis,
     handle_analyze,
+    handle_btc_analysis,
     handle_compare,
+    handle_daily_alpha,
     handle_dashboard,
     handle_decision_trace,
     handle_global_feed,
@@ -37,18 +32,27 @@ from chat.handlers import (
     handle_natural_language,
     handle_orders_status,
     handle_risk_warning,
+    handle_sentiment,
     handle_status,
+    handle_token_safety,
     handle_trade_ideas,
     handle_trade_plan,
+    handle_whale_tracker,
     send_asset_state,
     send_credits_state,
+    send_llm_state,
     send_profile_state,
     send_request_state,
     send_setup_state,
-    send_llm_state,
     send_widget,
 )
-from chat.billing import record_billing_event, run_billed
+from chat.intent_router import (
+    is_help_query,
+    normalize_text,
+    resolve_context_intent,
+    resolve_explicit_intent,
+)
+from chat.runtime_guard import validate_runtime_config
 from chat.session_state import (
     KNOWN_ASSETS,
     cleanup_session,
@@ -568,6 +572,51 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
         await handle_model_info()
         return
 
+    if explicit_intent == "market_mood":
+        _log_intent_decision(text_lower, "market_mood", "handle_sentiment", "explicit")
+        await run_billed(
+            profile,
+            "sentiment",
+            source="on_message",
+            command=text_lower,
+            operation=lambda: handle_sentiment(asset, profile, {}),
+        )
+        return
+
+    if explicit_intent == "whale_tracker":
+        _log_intent_decision(text_lower, "whale_tracker", "handle_whale_tracker", "explicit")
+        await run_billed(
+            profile,
+            "WHALE_TRACKER",
+            source="on_message",
+            command=text_lower,
+            operation=lambda: handle_whale_tracker(asset, profile, {}),
+        )
+        return
+
+    if explicit_intent == "daily_alpha":
+        _log_intent_decision(text_lower, "daily_alpha", "handle_daily_alpha", "explicit")
+        await run_billed(
+            profile,
+            "SETUP",
+            source="on_message",
+            command=text_lower,
+            operation=lambda: handle_daily_alpha(asset, profile, {}),
+        )
+        return
+
+    if explicit_intent == "token_safety":
+        _log_intent_decision(text_lower, "token_safety", "handle_token_safety", "explicit")
+        target = _asset_from_text(text_lower, asset)
+        await run_billed(
+            profile,
+            "TOKEN_ONCHAIN",
+            source="on_message",
+            command=text_lower,
+            operation=lambda: handle_token_safety(target, profile, {}),
+        )
+        return
+
     if context_intent == "orders":
         target = _asset_from_text(text_lower, asset)
         _log_intent_decision(text_lower, "orders", "handle_orders_status", "context")
@@ -596,7 +645,10 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
         _log_intent_decision(text_lower, "setup_modify", "handle_decision_trace", "context")
         await handle_decision_trace(target)
         await cl.Message(
-            content="Modify flow detected. Review trace above and use setup actions (Confirm / Cancel / Close Setup)."
+            content=(
+                "Modify flow detected. Review trace above and use"
+                " setup actions (Confirm / Cancel / Close Setup)."
+            )
         ).send()
         return
 

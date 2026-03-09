@@ -1,0 +1,81 @@
+# Changelog
+
+All notable changes to TradingAgenticChat are documented in this file.
+
+## [0.3.0] — 2026-03-09
+
+### Added
+- **RateXAI Design System v1.0** — unified visual tokens synced across TypeScript (`design-system.ts`), SCSS (`_colors.scss`, `_vars.scss`, `_text-size.scss`, `_media-queries.scss`, `_mixins.scss`), and Python (`widgets/html/tokens.py`)
+- **Structured logging** — `logging_config.py` with JSON/text format, configurable via `LOG_LEVEL` and `LOG_FORMAT` env vars
+- **GitHub Actions CI** — `.github/workflows/ci.yml` with Python 3.11/3.12 matrix, ruff lint + format check + pytest
+- **Production Dockerfile** — multi-stage build with `python:3.11-slim`, non-root `ratexai` user, health check
+- **Legacy onboarding SCSS** — 5 partial files integrated from production dashboard-master (`_onboarding-chat`, `_onboarding-steps`, `_onboarding-footer`, `_onboarding-status-protocol`, `_onboarding-transition`)
+- **Per-coin compare data** — `compare_data()` uses dynamic peer selection per asset (BTC↔ETH, SOL→ETH, etc.)
+- `make dev-all` — run backend + frontend together
+- `make widget` — build @ratexai/chat-widget npm package
+- `LOG_LEVEL` and `LOG_FORMAT` environment variables
+
+### Changed
+- **Font** — Inter → Work Sans (per production dashboard spec)
+- **Accent color** — `#8f59f9` → `#901dea` (complement purple from design system v1.0)
+- **Base background** — `#0d1117` → `#11161b`
+- **Text color** — `#e6edf3` → `#ffffff`
+- **Typography scale** — all sizes updated (xs=12, s=14, m=16, l=18, xl=22, xxl=24)
+- **Breakpoints** — updated to 450/600/834/900/1040/1200/1440/1920
+- **Border radius** — standardized hardcoded 6px/3px to `$radius` (8px) and 4px for small elements
+- **`handle_compare()`** — now receives and passes `asset` parameter for correct per-coin data
+- `.chainlit/config.toml` — merged with smart-onboarding config, updated colors to design system v1.0
+- `widgets/html/tokens.py` — all CSS custom properties aligned with design system v1.0
+- Version bumped to 0.3.0
+
+### Fixed
+- **Coin switching bug** — SOL tab no longer shows ETH data; all mock data is per-coin
+- **Border-radius** — removed inconsistent 6px/3px values on buttons across chat, sidebar, widgets
+- **E501 lint errors** — 12 remaining line-too-long violations fixed
+- **E402 import order** — `setup_logging()` moved after all imports in app.py
+- **Test `test_compare_data`** — updated assertion to match dynamic peer selection (ETH→BTC instead of hardcoded SOL)
+
+### Documentation
+- README.md updated: version 0.3.0, 311 tests, new tech stack entries, design system section, Docker section, CI section
+- AUDIT_PRODUCTION_READINESS.md regenerated: score 52→73/100
+- AUDIT_STRUCTURE_EFFICIENCY.md regenerated with current metrics
+- CHANGELOG.md created
+
+---
+
+## [0.2.0] — 2026-03-02
+
+### Added
+- CSS → SCSS migration with RateXAI design tokens
+- Chat decomposition: `app.py` monolith split into `chat/` package (`session_state.py`, `handlers.py`, `actions.py`)
+- Makefile with dev commands (lint, test, check, fix, run, frontend)
+- Per-coin sessions — positions, snapshots, trade plans stored per asset
+- Widget deduplication fix (unique action names)
+- WebSocket transport fix (polling → websocket)
+- React 18 StrictMode compatibility
+- Embeddable `@ratexai/chat-widget` Web Component
+- Production readiness audit (52/100)
+- Deployment configs: Dockerfile, Railway, deploy guide
+
+### Changed
+- Chainlit Actions API: `value` → `payload` dict, `description` → `tooltip`
+- Token switching: `clear()` for full session reset
+- LLM fallback: Claude → Qwen → Demo with graceful degradation
+
+---
+
+## [0.1.0] — 2026-02-27
+
+### Added
+- Initial project structure with Chainlit backend
+- 5 agent personas (Scalper, Day Trader, Swing, Researcher, Institutional)
+- 20+ HTML widget types (V7.0 card system)
+- Multi-LLM provider system (Claude, Qwen, Demo)
+- Credit economy with tiered access
+- Smart onboarding (5-screen flow)
+- Use case template system
+- Mock scenario data for all widget types
+- Library package (`trading_chat/`)
+- Phase 4 integrations (Graphiti, KB, MCP, RLM)
+- Context snapshot system with 5 data providers
+- 232 tests

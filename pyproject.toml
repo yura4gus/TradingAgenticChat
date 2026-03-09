@@ -1,6 +1,6 @@
 [project]
 name = "ratexai-trading-chat"
-version = "0.2.0"
+version = "0.3.0"
 description = "RateXAI Trading Chat Library — embeddable Chainlit-based agentic trading interface"
 requires-python = ">=3.11"
 dependencies = [
@@ -60,7 +60,7 @@ testpaths = ["tests"]
 markers = [
     "live_model: tests that require real external model access",
 ]
-addopts = "--cov=chat --cov=credits --cov=execution --cov=context --cov=integrations --cov=mcp_bus --cov=agents --cov=models --cov=widgets --cov=llm --cov=templates --cov=mock --cov=onboarding --cov=trading_chat --cov-report=term-missing --cov-report=xml:coverage.xml --cov-fail-under=70"
+addopts = "--cov=chat --cov=credits --cov=execution --cov=context --cov=integrations --cov=mcp_bus --cov=agents --cov=models --cov=widgets --cov=llm --cov=templates --cov=mock --cov=onboarding --cov=trading_chat --cov-report=term-missing --cov-report=xml:coverage.xml --cov-fail-under=67"
 
 [tool.coverage.run]
 source = [

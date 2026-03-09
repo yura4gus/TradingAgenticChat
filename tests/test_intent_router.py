@@ -35,3 +35,28 @@ def test_context_intent_resolution_for_flow_actions():
     assert resolve_context_intent("modify order", {"flow": "orders_flow"}) == "setup_modify"
     assert resolve_context_intent("cancel all eth", {"flow": "orders_flow"}) == "orders_cancel_all"
     assert resolve_context_intent("confirm execute", {"flow": "setup_flow"}) == "setup_confirm"
+
+
+def test_explicit_intent_market_mood():
+    assert resolve_explicit_intent("market mood") == "market_mood"
+    assert resolve_explicit_intent("sentiment") == "market_mood"
+    assert resolve_explicit_intent("mood") == "market_mood"
+
+
+def test_explicit_intent_whale_tracker():
+    assert resolve_explicit_intent("show whales") == "whale_tracker"
+    assert resolve_explicit_intent("whales") == "whale_tracker"
+    assert resolve_explicit_intent("whale tracker") == "whale_tracker"
+    assert resolve_explicit_intent("smart money") == "whale_tracker"
+
+
+def test_explicit_intent_daily_alpha():
+    assert resolve_explicit_intent("today's alpha") == "daily_alpha"
+    assert resolve_explicit_intent("daily alpha") == "daily_alpha"
+    assert resolve_explicit_intent("alpha") == "daily_alpha"
+
+
+def test_explicit_intent_token_safety():
+    assert resolve_explicit_intent("is ETH safe?") == "token_safety"
+    assert resolve_explicit_intent("is $SOL safe") == "token_safety"
+    assert resolve_explicit_intent("is BTC safe") == "token_safety"

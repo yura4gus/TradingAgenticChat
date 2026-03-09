@@ -6,7 +6,6 @@ import asyncio
 import time
 from typing import Any
 
-
 from agents.contracts import AgentResult, PipelinePlan, PipelineRun
 
 
@@ -29,7 +28,10 @@ class AgentOrchestrator:
         indicators_task = mcp.get_indicators(asset_symbol)
         whale_tracker_task = mcp.get_whale_tracker(asset_symbol)
 
-        quick_stats, market_mood, flow_pressure, levels, indicators, whale_tracker = await asyncio.gather(
+        (
+            quick_stats, market_mood, flow_pressure,
+            levels, indicators, whale_tracker,
+        ) = await asyncio.gather(
             quick_stats_task,
             market_mood_task,
             flow_pressure_task,
@@ -52,7 +54,11 @@ class AgentOrchestrator:
                 agent="onchain_flow",
                 status="ok",
                 confidence=0.84,
-                data={"quick_stats": quick_stats, "flow_pressure": flow_pressure, "whale_tracker": whale_tracker},
+                data={
+                    "quick_stats": quick_stats,
+                    "flow_pressure": flow_pressure,
+                    "whale_tracker": whale_tracker,
+                },
                 latency_ms=latency_ms,
             ),
             "sentiment_news": AgentResult(

@@ -25,9 +25,13 @@ def render_command_catalog_html(
     for name, desc, cost, command_text in commands:
         rows += (
             "<tr>"
-            f"<td><strong>{escape(name)}</strong><div class='rx-catalog__desc'>{escape(desc)}</div></td>"
+            f"<td><strong>{escape(name)}</strong>"
+            f"<div class='rx-catalog__desc'>{escape(desc)}</div></td>"
             f"<td class='rx-cell--mono'>{escape(cost)}</td>"
-            f"<td class='rx-cell--num'><button type='button' class='rx-catalog__run' data-action='callback' data-message='{escape(command_text)}'>Run</button></td>"
+            f"<td class='rx-cell--num'>"
+            f"<button type='button' class='rx-catalog__run'"
+            f" data-action='callback'"
+            f" data-message='{escape(command_text)}'>Run</button></td>"
             "</tr>"
         )
 
@@ -41,7 +45,10 @@ def render_command_catalog_html(
 
     card = WidgetCard(
         widget_type="COMMAND_CATALOG",
-        header=CardHeader(icon="🧭", title="Command Catalog", badge="Interactive", badge_variant="info", asset=""),
+        header=CardHeader(
+            icon="🧭", title="Command Catalog",
+            badge="Interactive", badge_variant="info", asset="",
+        ),
         body_html=body,
         asset=asset,
     )

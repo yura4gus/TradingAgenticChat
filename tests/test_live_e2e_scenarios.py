@@ -1,14 +1,15 @@
 """Live E2E scenario smoke for pipeline (optional).
 
 Run only when explicitly enabled on Python 3.11+:
-  RUN_LIVE_MODEL_SMOKE=1 ANTHROPIC_API_KEY=... python3 -m pytest --no-cov -m live_model tests/test_live_e2e_scenarios.py
+  RUN_LIVE_MODEL_SMOKE=1 ANTHROPIC_API_KEY=... python3 -m pytest \
+    --no-cov -m live_model tests/test_live_e2e_scenarios.py
 """
 
 from __future__ import annotations
 
+import json
 import os
 import sys
-import json
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
@@ -31,7 +32,6 @@ from models.user_profile import (
     UserProfile,
     WidgetConfig,
 )
-
 
 pytestmark = pytest.mark.live_model
 
@@ -183,7 +183,8 @@ async def test_live_e2e_pre_trade_pipeline():
         latest_completeness = _widget_completeness(run.widget_payloads)
 
     print(
-        f"pre_trade total latency ms: median={int(median(total_latencies))} p95={_p95(total_latencies)} runs={runs}"
+        f"pre_trade total latency ms: median={int(median(total_latencies))}"
+        f" p95={_p95(total_latencies)} runs={runs}"
     )
 
     report_path = Path("reports/live_e2e_report.json")

@@ -11,7 +11,10 @@ WIDGET_PROMPTS = {
     "WHALE_TRACKER": {"prompt_id": "widget.whale_tracker.v1", "owner": "onchain_flow"},
     "TOKEN_ONCHAIN": {"prompt_id": "widget.token_onchain.v1", "owner": "onchain_flow"},
     "NARRATIVE_PULSE": {"prompt_id": "widget.narrative_pulse.v1", "owner": "sentiment_news"},
-    "PORTFOLIO_ANALYSIS": {"prompt_id": "widget.portfolio_analysis.v1", "owner": "execution_decision"},
+    "PORTFOLIO_ANALYSIS": {
+        "prompt_id": "widget.portfolio_analysis.v1",
+        "owner": "execution_decision",
+    },
     "BTC_ANALYSIS": {"prompt_id": "widget.btc_analysis.v1", "owner": "coordinator"},
     "IDEA_CARD": {"prompt_id": "widget.idea_card.v1", "owner": "execution_decision"},
     "COMPARE": {"prompt_id": "widget.compare.v1", "owner": "coordinator"},

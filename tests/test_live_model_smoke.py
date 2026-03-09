@@ -1,7 +1,8 @@
 """Optional live-model smoke tests (disabled by default).
 
 Run only when explicitly enabled:
-  RUN_LIVE_MODEL_SMOKE=1 ANTHROPIC_API_KEY=... python3 -m pytest --no-cov -m live_model tests/test_live_model_smoke.py
+  RUN_LIVE_MODEL_SMOKE=1 ANTHROPIC_API_KEY=... python3 -m pytest \
+    --no-cov -m live_model tests/test_live_model_smoke.py
 """
 
 from __future__ import annotations
@@ -12,7 +13,6 @@ import os
 import pytest
 
 from llm.factory import create_llm_provider
-
 
 pytestmark = pytest.mark.live_model
 
