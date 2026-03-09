@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from integrations.mcp_servers import MCPServerClient, MCPServerType, create_mcp_servers
 from logging_config import get_logger
+from mcp_bus.price_fetcher import fetch_live_price, build_price_context
 
 if TYPE_CHECKING:
     from llm.research import LLMResearchProvider
@@ -90,6 +91,15 @@ class MCPOrchestrator:
     def has_llm_research(self) -> bool:
         return self._llm_research is not None and self._llm_research.is_available
 
+    async def _ensure_price_context(self, asset: str, price_context: str = "") -> str:
+        """Auto-fetch live price context from CoinGecko if not provided."""
+        if price_context:
+            return price_context
+        live = await fetch_live_price(asset)
+        if live and live.get("price"):
+            return build_price_context(live)
+        return ""
+
     async def _try_llm_widget(
         self,
         widget_type: str,
@@ -152,6 +162,9 @@ class MCPOrchestrator:
             except Exception:
                 logger.debug("Failed to parse real market mood for %s", asset)
 
+        # Auto-fetch live price context if not provided
+        price_context = await self._ensure_price_context(asset, price_context)
+
         # Try LLM research
         llm_result = await self._try_llm_widget("MARKET_MOOD", asset, MarketMoodCard, price_context)
         if llm_result:
@@ -210,6 +223,9 @@ class MCPOrchestrator:
                 return card
             except Exception:
                 logger.debug("Failed to parse real whale data for %s", asset)
+
+        # Auto-fetch live price context if not provided
+        price_context = await self._ensure_price_context(asset, price_context)
 
         # Try LLM research
         llm_result = await self._try_llm_widget("WHALE_TRACKER", asset, WhaleTrackerCard, price_context)
@@ -425,8 +441,11 @@ class MCPOrchestrator:
 
     async def get_btc_analysis(self, asset: str = "BTC") -> BtcAnalysisCard:
         """Build a comprehensive analysis card for any asset."""
+        # Auto-fetch live price context
+        price_context = await self._ensure_price_context(asset)
+
         # Try LLM research
-        llm_result = await self._try_llm_widget("BTC_ANALYSIS", asset, BtcAnalysisCard)
+        llm_result = await self._try_llm_widget("BTC_ANALYSIS", asset, BtcAnalysisCard, price_context)
         if llm_result:
             return llm_result
 
@@ -634,8 +653,11 @@ class MCPOrchestrator:
         )
 
     async def get_quick_stats(self, asset: str) -> QuickStatsCard:
-        """Build a QUICK_STATS card for the given asset."""
-        # Try RateXAI market server first
+        """Build a QUICK_STATS card for the given asset.
+
+        Fallback chain: MCP → CoinGecko live → LLM (with CoinGecko context) → demo.
+        """
+        # 1. Try RateXAI market server first
         real = await self._server(MCPServerType.MARKET).call(
             "get_quick_stats",
             {"asset": asset},
@@ -658,96 +680,46 @@ class MCPOrchestrator:
             except Exception:
                 logger.debug("Failed to parse real quick stats for %s", asset)
 
-        # Try LLM research
+        # 2. Try CoinGecko live data
+        live = await fetch_live_price(asset)
+        if live and live.get("price"):
+            return QuickStatsCard(
+                asset=asset,
+                price=live["price"],
+                change_24h_pct=live.get("change_24h_pct") or 0,
+                volume_24h=live.get("volume_24h") or 0,
+                market_cap=live.get("market_cap") or 0,
+                ath=live.get("ath") or 0,
+                ath_change_pct=live.get("ath_change_pct") or 0,
+                rank=live.get("rank") or 0,
+                circulating_supply=live.get("circulating_supply") or 0,
+                fdv=live.get("fdv") or 0,
+                meta=CardMeta(
+                    source_count=1,
+                    confidence=90,
+                    updated_ago="live — CoinGecko",
+                    data_source="mcp",
+                ),
+            )
+
+        # 3. Try LLM research
         llm_result = await self._try_llm_widget("QUICK_STATS", asset, QuickStatsCard)
         if llm_result:
             return llm_result
 
-        # Fallback: demo data (approximate Q1 2025 prices)
-        stats = {
-            "BTC": {
-                "price": 86_500,
-                "change": -1.2,
-                "vol": 28_500_000_000,
-                "mc": 1_710_000_000_000,
-                "ath": 109_000,
-                "ath_chg": -20.6,
-                "rank": 1,
-                "supply": 19_800_000,
-                "fdv": 1_816_500_000_000,
-            },
-            "ETH": {
-                "price": 2_100,
-                "change": -2.1,
-                "vol": 12_800_000_000,
-                "mc": 253_000_000_000,
-                "ath": 4_878,
-                "ath_chg": -56.9,
-                "rank": 2,
-                "supply": 120_400_000,
-                "fdv": 253_000_000_000,
-            },
-            "SOL": {
-                "price": 128,
-                "change": -3.5,
-                "vol": 2_800_000_000,
-                "mc": 62_000_000_000,
-                "ath": 295,
-                "ath_chg": -56.6,
-                "rank": 5,
-                "supply": 484_000_000,
-                "fdv": 75_000_000_000,
-            },
-            "BNB": {
-                "price": 595,
-                "change": -0.8,
-                "vol": 1_500_000_000,
-                "mc": 88_000_000_000,
-                "ath": 795,
-                "ath_chg": -25.2,
-                "rank": 4,
-                "supply": 148_000_000,
-                "fdv": 88_000_000_000,
-            },
-            "ARB": {
-                "price": 0.35,
-                "change": -1.8,
-                "vol": 180_000_000,
-                "mc": 1_400_000_000,
-                "ath": 2.40,
-                "ath_chg": -85.4,
-                "rank": 55,
-                "supply": 4_000_000_000,
-                "fdv": 3_500_000_000,
-            },
-        }
-        s = stats.get(
-            asset.upper(),
-            {
-                "price": 100,
-                "change": 0,
-                "vol": 1_000_000,
-                "mc": 100_000_000,
-                "ath": 200,
-                "ath_chg": -50,
-                "rank": 100,
-                "supply": 1_000_000,
-                "fdv": 200_000_000,
-            },
-        )
-
+        # 4. Fallback: demo data
         return QuickStatsCard(
             asset=asset,
-            price=s["price"],
-            change_24h_pct=s["change"],
-            volume_24h=s["vol"],
-            market_cap=s["mc"],
-            ath=s["ath"],
-            ath_change_pct=s["ath_chg"],
-            rank=s["rank"],
-            circulating_supply=s["supply"],
-            fdv=s["fdv"],
-            meta=CardMeta(confidence=25, updated_ago="demo — no live data", data_source="demo"),
+            price=0,
+            change_24h_pct=0,
+            volume_24h=0,
+            market_cap=0,
+            ath=0,
+            ath_change_pct=0,
+            rank=0,
+            circulating_supply=0,
+            fdv=0,
+            meta=CardMeta(confidence=0, updated_ago="no data available", data_source="demo"),
         )
 
     async def get_flow_pressure(self, asset: str, price_context: str = "") -> FlowPressureCard:
@@ -764,6 +736,9 @@ class MCPOrchestrator:
                 return card
             except Exception:
                 logger.debug("Failed to parse real flow pressure for %s", asset)
+
+        # Auto-fetch live price context if not provided
+        price_context = await self._ensure_price_context(asset, price_context)
 
         # Try LLM research
         llm_result = await self._try_llm_widget("FLOW_PRESSURE", asset, FlowPressureCard, price_context)
@@ -977,6 +952,9 @@ class MCPOrchestrator:
                 return card
             except Exception:
                 logger.debug("Failed to parse real levels for %s", asset)
+
+        # Auto-fetch live price context if not provided
+        price_context = await self._ensure_price_context(asset, price_context)
 
         # Try LLM research
         llm_result = await self._try_llm_widget("LEVELS", asset, LevelsCard, price_context)
@@ -1215,6 +1193,9 @@ class MCPOrchestrator:
             except Exception:
                 logger.debug("Failed to parse real indicators for %s", asset)
 
+        # Auto-fetch live price context if not provided
+        price_context = await self._ensure_price_context(asset, price_context)
+
         # Try LLM research
         llm_result = await self._try_llm_widget("INDICATORS", asset, IndicatorsCard, price_context)
         if llm_result:
@@ -1409,19 +1390,45 @@ class MCPOrchestrator:
     async def get_auto_widgets(self, asset: str) -> dict:
         """V7.0 core flow: fetch all dashboard widgets for a token.
 
-        Uses Phase 1/2 pattern: QUICK_STATS first to anchor price,
-        then remaining widgets in parallel with price context.
+        Phase 0: CoinGecko live price fetch (for both QUICK_STATS and LLM context).
+        Phase 1: Build QUICK_STATS from live data.
+        Phase 2: Remaining widgets in parallel anchored to live price.
         """
-        # Phase 1: QUICK_STATS first to get price anchor
-        quick_stats = await self.get_quick_stats(asset)
-        price_context = (
-            f"Current {asset} price: ${quick_stats.price:,.2f}, "
-            f"24h change: {quick_stats.change_24h_pct:+.1f}%, "
-            f"market cap: ${quick_stats.market_cap:,.0f}. "
-            f"Use this price as the anchor for all levels, flows, and analysis."
-        )
+        # Phase 0: fetch live price from CoinGecko (shared across all widgets)
+        live_data = await fetch_live_price(asset)
 
-        # Phase 2: remaining widgets in parallel with price context
+        # Phase 1: QUICK_STATS — use live data directly if available
+        if live_data and live_data.get("price"):
+            quick_stats = QuickStatsCard(
+                asset=asset,
+                price=live_data["price"],
+                change_24h_pct=live_data.get("change_24h_pct") or 0,
+                volume_24h=live_data.get("volume_24h") or 0,
+                market_cap=live_data.get("market_cap") or 0,
+                ath=live_data.get("ath") or 0,
+                ath_change_pct=live_data.get("ath_change_pct") or 0,
+                rank=live_data.get("rank") or 0,
+                circulating_supply=live_data.get("circulating_supply") or 0,
+                fdv=live_data.get("fdv") or 0,
+                meta=CardMeta(
+                    source_count=1,
+                    confidence=90,
+                    updated_ago="live — CoinGecko",
+                    data_source="mcp",
+                ),
+            )
+            price_context = build_price_context(live_data)
+        else:
+            # Fallback: use get_quick_stats (MCP → LLM → demo)
+            quick_stats = await self.get_quick_stats(asset)
+            price_context = (
+                f"Current {asset} price: ${quick_stats.price:,.2f}, "
+                f"24h change: {quick_stats.change_24h_pct:+.1f}%, "
+                f"market cap: ${quick_stats.market_cap:,.0f}. "
+                f"Use this price as the anchor for all levels, flows, and analysis."
+            )
+
+        # Phase 2: remaining widgets in parallel with live price context
         flow, mood, levels, indicators, whales = await asyncio.gather(
             self.get_flow_pressure(asset, price_context=price_context),
             self.get_market_mood(asset, price_context=price_context),
