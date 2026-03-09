@@ -47,6 +47,8 @@ def chainlit_mock():
         def wrap(fn):
             return fn
 
+        if callable(_fn):
+            return _fn
         return wrap
 
     cl.action_callback = action_callback

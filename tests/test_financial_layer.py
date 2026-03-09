@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import httpx
 import pytest
 
 from execution.financial_layer import FinancialLayer, FinancialLayerError
@@ -206,3 +207,69 @@ class TestGetPositionState:
     async def test_get_state_empty_position_id(self, layer: FinancialLayer):
         with pytest.raises(FinancialLayerError, match="Missing position_id"):
             await layer.get_position_state("")
+
+
+class TestFinancialLayerHttpMode:
+    async def test_execute_plan_over_http(self):
+        async def handler(request: httpx.Request) -> httpx.Response:
+            assert request.method == "POST"
+            assert request.url.path == "/execute"
+            payload = {
+                "position": {
+                    "position_id": "pos-http-1",
+                    "plan_id": "test-plan-1",
+                    "asset": "ETH",
+                    "side": "buy",
+                    "status": "pending",
+                    "orders": [
+                        {
+                            "order_id": "o1",
+                            "order_type": "entry_1",
+                            "price": 3200.0,
+                            "status": "placed",
+                        }
+                    ],
+                }
+            }
+            return httpx.Response(200, json=payload)
+
+        layer = FinancialLayer(
+            base_url="https://execution.test",
+            client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handler), base_url="https://execution.test"
+            ),
+        )
+        position = await layer.execute_plan(_make_plan())
+        assert position.position_id == "pos-http-1"
+        await layer.close()
+
+    async def test_modify_stop_over_http(self):
+        async def handler(request: httpx.Request) -> httpx.Response:
+            assert request.url.path == "/positions/pos-123/stop"
+            return httpx.Response(
+                200, json={"position_id": "pos-123", "new_stop": 2800.0, "status": "modified"}
+            )
+
+        layer = FinancialLayer(
+            base_url="https://execution.test",
+            client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handler), base_url="https://execution.test"
+            ),
+        )
+        result = await layer.modify_stop("pos-123", 2800.0)
+        assert result["status"] == "modified"
+        await layer.close()
+
+    async def test_http_errors_are_wrapped(self):
+        async def handler(_request: httpx.Request) -> httpx.Response:
+            return httpx.Response(500, json={"error": "boom"})
+
+        layer = FinancialLayer(
+            base_url="https://execution.test",
+            client=httpx.AsyncClient(
+                transport=httpx.MockTransport(handler), base_url="https://execution.test"
+            ),
+        )
+        with pytest.raises(FinancialLayerError, match="Financial layer request failed"):
+            await layer.cancel_orders("pos-123")
+        await layer.close()

@@ -1,7 +1,6 @@
-import React from "react";
-
 interface WelcomeScreenProps {
   onSuggestion: (text: string) => void;
+  onAction: (command: string, label?: string) => void;
   activeToken?: string;
 }
 
@@ -9,13 +8,14 @@ interface WelcomeScreenProps {
  * WelcomeScreen — shown when the chat is empty.
  * Displays quick-start suggestion chips.
  */
-export function WelcomeScreen({ onSuggestion, activeToken = "ETH" }: WelcomeScreenProps) {
+export function WelcomeScreen({ onSuggestion, onAction, activeToken = "ETH" }: WelcomeScreenProps) {
   const token = activeToken.toUpperCase();
   const suggestions = [
-    { label: `${token} Dashboard`, text: "dashboard" },
-    { label: `${token} Analysis`, text: `analyze ${token}` },
-    { label: "Market Mood", text: "market mood" },
-    { label: `${token} Trade Setup`, text: `plan ${token}` },
+    { label: `${token} Dashboard`, command: "dashboard" },
+    { label: `${token} Analysis`, command: "analyze" },
+    { label: "Market Mood", command: "market mood" },
+    { label: `${token} Trade Setup`, command: "plan" },
+    { label: "Show Whales", command: "show whales" },
   ];
 
   return (
@@ -32,12 +32,16 @@ export function WelcomeScreen({ onSuggestion, activeToken = "ETH" }: WelcomeScre
           <button
             key={s.label}
             className="rx-welcome__chip"
-            onClick={() => onSuggestion(s.text)}
+            onClick={() => onAction(s.command, s.label)}
           >
             {s.label}
           </button>
         ))}
       </div>
+
+      <button className="rx-welcome__chip" onClick={() => onSuggestion("What can you do?")}> 
+        What can you do?
+      </button>
     </div>
   );
 }

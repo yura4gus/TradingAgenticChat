@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { truncate } from "@/lib/utils";
 
 /** Must match the key in ChatView.tsx. */
@@ -91,6 +91,7 @@ export function Sidebar({
     : assetFiltered;
 
   const groups = groupByDate(filtered);
+  const totalVisible = filtered.length;
 
   return (
     <>
@@ -119,12 +120,23 @@ export function Sidebar({
           <SearchIcon />
           <input
             type="text"
-            placeholder="Search chats..."
+            placeholder="Search history"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="rx-sidebar__search-input"
           />
+          {search && (
+            <button
+              className="rx-sidebar__search-clear"
+              onClick={() => setSearch("")}
+              title="Clear search"
+            >
+              <CloseIcon />
+            </button>
+          )}
         </div>
+
+        <div className="rx-sidebar__meta">{totalVisible} chats</div>
 
         <nav className="rx-sidebar__list">
           {groups.length === 0 && (
@@ -145,9 +157,12 @@ export function Sidebar({
                   onClick={() => onSelectSession(session.id)}
                   title={session.lastMessage}
                 >
-                  <div className="rx-sidebar__item-title">
-                    <span className="rx-sidebar__item-asset">{session.asset}</span>
-                    {session.title}
+                  <div className="rx-sidebar__item-head">
+                    <div className="rx-sidebar__item-title">
+                      <span className="rx-sidebar__item-asset">{session.asset}</span>
+                      {session.title}
+                    </div>
+                    <span className="rx-sidebar__item-time">{formatRelativeTime(session.timestamp)}</span>
                   </div>
                   <div className="rx-sidebar__item-preview">{session.lastMessage}</div>
                 </button>
@@ -228,4 +243,26 @@ function ChevronLeftIcon() {
       <polyline points="15 18 9 12 15 6" />
     </svg>
   );
+}
+
+function CloseIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <line x1="18" y1="6" x2="6" y2="18" />
+      <line x1="6" y1="6" x2="18" y2="18" />
+    </svg>
+  );
+}
+
+function formatRelativeTime(iso: string): string {
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return "";
+  const diffMin = Math.floor((Date.now() - ts) / 60000);
+  if (diffMin < 1) return "now";
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffH = Math.floor(diffMin / 60);
+  if (diffH < 24) return `${diffH}h`;
+  const diffD = Math.floor(diffH / 24);
+  if (diffD < 7) return `${diffD}d`;
+  return new Date(ts).toLocaleDateString();
 }

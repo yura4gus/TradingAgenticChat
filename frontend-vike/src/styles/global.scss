@@ -28,6 +28,14 @@ body,
   --rx-color-bg-card:      #{$base-strong-down};
   --rx-color-bg-card-hover:#{$base-strong-up};
   --rx-color-bg-section:   #{$base-weak-back};
+  --rx-gray-bg:            #0f1822;
+  --rx-gray-surface:       #182330;
+  --rx-gray-surface-soft:  #1f2b3a;
+  --rx-gray-divider:       #2a3442;
+  --rx-gray-text:          #e8edf5;
+  --rx-gray-text-secondary:#b3bdcb;
+  --rx-gray-text-muted:    #8f98a8;
+  --rx-hover-bg:           rgba(255, 255, 255, 0.08);
 
   // Border
   --rx-color-border:        #{$faint-strong};
@@ -143,6 +151,19 @@ body,
   }
 
   // Scoped element defaults
+  button,
+  [role='button'],
+  [data-action],
+  a {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [data-action][disabled],
+  [aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+
   a {
     color: var(--rx-color-primary);
     text-decoration: none;

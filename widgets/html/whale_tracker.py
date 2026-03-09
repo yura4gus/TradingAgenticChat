@@ -12,7 +12,6 @@ from widgets.html.base import (
     format_usd,
     gauge_bar,
     section,
-    stat_row,
 )
 
 TIER_EMOJIS = {"Whales": "🐋", "Sharks": "🦈", "Fish": "🐟", "Shrimp": "🦐"}
@@ -40,18 +39,25 @@ def render_whale_tracker_html(card: WhaleTrackerCard, include_styles: bool = Tru
         )
     body = section("Supply Distribution", dist_rows)
 
-    # Net flow
+    # Net flow (compact table for consistent row density)
     net = card.net_flow_24h
-    net_variant = "success" if net >= 0 else "danger"
-    flow_html = ""
-    flow_html += stat_row("Inflow 24h", f"+{format_usd(card.inflow_24h)}", variant="success")
-    flow_html += stat_row("Outflow 24h", f"-{format_usd(abs(card.outflow_24h))}", variant="danger")
     sign = "+" if net >= 0 else ""
-    flow_html += stat_row("Net Flow", f"{sign}{format_usd(net)}", variant=net_variant)
+    net_cls = "rx-num--success" if net >= 0 else "rx-num--danger"
+    flow_html = (
+        '<table class="rx-table rx-table--compact rx-table--whale-flow">'
+        "<tbody>"
+        f'<tr><td>Inflow 24h</td><td class="rx-cell--num rx-num--success">+{format_usd(card.inflow_24h)}</td></tr>'
+        f'<tr><td>Outflow 24h</td><td class="rx-cell--num rx-num--danger">-{format_usd(abs(card.outflow_24h))}</td></tr>'
+        f'<tr><td>Net Flow</td><td class="rx-cell--num {net_cls}">{sign}{format_usd(net)}</td></tr>'
+        "</tbody></table>"
+    )
     body += section("24h Flow", flow_html)
 
     # Notable transactions
-    tx_html = ""
+    tx_html = (
+        '<table class="rx-table rx-table--compact rx-table--whale-tx">'
+        "<thead><tr><th>Wallet</th><th>Route</th><th>Amount</th><th>Signal</th></tr></thead><tbody>"
+    )
     for tx in card.notable_txs[:5]:
         icon = SIGNAL_ICONS.get(tx.signal_icon, "")
         signal_cls = (
@@ -60,16 +66,14 @@ def render_whale_tracker_html(card: WhaleTrackerCard, include_styles: bool = Tru
             else ("danger" if "sell" in tx.signal.lower() else "warning")
         )
         tx_html += (
-            f'<div class="rx-tx">'
-            f'<span class="rx-tx__icon">{icon}</span>'
-            f'<div class="rx-tx__details">'
-            f'<span class="rx-tx__address">{_esc(tx.address_short)}</span>'
-            f" \u2192 {_esc(tx.destination)}"
-            f"</div>"
-            f'<span class="rx-tx__amount">{format_usd(tx.amount_usd)}</span>'
-            f'<span class="rx-tag rx-tag--{signal_cls}">{_esc(tx.signal)}</span>'
-            f"</div>"
+            f"<tr>"
+            f'<td class="rx-cell--mono">{_esc(tx.address_short)}</td>'
+            f"<td>{icon} {_esc(tx.destination)}</td>"
+            f'<td class="rx-cell--num">{format_usd(tx.amount_usd)}</td>'
+            f'<td><span class="rx-tag rx-tag--{signal_cls}">{_esc(tx.signal)}</span></td>'
+            f"</tr>"
         )
+    tx_html += "</tbody></table>"
     body += section("Notable Transactions", tx_html)
 
     meta = CardMeta(confidence=card.meta.confidence, updated_ago=card.meta.updated_ago)

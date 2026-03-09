@@ -235,14 +235,16 @@ class TestCoinContextPersistence:
         assert session_store["last_snapshot"] == "snap-sol"
 
     async def test_context_keys_are_complete(self, ss, session_store):
-        """Verify that save captures all three expected keys."""
+        """Verify coin context includes core legacy and extended keys."""
         session_store["positions"] = {"p": 1}
         session_store["last_snapshot"] = "snap"
         session_store["pending_plan"] = "plan"
         await ss.save_coin_context("X")
 
         ctx = ss._backend._coin_contexts["anon"]["X"]
-        assert set(ctx.keys()) == {"positions", "last_snapshot", "pending_plan"}
+        keys = set(ctx.keys())
+        assert {"positions", "last_snapshot", "pending_plan"}.issubset(keys)
+        assert {"request_state", "pipeline_summary", "flow_state", "trade_setups"}.issubset(keys)
 
 
 # ---------------------------------------------------------------------------

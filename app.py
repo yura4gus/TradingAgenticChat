@@ -10,6 +10,7 @@ All business logic lives in the ``chat/`` package:
 from __future__ import annotations
 
 import os
+import re
 import signal as _signal
 import uuid
 
@@ -18,8 +19,15 @@ import chainlit as cl
 # Import chat package (registers all @cl.action_callback via side-effect)
 import chat.actions  # noqa: F401  — registers action callbacks with Chainlit
 from chat.actions import execute_template
+from chat.intent_router import (
+    is_help_query,
+    normalize_text,
+    resolve_context_intent,
+    resolve_explicit_intent,
+)
+from chat.runtime_guard import validate_runtime_config
 from chat.handlers import (
-    check_credits,
+    handle_btc_analysis,
     handle_analyze,
     handle_compare,
     handle_dashboard,
@@ -34,8 +42,13 @@ from chat.handlers import (
     handle_trade_plan,
     send_asset_state,
     send_credits_state,
+    send_profile_state,
+    send_request_state,
+    send_setup_state,
+    send_llm_state,
     send_widget,
 )
+from chat.billing import record_billing_event, run_billed
 from chat.session_state import (
     KNOWN_ASSETS,
     cleanup_session,
@@ -54,10 +67,67 @@ from logging_config import bind_trace_id, get_logger, setup_logging
 from models.asset import Asset
 from models.user_profile import UserProfile
 from onboarding.flow import create_default_profile, run_onboarding
-from widgets.html import render_profile_update_html
+from widgets.html import render_command_catalog_html, render_profile_update_html
 
 setup_logging()
+validate_runtime_config()
 logger = get_logger(__name__)
+
+
+def _log_intent_decision(query: str, route: str, handler: str, source: str) -> None:
+    logger.info(
+        "Intent decision",
+        extra={
+            "event": "intent_decision",
+            "query": normalize_text(query),
+            "route": route,
+            "handler": handler,
+            "source": source,
+        },
+    )
+
+
+def _asset_from_text(text: str, fallback: Asset) -> Asset:
+    m = re.search(r"\b(btc|eth|sol|bnb|arb)\b", text.lower())
+    if not m:
+        return fallback
+    symbol = m.group(1).upper()
+    return KNOWN_ASSETS.get(symbol, fallback)
+
+
+async def _send_help_message() -> None:
+    asset: Asset | None = cl.user_session.get("asset")
+    token = asset.symbol if asset else "ETH"
+
+    commands = [
+        ("Dashboard", "Auto-widget overview for current asset", "Free", "dashboard"),
+        ("Market Mood", "Sentiment and momentum pulse", "1 cr", "market mood"),
+        ("Show Whales", "Whale flows and notable transactions", "2 cr", "show whales"),
+        ("Today's Alpha", "Curated trade setups for today", "2 cr", "today's alpha"),
+        ("Analyze", "Comprehensive analysis card", "5 cr", "analyze"),
+        ("Snapshot", "Raw full context snapshot", "5 cr", "snapshot"),
+        ("Plan", "Generate trade plan with entry/SL/TP", "5 cr", "plan"),
+        (
+            f"Is {token} Safe?",
+            "On-chain safety deep dive and risk flags",
+            "3 cr",
+            f"is {token} safe",
+        ),
+        ("Ideas", "AI-generated trade ideas", "1 cr", "ideas"),
+        ("Compare", "Token comparison and relative edge", "2 cr", "compare"),
+        ("Orders", "Active orders and fill status", "Free", "orders"),
+        ("Risk", "Risk warnings and exposure checks", "Free", "risk"),
+        ("Audit", "Decision trace and reasoning factors", "Free", "audit"),
+        ("Feed", "Global market and on-chain events", "Free", "feed"),
+        ("Status", "Open positions and position state", "Free", "status"),
+        ("Model", "Current LLM/provider information", "Free", "model"),
+        ("Reset Profile", "Re-run onboarding and profile setup", "Free", "reset profile"),
+    ]
+
+    html = render_command_catalog_html(commands, asset=token, include_styles=True)
+
+    await send_widget(html, "COMMAND_CATALOG", token)
+
 
 # ---------------------------------------------------------------------------
 # CORS — dynamic allow_origins from env var
@@ -83,6 +153,7 @@ if _cors_env:
 # ---------------------------------------------------------------------------
 # Graceful shutdown — SIGTERM handling for K8s
 # ---------------------------------------------------------------------------
+
 
 def _handle_shutdown(signum: int, _frame: object) -> None:
     """Handle SIGTERM/SIGINT: close storage backends gracefully."""
@@ -176,7 +247,10 @@ async def on_chat_start():
 
     await update_profile(profile)
     await send_asset_state(asset)
+    await send_profile_state(profile)
     await send_credits_state(profile)
+    await send_setup_state()
+    await send_llm_state()
 
     # Create persona-based agent from profile
     init_agent(profile)
@@ -184,6 +258,8 @@ async def on_chat_start():
     # Do not auto-send welcome/start messages.
     # Frontend renders an empty placeholder state until the user acts.
     # Server-side state (positions, snapshots, agent) is initialized above.
+
+
 # ---------------------------------------------------------------------------
 # Chat end — cleanup session data
 # ---------------------------------------------------------------------------
@@ -240,91 +316,347 @@ async def on_message(message: cl.Message):
         extra={"event": "message_received", "asset": asset.symbol, "user_id": user_id},
     )
 
+    route_request_id = uuid.uuid4().hex[:10]
+    await send_request_state(
+        "Routing request",
+        progress=8,
+        request_kind="routing",
+        request_id=route_request_id,
+        asset_symbol=asset.symbol,
+    )
+
+    # Hard guard: help/commands queries must return instantly and never run analysis.
+    if is_help_query(text):
+        _log_intent_decision(text, "help", "_send_help_message", "on_message_guard")
+        await _send_help_message()
+        await send_request_state(
+            "Request routed",
+            status="done",
+            progress=100,
+            request_kind="routing",
+            request_id=route_request_id,
+            asset_symbol=asset.symbol,
+        )
+        return
+
+    parts = [p.strip() for p in re.split(r"[;|\n]+", text_lower) if p.strip()]
+    if len(parts) > 1:
+        for part in parts:
+            await _route_command(part, profile, asset)
+        await send_request_state(
+            "Request routed",
+            status="done",
+            progress=100,
+            request_kind="routing",
+            request_id=route_request_id,
+            asset_symbol=asset.symbol,
+        )
+        return
+
+    await _route_command(text_lower, profile, asset)
+    await send_request_state(
+        "Request routed",
+        status="done",
+        progress=100,
+        request_kind="routing",
+        request_id=route_request_id,
+        asset_symbol=asset.symbol,
+    )
+
+
+async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) -> None:
+    """Route a single command/intent string to handlers."""
+    explicit_intent = resolve_explicit_intent(text_lower)
+    flow_state = cl.user_session.get("flow_state") or {}
+    context_intent = resolve_context_intent(text_lower, flow_state)
+
+    if explicit_intent == "help":
+        _log_intent_decision(text_lower, "help", "_send_help_message", "explicit")
+        await record_billing_event(
+            profile,
+            event_type="free",
+            task_type="help",
+            source="on_message",
+            command=text_lower,
+        )
+        await _send_help_message()
+        return
+
     # --- Command routing ---
-    if text_lower in ("dashboard", "dash", "widgets", "overview"):
-        logger.info("Routed to dashboard", extra={"event": "intent_routed", "intent": "dashboard"})
+    if explicit_intent == "dashboard":
+        _log_intent_decision(text_lower, "dashboard", "handle_dashboard", "explicit")
+        await record_billing_event(
+            profile,
+            event_type="free",
+            task_type="dashboard",
+            source="on_message",
+            command=text_lower,
+        )
         await handle_dashboard(asset, profile)
         return
 
-    if text_lower in ("analyze", "analysis", "snapshot", "context"):
-        logger.info("Routed to analyze", extra={"event": "intent_routed", "intent": "analyze"})
-        if not await check_credits(profile, "analyze"):
-            return
-        await handle_analyze(asset, profile)
-        profile = credit_manager.spend(profile, "analyze")
-        logger.info(
-            "Credits spent",
-            extra={"event": "credit_spent", "task": "analyze", "cost": 5},
+    if explicit_intent == "analyze":
+        _log_intent_decision(text_lower, "analyze", "handle_btc_analysis", "explicit")
+        await run_billed(
+            profile,
+            "analyze",
+            source="on_message",
+            command=text_lower,
+            operation=lambda: handle_btc_analysis(asset, profile, {}),
         )
-        await update_profile(profile)
-        await send_credits_state(profile)
         return
 
-    if text_lower in ("plan", "trade", "trade plan", "setup"):
-        logger.info(
-            "Routed to trade_plan", extra={"event": "intent_routed", "intent": "trade_plan"},
+    if explicit_intent == "snapshot":
+        _log_intent_decision(text_lower, "snapshot", "handle_analyze", "explicit")
+        await run_billed(
+            profile,
+            "analyze",
+            source="on_message",
+            command=text_lower,
+            operation=lambda: handle_analyze(asset, profile),
         )
-        if not await check_credits(profile, "trade_plan"):
-            return
-        await handle_trade_plan(asset, profile)
-        profile = credit_manager.spend(profile, "trade_plan")
-        logger.info(
-            "Credits spent",
-            extra={"event": "credit_spent", "task": "trade_plan", "cost": 5},
-        )
-        await update_profile(profile)
-        await send_credits_state(profile)
         return
 
-    if text_lower in ("status", "position", "positions"):
+    if explicit_intent == "trade_plan":
+        _log_intent_decision(text_lower, "trade_plan", "handle_trade_plan", "explicit")
+        await run_billed(
+            profile,
+            "trade_plan",
+            source="on_message",
+            command=text_lower,
+            operation=lambda: handle_trade_plan(asset, profile),
+        )
+        return
+
+    if explicit_intent == "status":
+        _log_intent_decision(text_lower, "status", "handle_status", "explicit")
+        await record_billing_event(
+            profile,
+            event_type="free",
+            task_type="status",
+            source="on_message",
+            command=text_lower,
+        )
         await handle_status()
         return
 
-    if text_lower in ("orders", "order status"):
+    if explicit_intent == "orders":
+        _log_intent_decision(text_lower, "orders", "handle_orders_status", "explicit")
+        await record_billing_event(
+            profile,
+            event_type="free",
+            task_type="orders",
+            source="on_message",
+            command=text_lower,
+        )
         await handle_orders_status(asset)
         return
 
-    if text_lower in ("settings", "profile", "config"):
+    if explicit_intent == "settings":
+        _log_intent_decision(text_lower, "settings", "render_profile_update_html", "explicit")
+        await record_billing_event(
+            profile,
+            event_type="free",
+            task_type="settings",
+            source="on_message",
+            command=text_lower,
+        )
         html = render_profile_update_html(profile)
         await send_widget(html, "PROFILE_UPDATE")
         return
 
-    if text_lower in ("reset profile", "re-onboard", "new profile", "reset settings"):
+    if explicit_intent == "reset_profile":
+        _log_intent_decision(text_lower, "reset_profile", "run_onboarding", "explicit")
+        await record_billing_event(
+            profile,
+            event_type="free",
+            task_type="reset_profile",
+            source="on_message",
+            command=text_lower,
+        )
         profile = await run_onboarding()
         await update_profile(profile)
+        await send_profile_state(profile)
         await send_credits_state(profile)
         init_agent(profile)
         profile_html = render_profile_update_html(profile)
         await send_widget(profile_html, "PROFILE_UPDATE")
         return
 
-    if text_lower in ("feed", "global", "global feed"):
+    if explicit_intent == "feed":
+        _log_intent_decision(text_lower, "feed", "handle_global_feed", "explicit")
+        await record_billing_event(
+            profile,
+            event_type="free",
+            task_type="feed",
+            source="on_message",
+            command=text_lower,
+        )
         await handle_global_feed()
         return
 
-    if text_lower in ("credits", "balance"):
+    if explicit_intent == "credits":
+        _log_intent_decision(text_lower, "credits", "render_credits_status", "explicit")
+        await record_billing_event(
+            profile,
+            event_type="free",
+            task_type="credits",
+            source="on_message",
+            command=text_lower,
+        )
         status = credit_manager.render_credits_status(profile)
         await cl.Message(content=f"**Credits:** {status}").send()
         return
 
-    if text_lower in ("ideas", "trade ideas", "idea"):
+    if explicit_intent == "ideas":
+        _log_intent_decision(text_lower, "ideas", "handle_trade_ideas", "explicit")
+        await record_billing_event(
+            profile,
+            event_type="free",
+            task_type="ideas",
+            source="on_message",
+            command=text_lower,
+        )
         await handle_trade_ideas(asset)
         return
 
-    if text_lower in ("compare", "vs"):
+    if explicit_intent == "compare":
+        _log_intent_decision(text_lower, "compare", "handle_compare", "explicit")
+        await record_billing_event(
+            profile,
+            event_type="free",
+            task_type="compare",
+            source="on_message",
+            command=text_lower,
+        )
         await handle_compare(asset)
         return
 
-    if text_lower in ("risk", "risk warning", "warnings"):
+    if explicit_intent == "risk":
+        _log_intent_decision(text_lower, "risk", "handle_risk_warning", "explicit")
+        await record_billing_event(
+            profile,
+            event_type="free",
+            task_type="risk",
+            source="on_message",
+            command=text_lower,
+        )
         await handle_risk_warning(asset)
         return
 
-    if text_lower in ("audit", "trace", "decision"):
+    if explicit_intent == "audit":
+        _log_intent_decision(text_lower, "audit", "handle_decision_trace", "explicit")
+        await record_billing_event(
+            profile,
+            event_type="free",
+            task_type="audit",
+            source="on_message",
+            command=text_lower,
+        )
         await handle_decision_trace(asset)
         return
 
-    if text_lower in ("model", "llm", "provider"):
+    if explicit_intent == "model":
+        _log_intent_decision(text_lower, "model", "handle_model_info", "explicit")
+        await record_billing_event(
+            profile,
+            event_type="free",
+            task_type="model",
+            source="on_message",
+            command=text_lower,
+        )
         await handle_model_info()
+        return
+
+    if context_intent == "orders":
+        target = _asset_from_text(text_lower, asset)
+        _log_intent_decision(text_lower, "orders", "handle_orders_status", "context")
+        await handle_orders_status(target)
+        return
+
+    if context_intent == "orders_cancel_all":
+        target = _asset_from_text(text_lower, asset)
+        positions: dict = cl.user_session.get("positions", {}) or {}
+        kept = {}
+        removed = 0
+        for pos_id, pos in positions.items():
+            if str(getattr(pos, "asset", "")).upper() == target.symbol:
+                removed += 1
+                continue
+            kept[pos_id] = pos
+        cl.user_session.set("positions", kept)
+        await save_coin_context(target.symbol)
+        await cl.Message(
+            content=f"Cancelled tracking for {removed} active order(s) on {target.symbol}."
+        ).send()
+        return
+
+    if context_intent == "setup_modify":
+        target = _asset_from_text(text_lower, asset)
+        _log_intent_decision(text_lower, "setup_modify", "handle_decision_trace", "context")
+        await handle_decision_trace(target)
+        await cl.Message(
+            content="Modify flow detected. Review trace above and use setup actions (Confirm / Cancel / Close Setup)."
+        ).send()
+        return
+
+    if context_intent == "setup_cancel":
+        setups: dict = cl.user_session.get("trade_setups", {}) or {}
+        latest_id = next(reversed(setups.keys()), None) if setups else None
+        if latest_id:
+            setups[latest_id]["status"] = "cancelled"
+            setups[latest_id]["executionStatus"] = "cancelled"
+            cl.user_session.set("trade_setups", setups)
+            await save_coin_context(asset.symbol)
+            await send_setup_state(asset.symbol)
+            await cl.Message(content=f"Setup `{latest_id}` cancelled.").send()
+        else:
+            await cl.Message(content="No active setup to cancel.").send()
+        return
+
+    if context_intent == "setup_confirm":
+        _log_intent_decision(text_lower, "setup_confirm", "show_setup_actions", "context")
+        setups: dict = cl.user_session.get("trade_setups", {}) or {}
+        latest_id = next(reversed(setups.keys()), None) if setups else None
+        if latest_id:
+            await cl.Message(
+                content="Ready to execute latest setup.",
+                actions=[
+                    cl.Action(
+                        name="confirm_execute",
+                        label="Confirm & Execute",
+                        payload={"value": latest_id},
+                    ),
+                    cl.Action(
+                        name="cancel_plan",
+                        label="Cancel Setup",
+                        payload={"value": latest_id},
+                    ),
+                ],
+            ).send()
+        else:
+            await cl.Message(content="No setup is awaiting confirmation.").send()
+        return
+
+    if context_intent == "setup_close":
+        setups: dict = cl.user_session.get("trade_setups", {}) or {}
+        latest_id = next(reversed(setups.keys()), None) if setups else None
+        if latest_id:
+            await cl.Message(
+                content="Close latest setup tracking?",
+                actions=[
+                    cl.Action(
+                        name="close_setup", label="Close Setup", payload={"value": latest_id}
+                    ),
+                ],
+            ).send()
+        else:
+            await cl.Message(content="No setup to close.").send()
+        return
+
+    if context_intent == "execution_state":
+        _log_intent_decision(text_lower, "execution_state", "handle_status", "context")
+        await handle_status()
         return
 
     # --- Template matching ---
@@ -338,6 +670,7 @@ async def on_message(message: cl.Message):
                 "params": params,
             },
         )
+        _log_intent_decision(text_lower, template.name, "execute_template", "template")
         if "token" in params:
             token = params["token"].upper()
             if token in KNOWN_ASSETS:
@@ -347,8 +680,12 @@ async def on_message(message: cl.Message):
         return
 
     # --- Natural language fallback ---
-    logger.info(
-        "Natural language fallback",
-        extra={"event": "intent_routed", "intent": "natural_language"},
+    _log_intent_decision(text_lower, "natural_language", "handle_natural_language", "fallback")
+    await record_billing_event(
+        profile,
+        event_type="free",
+        task_type="fallback",
+        source="on_message",
+        command=text_lower,
     )
     await handle_natural_language(text_lower, asset, profile)

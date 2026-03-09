@@ -12,9 +12,38 @@ export default defineConfig(({ mode }) => {
         "@": path.resolve(__dirname, "./src"),
       },
     },
+    css: {
+      preprocessorOptions: {
+        scss: {
+          silenceDeprecations: ["legacy-js-api"],
+        },
+      },
+    },
     build: {
       outDir: isEmbed ? "dist/embed" : "dist",
       sourcemap: true,
+      ...(!isEmbed && {
+        rollupOptions: {
+          output: {
+            manualChunks(id: string) {
+              if (!id.includes("node_modules")) return;
+              if (id.includes("react-markdown") || id.includes("remark-") || id.includes("rehype-")) {
+                return "markdown";
+              }
+              if (id.includes("@chainlit/react-client") || id.includes("recoil")) {
+                return "chainlit";
+              }
+              if (id.includes("highlight.js") || id.includes("lowlight") || id.includes("hast-util")) {
+                return "syntax";
+              }
+              if (id.includes("react") || id.includes("scheduler")) {
+                return "react-vendor";
+              }
+              return "vendor";
+            },
+          },
+        },
+      }),
 
       // Embed mode: single JS bundle for <script> loading
       ...(isEmbed && {

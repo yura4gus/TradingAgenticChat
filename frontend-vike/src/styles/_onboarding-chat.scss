@@ -45,7 +45,12 @@
     left: 0;
     width: 450px;
     height: 300px;
-    background: url('/src/assets/icons/bg-dots.svg') left top / contain no-repeat;
+    background-image: radial-gradient(
+      circle,
+      rgba(143, 89, 249, 0.06) 1px,
+      transparent 1px
+    );
+    background-size: 24px 24px;
     pointer-events: none;
     z-index: -2;
   }

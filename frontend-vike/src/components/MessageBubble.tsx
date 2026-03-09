@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useCallback } from "react";
+import { useMemo, useState, useCallback } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
@@ -34,8 +34,11 @@ export function MessageBubble({
   elements,
   onActionClick,
 }: MessageBubbleProps) {
+  void onActionClick;
   const isUser = message.type === "user_message";
   const [copied, setCopied] = useState(false);
+  const agentLabel = "Trading Agent";
+  const modelLabel = "RXAI v1";
 
   // Determine what to render
   const widgetHtml = message.widgetHtml;
@@ -64,11 +67,36 @@ export function MessageBubble({
     [elements, message.id],
   );
 
-  const time = useMemo(() => {
+  const metaTimestamp = useMemo(() => {
     try {
-      return new Date(message.createdAt).toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
+      const dt = new Date(message.createdAt);
+      if (Number.isNaN(dt.getTime())) return "";
+
+      const now = new Date();
+      const isSameDay =
+        dt.getFullYear() === now.getFullYear() &&
+        dt.getMonth() === now.getMonth() &&
+        dt.getDate() === now.getDate();
+
+      if (isSameDay) {
+        return dt.toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: true,
+        });
+      }
+
+      if (dt.getFullYear() === now.getFullYear()) {
+        return dt.toLocaleDateString([], {
+          day: "numeric",
+          month: "short",
+        });
+      }
+
+      return dt.toLocaleDateString([], {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
       });
     } catch {
       return "";
@@ -79,21 +107,6 @@ export function MessageBubble({
     <div
       className={`rx-bubble ${isUser ? "rx-bubble--user" : "rx-bubble--assistant"}`}
     >
-      {/* Avatar + name */}
-      <div className="rx-bubble__meta">
-        <span className="rx-bubble__avatar">
-          {isUser ? "\u{1F464}" : "\u{1F916}"}
-        </span>
-        <span className="rx-bubble__name">{message.name}</span>
-        {time && <span className="rx-bubble__time">{time}</span>}
-        {message.streaming && (
-          <span className="rx-bubble__streaming-badge">
-            <span className="rx-bubble__streaming-dot" />
-            Generating
-          </span>
-        )}
-      </div>
-
       {/* Message content */}
       <div className="rx-bubble__content">
         {/* 1. Widget from CustomElement */}
@@ -129,19 +142,6 @@ export function MessageBubble({
           </div>
         )}
 
-        {/* Copy / reply actions */}
-        {!message.streaming && (hasTextContent || widgetHtml) && (
-          <div className="rx-bubble__actions">
-            <button
-              className="rx-bubble__action-btn"
-              onClick={handleCopy}
-              title={copied ? "Copied!" : "Copy message"}
-            >
-              {copied ? <CheckIcon /> : <CopyIcon />}
-            </button>
-          </div>
-        )}
-
         {/* Attached elements (images, files, etc.) */}
         {messageElements.map((el: any) => (
           <div key={el.id} className="rx-bubble__element">
@@ -167,6 +167,40 @@ export function MessageBubble({
             )}
           </div>
         ))}
+      </div>
+
+      {/* Service row under message */}
+      <div className="rx-bubble__service-row">
+        {!message.streaming && (hasTextContent || widgetHtml) && (
+          <button
+            className="rx-bubble__copy"
+            onClick={handleCopy}
+            title={copied ? "Copied" : "Copy"}
+            aria-label={copied ? "Copied" : "Copy message"}
+          >
+            {copied ? <CheckIcon /> : <CopyIcon />}
+          </button>
+        )}
+        <span className="rx-bubble__service-meta">
+          <span className="rx-bubble__service-name">{agentLabel}</span>
+          <span className="rx-bubble__service-sep">•</span>
+          <span className="rx-bubble__service-model">{modelLabel}</span>
+          {metaTimestamp && (
+            <>
+              <span className="rx-bubble__service-sep">•</span>
+              <span className="rx-bubble__service-time">{metaTimestamp}</span>
+            </>
+          )}
+          {message.streaming && (
+            <>
+              <span className="rx-bubble__service-sep">•</span>
+              <span className="rx-bubble__streaming-badge">
+                <span className="rx-bubble__streaming-dot" />
+                Generating
+              </span>
+            </>
+          )}
+        </span>
       </div>
     </div>
   );
@@ -206,5 +240,3 @@ function CheckIcon() {
     </svg>
   );
 }
-
-

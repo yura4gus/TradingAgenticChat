@@ -9,6 +9,7 @@ their own design system without touching the HTML structure.
 
 from widgets.html.btc_analysis import render_btc_analysis_html
 from widgets.html.compare import render_compare_html
+from widgets.html.command_catalog import render_command_catalog_html
 from widgets.html.confirm import render_confirm_html
 from widgets.html.decision_trace import render_decision_trace_html
 from widgets.html.dex_alert import render_dex_alert_html
@@ -49,6 +50,7 @@ __all__ = [
     "render_trade_receipt_html",
     "render_risk_warning_html",
     "render_compare_html",
+    "render_command_catalog_html",
     "render_decision_trace_html",
     "render_profile_update_html",
     "render_orders_status_html",

@@ -141,19 +141,19 @@ def assert_valid_widget_structure(html: str, widget_type: str):
 
 
 class TestEscFunctions:
-    """Test _esc() only escapes '<', nothing else."""
+    """Test _esc() HTML-escapes text for safe rendering."""
 
     def test_esc_passes_ampersand_through(self):
-        assert _esc("A & B") == "A & B"
+        assert _esc("A & B") == "A &amp; B"
 
     def test_esc_passes_greater_than_through(self):
-        assert _esc("a > b") == "a > b"
+        assert _esc("a > b") == "a &gt; b"
 
     def test_esc_escapes_less_than(self):
         assert _esc("a < b") == "a &lt; b"
 
     def test_esc_handles_html_tags(self):
-        assert _esc("<script>alert(1)</script>") == "&lt;script>alert(1)&lt;/script>"
+        assert _esc("<script>alert(1)</script>") == "&lt;script&gt;alert(1)&lt;/script&gt;"
 
     def test_esc_passes_unicode_emojis(self):
         assert _esc("🐋 Whale") == "🐋 Whale"
@@ -231,7 +231,7 @@ class TestStatRow:
     def test_stat_row_escapes_value(self):
         html = stat_row("Test", "<script>")
         assert "<script>" not in html
-        assert "&lt;script>" in html
+        assert "&lt;script&gt;" in html
 
     def test_stat_row_raw_preserves_html(self):
         inner_html = '<span class="rx-tag">BUY</span>'
@@ -250,8 +250,7 @@ class TestStatRow:
     def test_stat_row_no_double_escape(self):
         html = stat_row("R&R", "2.5x")
         assert_no_double_escaping(html, "stat_row")
-        # The ampersand in the label should pass through _esc unchanged
-        assert "R&R" in html
+        assert "R&amp;R" in html
 
 
 class TestTag:
@@ -1088,15 +1087,14 @@ class TestRegressions:
         # Can't easily construct full TokenOnchainCard without MCP,
         # but we can test the section helper directly
         html = section("Creator & Team", "<div>content</div>")
-        assert "Creator & Team" in html
-        assert "Creator &amp; Team" not in html
+        assert "Creator &amp; Team" in html
+        assert "Creator &amp;amp; Team" not in html
 
     def test_stat_row_does_not_double_escape_ampersand(self):
         """Regression: stat_row would turn & into &amp; causing double-escape."""
         html = stat_row("Risk & Reward", "3.0x")
-        # _esc only escapes <, so & should pass through
-        assert "Risk & Reward" in html
-        assert "Risk &amp; Reward" not in html
+        assert "Risk &amp; Reward" in html
+        assert "Risk &amp;amp; Reward" not in html
 
     def test_tag_html_not_escaped_in_raw_stat_row(self):
         """Regression: tag() HTML inside stat_row was escaped as text."""

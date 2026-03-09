@@ -1,5 +1,12 @@
 """Tests for the credit economy and monetization system."""
 
+import sys
+
+import pytest
+
+if sys.version_info < (3, 11):
+    pytest.skip("credit tests require Python 3.11+", allow_module_level=True)
+
 from credits.manager import CreditCost, CreditManager
 from models.user_profile import (
     AnalysisConfig,

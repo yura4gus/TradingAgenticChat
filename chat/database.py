@@ -57,6 +57,27 @@ CREATE INDEX IF NOT EXISTS idx_chat_history_user
     ON chat_history (user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_chat_history_session
     ON chat_history (session_id, created_at);
+
+CREATE TABLE IF NOT EXISTS chat_credit_ledger (
+    id               BIGSERIAL PRIMARY KEY,
+    user_id          TEXT NOT NULL,
+    event_type       TEXT NOT NULL,
+    task_type        TEXT NOT NULL,
+    source           TEXT NOT NULL,
+    request_id       TEXT NOT NULL DEFAULT '',
+    idempotency_key  TEXT NOT NULL DEFAULT '',
+    command          TEXT NOT NULL DEFAULT '',
+    amount           INTEGER NOT NULL DEFAULT 0,
+    balance_before   INTEGER NOT NULL DEFAULT 0,
+    balance_after    INTEGER NOT NULL DEFAULT 0,
+    metadata         JSONB NOT NULL DEFAULT '{}',
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_credit_ledger_user_created
+    ON chat_credit_ledger (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_credit_ledger_idempotency
+    ON chat_credit_ledger (user_id, idempotency_key);
 """
 
 
@@ -224,6 +245,48 @@ class Database:
             limit,
         )
         return [dict(r) for r in rows]
+
+    # -- credit ledger ------------------------------------------------------
+
+    async def append_credit_ledger(
+        self,
+        *,
+        user_id: str,
+        event_type: str,
+        task_type: str,
+        source: str,
+        request_id: str,
+        idempotency_key: str,
+        command: str,
+        amount: int,
+        balance_before: int,
+        balance_after: int,
+        metadata: dict | None = None,
+    ) -> None:
+        """Append immutable billing ledger entry."""
+        if not self._pool:
+            return
+        await self._pool.execute(
+            """
+            INSERT INTO chat_credit_ledger (
+                user_id, event_type, task_type, source,
+                request_id, idempotency_key, command,
+                amount, balance_before, balance_after, metadata
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)
+            """,
+            user_id,
+            event_type,
+            task_type,
+            source,
+            request_id,
+            idempotency_key,
+            command,
+            amount,
+            balance_before,
+            balance_after,
+            json.dumps(metadata or {}),
+        )
 
 
 # ---------------------------------------------------------------------------

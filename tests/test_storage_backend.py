@@ -5,14 +5,40 @@ from __future__ import annotations
 import pytest
 
 from chat.storage import MemoryBackend, create_backend
-from models.user_profile import UserProfile
+from models.user_profile import (
+    AnalysisConfig,
+    RiskConfig,
+    RiskProfile,
+    TradingStyle,
+    UserGoal,
+    UserProfile,
+    WidgetConfig,
+)
 
 
 def _make_profile(**overrides) -> UserProfile:
-    """Build a minimal UserProfile."""
+    """Build a valid minimal UserProfile."""
     defaults = {
         "user_id": "test-user",
         "credits_balance": 50,
+        "style": TradingStyle.DAY,
+        "risk_profile": RiskProfile.BALANCED,
+        "goals": [UserGoal.OPPORTUNITIES],
+        "risk_config": RiskConfig(
+            risk_per_trade_pct=1.0,
+            max_drawdown_pct=5.0,
+            max_daily_trades=8,
+            stop_loss_type="atr",
+            trailing_stop=True,
+            max_position_size_pct=12.0,
+        ),
+        "analysis_config": AnalysisConfig(
+            default_timeframes=["1h"],
+            analysis_depth="standard",
+            signal_strictness="standard",
+            data_priority=["technical"],
+        ),
+        "widget_config": WidgetConfig(),
     }
     defaults.update(overrides)
     return UserProfile(**defaults)

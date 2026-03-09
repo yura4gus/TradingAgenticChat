@@ -5,11 +5,11 @@
   "description": "RateXAI Trading Chat — Custom React frontend for embedding into legacy apps",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "build:embed": "vite build --mode embed",
-    "build:widget": "vite build --config vite.widget.config.ts && vite build --config vite.widget-umd.config.ts && cp widget.package.json dist-widget/package.json && cp widget.d.ts dist-widget/index.d.ts",
-    "preview": "vite preview",
+    "dev": "SASS_SILENCE_DEPRECATIONS=legacy-js-api vite",
+    "build": "SASS_SILENCE_DEPRECATIONS=legacy-js-api vite build",
+    "build:embed": "SASS_SILENCE_DEPRECATIONS=legacy-js-api vite build --mode embed",
+    "build:widget": "SASS_SILENCE_DEPRECATIONS=legacy-js-api vite build --config vite.widget.config.ts && SASS_SILENCE_DEPRECATIONS=legacy-js-api vite build --config vite.widget-umd.config.ts && cp widget.package.json dist-widget/package.json && cp widget.d.ts dist-widget/index.d.ts",
+    "preview": "SASS_SILENCE_DEPRECATIONS=legacy-js-api vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "test": "echo \"No frontend tests configured yet\" && exit 0"
