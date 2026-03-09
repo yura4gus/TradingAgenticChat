@@ -55,7 +55,6 @@ interface RequestTraceCard {
   finalCompletion?: string[];
   createdAt: string;
   updatedAt: string;
-  mode: string;
 }
 
 interface StateEvent {
@@ -311,22 +310,34 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     const latestUserPrompt = [...flatMessages].reverse().find((m) => m.type === "user_message")?.output || "";
     const assetForHeader = active || "ETH";
 
+    const processRequestIds = new Set<string>();
+    for (let idx = 0; idx < stateEvents.length; idx += 1) {
+      const ev = stateEvents[idx];
+      if (ev.event === "process_state") {
+        const requestId = String(ev.requestId || "");
+        if (requestId) processRequestIds.add(requestId);
+      }
+    }
+
     for (let idx = 0; idx < stateEvents.length; idx += 1) {
       const ev = stateEvents[idx];
       if (ev.event !== "request_state" && ev.event !== "process_state") continue;
       const evAsset = String(ev.assetSymbol || "").toUpperCase();
       if (active && evAsset && evAsset !== active) continue;
       const requestId = String(ev.requestId || `request-${idx}`);
+      const requestKind = String(ev.requestKind || "request");
+      if (requestKind === "routing") continue;
+      if (ev.event === "request_state" && processRequestIds.has(requestId)) continue;
       const stage = String(ev.stage || "Processing request");
       const createdAt = String(ev.createdAt || new Date().toISOString());
 
       const prev = traces.get(requestId);
       if (!prev) {
-        const taskHeader = deriveTaskHeader(String(ev.requestKind || "request"), stage, assetForHeader, latestUserPrompt);
+        const taskHeader = deriveTaskHeader(requestKind, stage, assetForHeader, latestUserPrompt);
         const compactStatus = compactStatusFromStage(stage);
         traces.set(requestId, {
           requestId,
-          requestKind: String(ev.requestKind || "request"),
+          requestKind,
           status: String(ev.status || "in_progress"),
           progress: Number(ev.progress || 0),
           stages: [stage],
@@ -344,17 +355,25 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
             : undefined,
           createdAt,
           updatedAt: createdAt,
-          mode: String(ev.mode || "compact"),
         });
         continue;
       }
 
       const nextStages = prev.stages.includes(stage) ? prev.stages : [...prev.stages, stage];
+      const nextStatus = String(ev.status || prev.status);
+      const nextProgress = Number(ev.progress || prev.progress);
+      if (
+        prev.stages[prev.stages.length - 1] === stage
+        && prev.status === nextStatus
+        && prev.progress === nextProgress
+      ) {
+        continue;
+      }
       traces.set(requestId, {
         ...prev,
         requestKind: String(ev.requestKind || prev.requestKind),
-        status: String(ev.status || prev.status),
-        progress: Number(ev.progress || prev.progress),
+        status: nextStatus,
+        progress: nextProgress,
         stages: nextStages,
         taskHeader: String(
           ev.taskHeader
@@ -377,14 +396,18 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
           ? (ev.finalCompletion as unknown[]).map((v) => String(v))
           : prev.finalCompletion,
         updatedAt: createdAt,
-        mode: String(ev.mode || prev.mode || "compact"),
       });
     }
 
     const ordered = Array.from(traces.values()).sort(
       (a, b) => Date.parse(a.createdAt || "") - Date.parse(b.createdAt || ""),
     );
-
+    const activeOrStopped = ordered.filter(
+      (trace) => trace.status === "in_progress" || trace.status === "stopped",
+    );
+    if (activeOrStopped.length > 0) return activeOrStopped;
+    return ordered.length > 0 ? [ordered[ordered.length - 1]] : [];
+  }, [stateEvents, activeToken, flatMessages]);
 
   useEffect(() => {
     if (!isContextSwitching) return;
@@ -409,6 +432,14 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
         ? trace.expandedSteps
         : requestKindStages(trace.requestKind, trace.stages);
     const currentStage = trace.stages[trace.stages.length - 1] || allStages[0];
+    const widgetStates =
+      trace.widgetAssemblyStates && trace.widgetAssemblyStates.length > 0
+        ? trace.widgetAssemblyStates
+        : widgetAssemblyStates(trace.stages);
+    const finalSummary =
+      trace.finalCompletion && trace.finalCompletion.length > 0
+        ? trace.finalCompletion
+        : finalSummaryLines(trace, widgetStates);
 
     const compactThinkingLine = (() => {
       const stage = String(currentStage || "Processing").trim();
@@ -447,8 +478,40 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
         <div className="rx-request-trace__head">
           <span className="rx-request-trace__dot" />
           <span className="rx-request-trace__title">{title}</span>
-          {!isExpanded && <span className="rx-request-trace__stage">{renderStageLabel(compactThinkingLine)}</span>}
         </div>
+        <div className="rx-request-trace__line">{renderStageLabel(trace.compactStatus || compactThinkingLine)}</div>
+        {trace.contextLine ? <div className="rx-request-trace__context">{trace.contextLine}</div> : null}
+        <details className="rx-request-trace__details">
+          <summary>Process details</summary>
+          <ul className="rx-request-trace__stages">
+            {allStages.map((step) => {
+              const isDone = trace.stages.includes(step) || trace.status === "done";
+              const isCurrent = currentStage === step && trace.status !== "done";
+              const cls = isCurrent ? "is-current" : isDone ? "is-done" : "is-pending";
+              return (
+                <li key={`${trace.requestId}-${step}`} className={cls}>
+                  {step}
+                </li>
+              );
+            })}
+          </ul>
+          {widgetStates.length > 0 ? (
+            <div className="rx-request-trace__widgets">
+              {widgetStates.map((item) => (
+                <span key={`${trace.requestId}-${item}`} className="rx-request-trace__widget-chip">
+                  {item}
+                </span>
+              ))}
+            </div>
+          ) : null}
+          {trace.status === "done" && finalSummary.length > 0 ? (
+            <div className="rx-request-trace__final">
+              {finalSummary.map((line) => (
+                <div key={`${trace.requestId}-${line}`}>{line}</div>
+              ))}
+            </div>
+          ) : null}
+        </details>
         {trace.status === "stopped" && (
           <button
             className="rx-request-trace__restart"
