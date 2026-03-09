@@ -7,27 +7,27 @@ from chat.pipeline import ChatPipeline
 
 
 class _FakeMCP:
-    async def get_quick_stats(self, _symbol):
+    async def get_quick_stats(self, _symbol, **kw):
         await asyncio.sleep(0)
         return {"k": "quick"}
 
-    async def get_market_mood(self, _symbol):
+    async def get_market_mood(self, _symbol, **kw):
         await asyncio.sleep(0)
         return {"k": "mood"}
 
-    async def get_flow_pressure(self, _symbol):
+    async def get_flow_pressure(self, _symbol, **kw):
         await asyncio.sleep(0)
         return {"k": "flow"}
 
-    async def get_levels(self, _symbol):
+    async def get_levels(self, _symbol, **kw):
         await asyncio.sleep(0)
         return {"k": "levels"}
 
-    async def get_indicators(self, _symbol):
+    async def get_indicators(self, _symbol, **kw):
         await asyncio.sleep(0)
         return {"k": "indicators"}
 
-    async def get_whale_tracker(self, _symbol):
+    async def get_whale_tracker(self, _symbol, **kw):
         await asyncio.sleep(0)
         return {"k": "whales"}
 

@@ -23,12 +23,22 @@ class AgentOrchestrator:
 
         # Phase 1: fetch QUICK_STATS first to anchor price for all other widgets
         quick_stats = await mcp.get_quick_stats(asset_symbol)
-        price_context = (
-            f"Current {asset_symbol} price: ${quick_stats.price:,.2f}, "
-            f"24h change: {quick_stats.change_24h_pct:+.1f}%, "
-            f"market cap: ${quick_stats.market_cap:,.0f}. "
-            f"Use this price as the anchor for all levels, flows, and analysis."
-        )
+
+        # Build price context — handle both QuickStatsCard and raw dict
+        if hasattr(quick_stats, "price") and quick_stats.price:
+            price_context = (
+                f"Current {asset_symbol} price: ${quick_stats.price:,.2f}, "
+                f"24h change: {quick_stats.change_24h_pct:+.1f}%, "
+                f"market cap: ${quick_stats.market_cap:,.0f}. "
+                f"Use this price as the anchor for all levels, flows, and analysis."
+            )
+        elif isinstance(quick_stats, dict) and quick_stats.get("price"):
+            price_context = (
+                f"Current {asset_symbol} price: ${quick_stats['price']:,.2f}. "
+                f"Use this price as the anchor for all levels, flows, and analysis."
+            )
+        else:
+            price_context = ""
 
         # Phase 2: fetch remaining widgets in parallel with price context
         (
