@@ -49,6 +49,7 @@ interface RequestTraceCard {
   stages: string[];
   createdAt: string;
   updatedAt: string;
+  mode: string;
 }
 
 interface StateEvent {
@@ -321,6 +322,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
           stages: [stage],
           createdAt,
           updatedAt: createdAt,
+          mode: String(ev.mode || "compact"),
         });
         continue;
       }
@@ -333,6 +335,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
         progress: Number(ev.progress || prev.progress),
         stages: nextStages,
         updatedAt: createdAt,
+        mode: String(ev.mode || prev.mode || "compact"),
       });
     }
 
@@ -340,9 +343,16 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       (a, b) => Date.parse(a.createdAt || "") - Date.parse(b.createdAt || ""),
     );
 
-    // Keep timeline clean: only show active request traces.
-    // Completed traces are represented by the assistant message itself.
-    return ordered.filter((trace) => trace.status === "in_progress" || trace.status === "stopped");
+    // Keep active traces and recently-done traces (visible for 3s then fade).
+    const DONE_VISIBLE_MS = 3000;
+    return ordered.filter((trace) => {
+      if (trace.status === "in_progress" || trace.status === "stopped") return true;
+      if (trace.status === "done") {
+        const elapsed = Date.now() - Date.parse(trace.updatedAt || trace.createdAt || "");
+        return elapsed < DONE_VISIBLE_MS;
+      }
+      return false;
+    });
   }, [stateEvents, activeToken]);
 
   useEffect(() => {
@@ -361,27 +371,11 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     return sorted[sorted.length - 1] || null;
   }, [requestCards]);
 
-  const shouldDockActiveTrace = useMemo(() => {
-    if (!activeRequestTrace) return false;
-
-    const latestUserTs = [...flatMessages]
-      .reverse()
-      .find((m) => m.type === "user_message")?.createdAt;
-    const anchorTs = Date.parse(latestUserTs || activeRequestTrace.createdAt || "");
-    if (!Number.isFinite(anchorTs)) return false;
-
-    return flatMessages.some(
-      (m) =>
-        m.type !== "user_message" &&
-        Number.isFinite(Date.parse(m.createdAt || "")) &&
-        Date.parse(m.createdAt || "") >= anchorTs,
-    );
-  }, [activeRequestTrace, flatMessages]);
-
   const renderActiveTrace = (trace: RequestTraceCard) => {
     const title = requestKindTitle(trace.requestKind);
     const allStages = requestKindStages(trace.requestKind, trace.stages);
     const currentStage = trace.stages[trace.stages.length - 1] || allStages[0];
+    const isExpanded = trace.mode === "expanded";
 
     const compactThinkingLine = (() => {
       const stage = String(currentStage || "Processing").trim();
@@ -393,6 +387,23 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       return `${verbs[idx]} ${stage.toLowerCase()}`;
     })();
 
+    // Done state: show completion line
+    if (trace.status === "done") {
+      return (
+        <div
+          key={`request-${trace.requestId}`}
+          className="rx-request-trace rx-request-trace--done"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="rx-request-trace__head">
+            <span className="rx-request-trace__dot" />
+            <span className="rx-request-trace__title">{currentStage || `${title} ready`}</span>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div
         key={`request-${trace.requestId}`}
@@ -403,8 +414,19 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
         <div className="rx-request-trace__head">
           <span className="rx-request-trace__dot" />
           <span className="rx-request-trace__title">{title}</span>
+          {!isExpanded && <span className="rx-request-trace__stage">{renderStageLabel(compactThinkingLine)}</span>}
         </div>
-        <div className="rx-request-trace__line">{renderStageLabel(compactThinkingLine)}</div>
+        {!isExpanded && <div className="rx-request-trace__line">{renderStageLabel(compactThinkingLine)}</div>}
+        {isExpanded && trace.stages.length > 0 && (
+          <ol className="rx-request-trace__stages">
+            {allStages.map((s, i) => {
+              const done = trace.stages.indexOf(s) >= 0 && trace.stages.indexOf(s) < trace.stages.length - 1;
+              const current = s === currentStage;
+              const cls = done ? "is-done" : current ? "is-current" : "is-pending";
+              return <li key={i} className={cls}>{renderStageLabel(s)}</li>;
+            })}
+          </ol>
+        )}
         {trace.status === "stopped" && (
           <button
             className="rx-request-trace__restart"
@@ -1197,7 +1219,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
             );
           })}
 
-          {activeRequestTrace && !shouldDockActiveTrace && renderActiveTrace(activeRequestTrace)}
+          {activeRequestTrace && renderActiveTrace(activeRequestTrace)}
 
           {askUser && askUser.spec.type === "action" && askActionButtons.length > 0 && (
             <div className="rx-chat__actions">
@@ -1216,12 +1238,6 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
           <div ref={messagesEndRef} />
         </main>
-
-        {activeRequestTrace && shouldDockActiveTrace && (
-          <div className="rx-chat__active-trace">
-            {renderActiveTrace(activeRequestTrace)}
-          </div>
-        )}
 
         {setupState.open.length > 0 && (
           <div className="rx-setup-tracker">
@@ -1476,6 +1492,26 @@ function requestKindTitle(kind: string): string {
     dashboard: "Dashboard",
     trade_setup: "Trade Setup",
     analyze: "Analysis",
+    sentiment: "Market Mood",
+    whale_tracker: "Whale Tracker",
+    token_safety: "Token Safety",
+    daily_alpha: "Daily Alpha",
+    narrative: "Narrative Pulse",
+    portfolio_analysis: "Portfolio",
+    btc_analysis: "Analysis",
+    trade_ideas: "Trade Ideas",
+    compare: "Compare",
+    risk: "Risk Check",
+    audit: "Decision Trace",
+    orders: "Orders",
+    status: "Position Status",
+    feed: "Global Feed",
+    model: "Model Info",
+    routing: "Routing",
+    pre_trade: "Pre-Trade",
+    risk_overview: "Risk Overview",
+    quick_research: "Quick Research",
+    profiling: "Profile Setup",
   };
   return map[kind] || "Request";
 }
