@@ -1,7 +1,7 @@
 """MCP Orchestrator — single context bus for all widget data.
 
 Aggregates data from all providers and builds typed card objects.
-Fallback chain: RateXAI MCP servers → LLM research (live model) → demo data.
+Fallback chain: RateXAI MCP servers → Binance/CoinGecko real data → LLM research → demo data.
 
 When ``attach_llm_research`` is called, the orchestrator gains the ability
 to use a live LLM (e.g. Claude Sonnet) as an intermediate research layer
@@ -16,6 +16,15 @@ from typing import TYPE_CHECKING
 
 from integrations.mcp_servers import MCPServerClient, MCPServerType, create_mcp_servers
 from logging_config import get_logger
+from mcp_bus.market_data import (
+    compute_all_indicators,
+    compute_flow_from_ticker,
+    compute_levels_from_ohlcv,
+    fetch_24h_ticker,
+    fetch_all_market_data,
+    fetch_fear_greed,
+    fetch_ohlcv,
+)
 from mcp_bus.price_fetcher import fetch_live_price, build_price_context
 
 if TYPE_CHECKING:
@@ -92,12 +101,28 @@ class MCPOrchestrator:
         return self._llm_research is not None and self._llm_research.is_available
 
     async def _ensure_price_context(self, asset: str, price_context: str = "") -> str:
-        """Auto-fetch live price context from CoinGecko if not provided."""
+        """Auto-fetch live price context from CoinGecko or Binance if not provided."""
         if price_context:
             return price_context
         live = await fetch_live_price(asset)
         if live and live.get("price"):
             return build_price_context(live)
+        # Fallback to Binance ticker for price context
+        ticker = await fetch_24h_ticker(asset)
+        if ticker and ticker.get("lastPrice"):
+            try:
+                price = float(ticker["lastPrice"])
+                change = float(ticker.get("priceChangePercent", 0))
+                vol = float(ticker.get("quoteVolume", 0))
+                return (
+                    f"LIVE MARKET DATA (source: Binance):\n"
+                    f"- {asset} current price: ${price:,.2f}\n"
+                    f"- 24h change: {change:+.2f}%\n"
+                    f"- 24h volume: ${vol:,.0f}\n"
+                    f"\nCRITICAL: Use these EXACT values as anchors."
+                )
+            except (ValueError, TypeError):
+                pass
         return ""
 
     async def _try_llm_widget(
@@ -161,6 +186,85 @@ class MCPOrchestrator:
                 return card
             except Exception:
                 logger.debug("Failed to parse real market mood for %s", asset)
+
+        # 2. Try real Fear & Greed Index + Binance ticker
+        fng, ticker_data = await asyncio.gather(
+            fetch_fear_greed(),
+            fetch_24h_ticker(asset),
+            return_exceptions=True,
+        )
+        if isinstance(fng, Exception):
+            fng = None
+        if isinstance(ticker_data, Exception):
+            ticker_data = None
+
+        if fng and isinstance(fng, dict) and fng.get("value") is not None:
+            score = fng["value"]
+            label = fng.get("label", "Neutral")
+            history = fng.get("history_7d", [])
+            from_7d = history[-1] if len(history) >= 7 else score
+            delta = score - from_7d
+
+            # Build signals from Binance ticker
+            fear_signals = []
+            greed_signals = []
+            change_pct = 0.0
+            vol_24h = 0.0
+            if ticker_data and isinstance(ticker_data, dict):
+                try:
+                    change_pct = float(ticker_data.get("priceChangePercent", 0))
+                    vol_24h = float(ticker_data.get("quoteVolume", 0))
+                except (ValueError, TypeError):
+                    pass
+                if change_pct < 0:
+                    fear_signals.append(MoodSignal(indicator="Price decline", value=f"{change_pct:+.1f}% (24h)"))
+                else:
+                    greed_signals.append(MoodSignal(indicator="Price gain", value=f"{change_pct:+.1f}% (24h)"))
+                greed_signals.append(MoodSignal(indicator="24h Volume", value=f"${vol_24h:,.0f}"))
+
+            if score < 30:
+                fear_signals.append(MoodSignal(indicator="Fear & Greed Index", value=f"{score} — Extreme Fear"))
+            elif score < 45:
+                fear_signals.append(MoodSignal(indicator="Fear & Greed Index", value=f"{score} — Fear"))
+            elif score > 70:
+                greed_signals.append(MoodSignal(indicator="Fear & Greed Index", value=f"{score} — Extreme Greed"))
+            elif score > 55:
+                greed_signals.append(MoodSignal(indicator="Fear & Greed Index", value=f"{score} — Greed"))
+
+            # Compute RSI from OHLCV for mood components
+            from mcp_bus.market_data import compute_rsi, fetch_ohlcv as _fetch_ohlcv
+            ohlcv_data = await _fetch_ohlcv(asset, "1d", 30)
+            rsi_daily = None
+            if ohlcv_data:
+                closes = [float(k[4]) for k in ohlcv_data]
+                rsi_daily = compute_rsi(closes, 14)
+
+            return MarketMoodCard(
+                asset=asset,
+                mood=MoodData(
+                    score=score,
+                    label=label,
+                    emoji="worried_face" if score < 40 else ("slightly_smiling_face" if score > 60 else "neutral_face"),
+                    trend_7d=MoodTrend(**{"from": from_7d, "to": score, "delta": delta}),
+                ),
+                signals={
+                    "fear": fear_signals or [MoodSignal(indicator="Low sentiment", value="Market cautious")],
+                    "greed": greed_signals or [MoodSignal(indicator="Market stable", value="No strong greed signals")],
+                },
+                components=MoodComponents(
+                    social_sentiment=float(score),
+                    funding_rate=0.0,
+                    liquidations_24h=0,
+                    rsi_daily=rsi_daily or 50.0,
+                    dominance=None,
+                ),
+                meta=CardMeta(
+                    source_count=2,
+                    confidence=85,
+                    updated_ago="live — Alternative.me / Binance",
+                    data_source="binance",
+                ),
+            )
 
         # Auto-fetch live price context if not provided
         price_context = await self._ensure_price_context(asset, price_context)
@@ -702,12 +806,40 @@ class MCPOrchestrator:
                 ),
             )
 
-        # 3. Try LLM research
+        # 3. Try Binance 24h ticker as price source
+        ticker = await fetch_24h_ticker(asset)
+        if ticker and ticker.get("lastPrice"):
+            try:
+                price = float(ticker["lastPrice"])
+                change_pct = float(ticker.get("priceChangePercent", 0))
+                volume = float(ticker.get("quoteVolume", 0))
+                return QuickStatsCard(
+                    asset=asset,
+                    price=price,
+                    change_24h_pct=change_pct,
+                    volume_24h=volume,
+                    market_cap=0,
+                    ath=0,
+                    ath_change_pct=0,
+                    rank=0,
+                    circulating_supply=0,
+                    fdv=0,
+                    meta=CardMeta(
+                        source_count=1,
+                        confidence=88,
+                        updated_ago="live — Binance",
+                        data_source="binance",
+                    ),
+                )
+            except (ValueError, TypeError):
+                pass
+
+        # 4. Try LLM research
         llm_result = await self._try_llm_widget("QUICK_STATS", asset, QuickStatsCard)
         if llm_result:
             return llm_result
 
-        # 4. Fallback: demo data
+        # 5. Fallback: demo data
         return QuickStatsCard(
             asset=asset,
             price=0,
@@ -736,6 +868,64 @@ class MCPOrchestrator:
                 return card
             except Exception:
                 logger.debug("Failed to parse real flow pressure for %s", asset)
+
+        # 2. Try real Binance ticker → compute flow pressure
+        ticker = await fetch_24h_ticker(asset)
+        if ticker:
+            flow = compute_flow_from_ticker(ticker)
+            if flow:
+                try:
+                    vol = flow["volume_24h"]
+                    bp = flow["buy_pct_24h"]
+                    sp = flow["sell_pct_24h"]
+                    # Build multi-timeframe approximations from 24h data
+                    flow_entries = [
+                        FlowPressureEntry(
+                            timeframe="1h",
+                            buy_volume=round(flow["buy_volume_24h"] / 24),
+                            sell_volume=round(flow["sell_volume_24h"] / 24),
+                            net_flow=round(flow["net_flow_24h"] / 24),
+                            buy_pct=round(bp, 1),
+                            sell_pct=round(sp, 1),
+                        ),
+                        FlowPressureEntry(
+                            timeframe="4h",
+                            buy_volume=round(flow["buy_volume_24h"] / 6),
+                            sell_volume=round(flow["sell_volume_24h"] / 6),
+                            net_flow=round(flow["net_flow_24h"] / 6),
+                            buy_pct=round(bp, 1),
+                            sell_pct=round(sp, 1),
+                        ),
+                        FlowPressureEntry(
+                            timeframe="24h",
+                            buy_volume=round(flow["buy_volume_24h"]),
+                            sell_volume=round(flow["sell_volume_24h"]),
+                            net_flow=round(flow["net_flow_24h"]),
+                            buy_pct=round(bp, 1),
+                            sell_pct=round(sp, 1),
+                        ),
+                    ]
+                    # Estimate large order counts from trade count
+                    tc = flow.get("trade_count_24h", 0)
+                    large_buy = max(1, int(tc * 0.001 * bp / 100))
+                    large_sell = max(1, int(tc * 0.001 * sp / 100))
+
+                    return FlowPressureCard(
+                        asset=asset,
+                        overall_bias=flow["overall_bias"],
+                        bias_strength=flow["bias_strength"],
+                        flows=flow_entries,
+                        large_orders_buy=large_buy,
+                        large_orders_sell=large_sell,
+                        meta=CardMeta(
+                            source_count=1,
+                            confidence=85,
+                            updated_ago="live — Binance",
+                            data_source="binance",
+                        ),
+                    )
+                except Exception:
+                    logger.debug("Failed to build flow pressure from Binance for %s", asset)
 
         # Auto-fetch live price context if not provided
         price_context = await self._ensure_price_context(asset, price_context)
@@ -952,6 +1142,31 @@ class MCPOrchestrator:
                 return card
             except Exception:
                 logger.debug("Failed to parse real levels for %s", asset)
+
+        # 2. Try real Binance OHLCV → compute levels
+        ohlcv = await fetch_ohlcv(asset, "1h", 200)
+        if ohlcv:
+            current_price = float(ohlcv[-1][4])
+            level_data = compute_levels_from_ohlcv(ohlcv, current_price)
+            if level_data:
+                try:
+                    level_objects = [PriceLevel(**lv) for lv in level_data["levels"]]
+                    return LevelsCard(
+                        asset=asset,
+                        current_price=level_data["current_price"],
+                        levels=level_objects,
+                        nearest_support=level_data["nearest_support"],
+                        nearest_resistance=level_data["nearest_resistance"],
+                        range_pct=level_data["range_pct"],
+                        meta=CardMeta(
+                            source_count=1,
+                            confidence=90,
+                            updated_ago="live — Binance",
+                            data_source="binance",
+                        ),
+                    )
+                except Exception:
+                    logger.debug("Failed to build levels from Binance for %s", asset)
 
         # Auto-fetch live price context if not provided
         price_context = await self._ensure_price_context(asset, price_context)
@@ -1192,6 +1407,33 @@ class MCPOrchestrator:
                 return card
             except Exception:
                 logger.debug("Failed to parse real indicators for %s", asset)
+
+        # 2. Try real Binance OHLCV → compute indicators
+        ohlcv = await fetch_ohlcv(asset, "1h", 200)
+        if ohlcv:
+            computed = compute_all_indicators(ohlcv)
+            if computed:
+                try:
+                    ind_objects = [
+                        IndicatorValue(**ind) for ind in computed["indicators"]
+                    ]
+                    return IndicatorsCard(
+                        asset=asset,
+                        timeframe=timeframe,
+                        overall_signal=computed["overall_signal"],
+                        buy_count=computed["buy_count"],
+                        sell_count=computed["sell_count"],
+                        neutral_count=computed["neutral_count"],
+                        indicators=ind_objects,
+                        meta=CardMeta(
+                            source_count=1,
+                            confidence=92,
+                            updated_ago="live — Binance",
+                            data_source="binance",
+                        ),
+                    )
+                except Exception:
+                    logger.debug("Failed to build indicators from Binance for %s", asset)
 
         # Auto-fetch live price context if not provided
         price_context = await self._ensure_price_context(asset, price_context)
