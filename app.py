@@ -24,6 +24,7 @@ from chat.handlers import (
     handle_analyze,
     handle_btc_analysis,
     handle_compare,
+    handle_daily_alpha,
     handle_dashboard,
     handle_decision_trace,
     handle_global_feed,
@@ -31,9 +32,12 @@ from chat.handlers import (
     handle_natural_language,
     handle_orders_status,
     handle_risk_warning,
+    handle_sentiment,
     handle_status,
+    handle_token_safety,
     handle_trade_ideas,
     handle_trade_plan,
+    handle_whale_tracker,
     send_asset_state,
     send_credits_state,
     send_llm_state,
@@ -566,6 +570,51 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
             command=text_lower,
         )
         await handle_model_info()
+        return
+
+    if explicit_intent == "market_mood":
+        _log_intent_decision(text_lower, "market_mood", "handle_sentiment", "explicit")
+        await run_billed(
+            profile,
+            "sentiment",
+            source="on_message",
+            command=text_lower,
+            operation=lambda: handle_sentiment(asset, profile, {}),
+        )
+        return
+
+    if explicit_intent == "whale_tracker":
+        _log_intent_decision(text_lower, "whale_tracker", "handle_whale_tracker", "explicit")
+        await run_billed(
+            profile,
+            "WHALE_TRACKER",
+            source="on_message",
+            command=text_lower,
+            operation=lambda: handle_whale_tracker(asset, profile, {}),
+        )
+        return
+
+    if explicit_intent == "daily_alpha":
+        _log_intent_decision(text_lower, "daily_alpha", "handle_daily_alpha", "explicit")
+        await run_billed(
+            profile,
+            "SETUP",
+            source="on_message",
+            command=text_lower,
+            operation=lambda: handle_daily_alpha(asset, profile, {}),
+        )
+        return
+
+    if explicit_intent == "token_safety":
+        _log_intent_decision(text_lower, "token_safety", "handle_token_safety", "explicit")
+        target = _asset_from_text(text_lower, asset)
+        await run_billed(
+            profile,
+            "TOKEN_ONCHAIN",
+            source="on_message",
+            command=text_lower,
+            operation=lambda: handle_token_safety(target, profile, {}),
+        )
         return
 
     if context_intent == "orders":

@@ -407,6 +407,12 @@ async def handle_sentiment(asset: Asset, profile: UserProfile, params: dict):
     html = render_market_mood_html(card)
     await send_widget(html, "MARKET_MOOD", token)
 
+    # LLM summary
+    if mcp.has_llm_research:
+        summary = await mcp.generate_summary("MARKET_MOOD", token, card.model_dump())
+        if summary:
+            await cl.Message(content=summary).send()
+
 
 async def handle_whale_tracker(asset: Asset, profile: UserProfile, params: dict):
     """Template: whale tracker."""
@@ -416,6 +422,12 @@ async def handle_whale_tracker(asset: Asset, profile: UserProfile, params: dict)
 
     html = render_whale_tracker_html(card)
     await send_widget(html, "WHALE_TRACKER", asset.symbol)
+
+    # LLM summary
+    if mcp.has_llm_research:
+        summary = await mcp.generate_summary("WHALE_TRACKER", asset.symbol, card.model_dump())
+        if summary:
+            await cl.Message(content=summary).send()
 
 
 async def handle_token_safety(asset: Asset, profile: UserProfile, params: dict):
@@ -527,23 +539,61 @@ async def handle_btc_analysis(asset: Asset, profile: UserProfile, params: dict):
     html = render_btc_analysis_html(card)
     await send_widget(html, "BTC_ANALYSIS", symbol)
 
+    # LLM summary
+    if mcp.has_llm_research:
+        summary = await mcp.generate_summary("BTC_ANALYSIS", symbol, card.model_dump())
+        if summary:
+            await cl.Message(content=summary).send()
+
 
 async def handle_trade_ideas(asset: Asset, profile: UserProfile = None, params: dict = None):
     """Show AI-generated trade ideas."""
     request_id = uuid.uuid4().hex[:10]
+    symbol = asset.symbol if isinstance(asset, Asset) else asset
     await send_request_state(
         "Collecting context",
         progress=30,
         request_kind="trade_ideas",
         request_id=request_id,
     )
-    mock = MockScenarios(asset=asset.symbol if isinstance(asset, Asset) else asset)
-    idea = mock.idea_data()
-    symbol = asset.symbol if isinstance(asset, Asset) else asset
+
+    idea = None
+    # Try LLM research
+    if mcp.has_llm_research:
+        await send_request_state(
+            "AI generating trade ideas",
+            progress=55,
+            request_kind="trade_ideas",
+            request_id=request_id,
+        )
+        from llm.research import WIDGET_SCHEMAS
+        from widgets.html.idea_card import IdeaData
+
+        data = await mcp._llm_research.generate_widget_data(
+            "IDEA_CARD", symbol, WIDGET_SCHEMAS["IDEA_CARD"],
+            f"Generate a realistic trade idea for {symbol} based on current market conditions.",
+        )
+        if data:
+            try:
+                idea = IdeaData(**data)
+            except Exception:
+                pass
+
+    # Fallback to mock
+    if idea is None:
+        mock = MockScenarios(asset=symbol)
+        idea = mock.idea_data()
+
     html = render_idea_card_html(idea)
     batch = WidgetBatch()
     batch.add_widget(html, "IDEA_CARD", symbol)
-    batch.add_note("Like this idea? Generate a full setup with risk management.")
+
+    # Generate LLM summary if available
+    summary = ""
+    if mcp.has_llm_research:
+        summary = await mcp.generate_summary("IDEA_CARD", symbol, idea.__dict__)
+    batch.add_note(summary or "Like this idea? Generate a full setup with risk management.")
+
     await batch.send(
         actions=[
             cl.Action(
@@ -566,17 +616,55 @@ async def handle_trade_ideas(asset: Asset, profile: UserProfile = None, params: 
 async def handle_compare(asset: Asset = None, profile: UserProfile = None, params: dict = None):
     """Show side-by-side asset comparison."""
     request_id = uuid.uuid4().hex[:10]
+    symbol = asset.symbol if isinstance(asset, Asset) else (asset or "ETH")
     await send_request_state(
         "Collecting context",
         progress=30,
         request_kind="compare",
         request_id=request_id,
     )
-    symbol = asset.symbol if isinstance(asset, Asset) else (asset or "ETH")
-    mock = MockScenarios(asset=symbol)
-    data = mock.compare_data()
+
+    data = None
+    # Try LLM research
+    if mcp.has_llm_research:
+        await send_request_state(
+            "AI comparing assets",
+            progress=55,
+            request_kind="compare",
+            request_id=request_id,
+        )
+        from llm.research import WIDGET_SCHEMAS
+        from widgets.html.compare import CompareAsset, CompareData
+
+        raw = await mcp._llm_research.generate_widget_data(
+            "COMPARE", symbol, WIDGET_SCHEMAS["COMPARE"],
+            f"Compare {symbol} with its natural peer. Use realistic market data.",
+        )
+        if raw:
+            try:
+                data = CompareData(
+                    asset_a=CompareAsset(**raw["asset_a"]),
+                    asset_b=CompareAsset(**raw["asset_b"]),
+                    conclusion=raw.get("conclusion", ""),
+                    better_for_style=raw.get("better_for_style", {}),
+                )
+            except Exception:
+                pass
+
+    # Fallback to mock
+    if data is None:
+        mock = MockScenarios(asset=symbol)
+        data = mock.compare_data()
+
     html = render_compare_html(data)
     await send_widget(html, "COMPARE", symbol)
+
+    # Generate LLM summary
+    if mcp.has_llm_research:
+        summary = await mcp.generate_summary("COMPARE", symbol, {"conclusion": data.conclusion})
+        if summary:
+            await cl.Message(content=summary).send()
+
     await send_request_state(
         "Analysis ready",
         status="done",
@@ -589,18 +677,51 @@ async def handle_compare(asset: Asset = None, profile: UserProfile = None, param
 async def handle_risk_warning(asset, profile: UserProfile = None, params: dict = None):
     """Show risk warnings for current positions."""
     request_id = uuid.uuid4().hex[:10]
+    symbol = asset.symbol if isinstance(asset, Asset) else asset
     await send_request_state(
         "Collecting context",
         progress=30,
         request_kind="risk",
         request_id=request_id,
     )
-    symbol = asset.symbol if isinstance(asset, Asset) else asset
-    mock = MockScenarios(asset=symbol)
-    warning = mock.risk_warning()
+
+    warning = None
+    # Try LLM research
+    if mcp.has_llm_research:
+        await send_request_state(
+            "AI analyzing risk",
+            progress=55,
+            request_kind="risk",
+            request_id=request_id,
+        )
+        from llm.research import WIDGET_SCHEMAS
+        from widgets.html.risk_warning import RiskWarningData
+
+        raw = await mcp._llm_research.generate_widget_data(
+            "RISK_WARNING", symbol, WIDGET_SCHEMAS["RISK_WARNING"],
+            f"Generate realistic risk warnings for {symbol} based on current market conditions.",
+        )
+        if raw:
+            try:
+                warning = RiskWarningData(**raw)
+            except Exception:
+                pass
+
+    # Fallback to mock
+    if warning is None:
+        mock = MockScenarios(asset=symbol)
+        warning = mock.risk_warning()
+
     warning = validate_widget_payload("RISK_WARNING", warning)
     html = render_risk_warning_html(warning)
     await send_widget(html, "RISK_WARNING", symbol)
+
+    # Generate LLM summary
+    if mcp.has_llm_research:
+        summary = await mcp.generate_summary("RISK_WARNING", symbol, warning.__dict__)
+        if summary:
+            await cl.Message(content=summary).send()
+
     await send_request_state(
         "Analysis ready",
         status="done",
@@ -613,18 +734,61 @@ async def handle_risk_warning(asset, profile: UserProfile = None, params: dict =
 async def handle_decision_trace(asset, profile: UserProfile = None, params: dict = None):
     """Show decision audit trace."""
     request_id = uuid.uuid4().hex[:10]
+    symbol = asset.symbol if isinstance(asset, Asset) else asset
     await send_request_state(
         "Collecting context",
         progress=30,
         request_kind="audit",
         request_id=request_id,
     )
-    symbol = asset.symbol if isinstance(asset, Asset) else asset
-    mock = MockScenarios(asset=symbol)
-    trace = mock.decision_trace()
+
+    trace = None
+    # Try LLM research
+    if mcp.has_llm_research:
+        await send_request_state(
+            "AI building decision trace",
+            progress=55,
+            request_kind="audit",
+            request_id=request_id,
+        )
+        from llm.research import WIDGET_SCHEMAS
+        from widgets.html.decision_trace import DecisionTraceData, TraceSignal
+
+        raw = await mcp._llm_research.generate_widget_data(
+            "DECISION_TRACE", symbol, WIDGET_SCHEMAS["DECISION_TRACE"],
+            f"Generate a realistic decision audit trace for {symbol}. "
+            "Show what signals an AI trading agent would use to make a decision.",
+        )
+        if raw:
+            try:
+                signals = [TraceSignal(**s) for s in raw.get("signals", [])]
+                trace = DecisionTraceData(
+                    asset=raw.get("asset", symbol),
+                    decision=raw.get("decision", "HOLD"),
+                    confidence=raw.get("confidence", 50),
+                    signals=signals,
+                    critical_factors=raw.get("critical_factors", []),
+                    risk_flags=raw.get("risk_flags", []),
+                    plan_id=raw.get("plan_id", ""),
+                )
+            except Exception:
+                pass
+
+    # Fallback to mock
+    if trace is None:
+        mock = MockScenarios(asset=symbol)
+        trace = mock.decision_trace()
+
     trace = validate_widget_payload("DECISION_TRACE", trace)
     html = render_decision_trace_html(trace)
     await send_widget(html, "DECISION_TRACE", symbol)
+
+    # Generate LLM summary
+    if mcp.has_llm_research:
+        summary = await mcp.generate_summary("DECISION_TRACE", symbol, trace.__dict__)
+        if summary:
+            await cl.Message(content=summary).send()
+
     await send_request_state(
         "Analysis ready",
         status="done",
@@ -638,6 +802,7 @@ async def handle_orders_status(asset, profile: UserProfile = None, params: dict 
     """Show orders status."""
     request_id = uuid.uuid4().hex[:10]
     asset_sym = asset.symbol if isinstance(asset, Asset) else str(asset)
+    symbol = asset.symbol if isinstance(asset, Asset) else asset
     await send_flow_state(
         "orders_flow", asset_symbol=asset_sym,
         context="checking active orders",
@@ -648,9 +813,41 @@ async def handle_orders_status(asset, profile: UserProfile = None, params: dict 
         request_kind="orders",
         request_id=request_id,
     )
-    symbol = asset.symbol if isinstance(asset, Asset) else asset
-    mock = MockScenarios(asset=symbol)
-    orders = mock.orders_status()
+
+    orders = None
+    # Try LLM research
+    if mcp.has_llm_research:
+        await send_request_state(
+            "AI checking orders",
+            progress=55,
+            request_kind="orders",
+            request_id=request_id,
+        )
+        from llm.research import WIDGET_SCHEMAS
+        from widgets.html.orders_status import OrderInfo, OrdersStatusData
+
+        raw = await mcp._llm_research.generate_widget_data(
+            "ORDERS_STATUS", symbol, WIDGET_SCHEMAS["ORDERS_STATUS"],
+            f"Generate realistic order status data for {symbol}.",
+        )
+        if raw:
+            try:
+                order_list = [OrderInfo(**o) for o in raw.get("orders", [])]
+                orders = OrdersStatusData(
+                    asset=raw.get("asset", symbol),
+                    orders=order_list,
+                    total_pending=raw.get("total_pending", 0),
+                    total_filled=raw.get("total_filled", 0),
+                    avg_fill_price=raw.get("avg_fill_price", 0),
+                )
+            except Exception:
+                pass
+
+    # Fallback to mock
+    if orders is None:
+        mock = MockScenarios(asset=symbol)
+        orders = mock.orders_status()
+
     html = render_orders_status_html(orders)
     await send_widget(html, "ORDERS_STATUS", symbol)
     await send_request_state(
@@ -1113,6 +1310,10 @@ async def handle_natural_language(text: str, asset: Asset, profile: UserProfile)
     to prevent false positives like "don't stop" matching "stop" or
     "marketplace" matching "market".
     Multi-word phrases (e.g. "take profit") are checked first.
+
+    When an LLM research provider is available, free-form questions that
+    don't match any command pattern are answered conversationally by the
+    live model — with context from the current asset and recent widgets.
     """
 
     analyze_keywords = [
@@ -1236,6 +1437,40 @@ async def handle_natural_language(text: str, asset: Asset, profile: UserProfile)
             operation=lambda: handle_analyze(asset, profile),
         )
     else:
+        # LLM-powered conversational follow-up
+        if mcp.has_llm_research:
+            # Build context from recent widgets and session state
+            widget_context_parts = []
+            last_snapshot = cl.user_session.get("last_snapshot")
+            if last_snapshot:
+                widget_context_parts.append(
+                    f"Last snapshot for {last_snapshot.asset}: "
+                    f"technical={json.dumps(last_snapshot.technical, default=str)[:500]}, "
+                    f"risk_flags={last_snapshot.risk_flags}"
+                )
+            pipeline_summary = cl.user_session.get("pipeline_summary")
+            if pipeline_summary:
+                widget_context_parts.append(
+                    f"Last pipeline: {pipeline_summary.get('scenario', '')} "
+                    f"status={pipeline_summary.get('status', '')}"
+                )
+            if setups:
+                latest_setup = list(setups.values())[-1]
+                widget_context_parts.append(
+                    f"Active setup: {latest_setup.get('asset', '')} "
+                    f"{latest_setup.get('side', '')} "
+                    f"entry={latest_setup.get('entry', '')} "
+                    f"status={latest_setup.get('status', '')}"
+                )
+
+            widget_context = "\n".join(widget_context_parts) if widget_context_parts else ""
+            answer = await mcp.generate_followup(
+                text, target_asset.symbol, widget_context,
+            )
+            if answer:
+                await cl.Message(content=answer).send()
+                return
+
         await cl.Message(
             content=(
                 "I couldn't fully map that to a command, but I kept your current flow context. "

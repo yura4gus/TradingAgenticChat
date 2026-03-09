@@ -57,6 +57,9 @@ credit_manager = CreditManager()
 template_registry = TemplateRegistry()
 mcp = MCPOrchestrator()
 
+# Attach LLM research provider to MCP at module load if a real LLM is available
+_llm_research_attached = False
+
 # ---------------------------------------------------------------------------
 # Storage backend (selected by REDIS_URL env var)
 # ---------------------------------------------------------------------------
@@ -277,6 +280,21 @@ def create_llm() -> LLMProvider:
 # ---------------------------------------------------------------------------
 
 
+def _attach_llm_research(llm: LLMProvider) -> None:
+    """Attach LLM research provider to the global MCP orchestrator once."""
+    global _llm_research_attached
+    if _llm_research_attached:
+        return
+    if llm.name == "demo":
+        return
+    try:
+        from llm.research import LLMResearchProvider
+        mcp.attach_llm_research(LLMResearchProvider(llm))
+        _llm_research_attached = True
+    except Exception as exc:
+        logger.warning("Failed to attach LLM research provider: %s", exc)
+
+
 def init_session_services(asset: Asset) -> None:
     """Initialize session-scoped services (LLM, agents, financial layer)."""
     llm = create_llm()
@@ -293,6 +311,8 @@ def init_session_services(asset: Asset) -> None:
             api_key=os.environ.get("FINANCIAL_LAYER_API_KEY", ""),
         ),
     )
+    # Attach LLM research to MCP (once, on first real LLM session)
+    _attach_llm_research(llm)
 
 
 def init_agent(profile: UserProfile) -> None:

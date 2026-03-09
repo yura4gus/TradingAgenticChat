@@ -1,16 +1,23 @@
 """MCP Orchestrator — single context bus for all widget data.
 
 Aggregates data from all providers and builds typed card objects.
-Tries RateXAI MCP servers first (localhost services); falls back to
-built-in demo data when the service is unreachable.
+Fallback chain: RateXAI MCP servers → LLM research (live model) → demo data.
+
+When ``attach_llm_research`` is called, the orchestrator gains the ability
+to use a live LLM (e.g. Claude Sonnet) as an intermediate research layer
+that generates realistic, context-aware widget data.
 """
 
 from __future__ import annotations
 
 import os
+from typing import TYPE_CHECKING
 
 from integrations.mcp_servers import MCPServerClient, MCPServerType, create_mcp_servers
 from logging_config import get_logger
+
+if TYPE_CHECKING:
+    from llm.research import LLMResearchProvider
 from models.widgets import (
     BtcAnalysisCard,
     BuySellPressure,
@@ -64,6 +71,63 @@ class MCPOrchestrator:
             "trading": os.environ.get("FINANCIAL_LAYER_URL", ""),
         }
         self._servers = create_mcp_servers(endpoints)
+        self._llm_research: LLMResearchProvider | None = None
+
+    def attach_llm_research(self, provider: LLMResearchProvider) -> None:
+        """Attach an LLM research provider for live-model data generation.
+
+        When attached, widgets that fail to fetch from MCP will try the LLM
+        before falling back to hardcoded demo data.
+        """
+        self._llm_research = provider
+        logger.info(
+            "LLM research provider attached",
+            extra={"event": "llm_research_attached", "provider": provider.llm.name},
+        )
+
+    @property
+    def has_llm_research(self) -> bool:
+        return self._llm_research is not None and self._llm_research.is_available
+
+    async def _try_llm_widget(
+        self,
+        widget_type: str,
+        asset: str,
+        model_cls: type,
+        extra_context: str = "",
+    ):
+        """Try to generate widget data via LLM research provider.
+
+        Returns a validated model instance or None.
+        """
+        if not self.has_llm_research:
+            return None
+        from llm.research import WIDGET_SCHEMAS
+        schema = WIDGET_SCHEMAS.get(widget_type)
+        if not schema:
+            return None
+        data = await self._llm_research.generate_widget_data(
+            widget_type, asset, schema, extra_context,
+        )
+        if not data:
+            return None
+        try:
+            return model_cls.model_validate(data)
+        except Exception:
+            logger.debug("LLM research data failed validation for %s/%s", widget_type, asset)
+            return None
+
+    async def generate_followup(self, question: str, asset: str, widget_context: str = "") -> str:
+        """Generate a conversational follow-up via LLM research."""
+        if not self.has_llm_research:
+            return ""
+        return await self._llm_research.generate_followup(question, asset, widget_context)
+
+    async def generate_summary(self, widget_type: str, asset: str, widget_data: dict) -> str:
+        """Generate a short summary via LLM research."""
+        if not self.has_llm_research:
+            return ""
+        return await self._llm_research.generate_summary(widget_type, asset, widget_data)
 
     def _server(self, stype: MCPServerType) -> MCPServerClient:
         return self._servers[stype]
@@ -80,6 +144,11 @@ class MCPOrchestrator:
                 return MarketMoodCard(**real)
             except Exception:
                 logger.debug("Failed to parse real market mood for %s", asset)
+
+        # Try LLM research
+        llm_result = await self._try_llm_widget("MARKET_MOOD", asset, MarketMoodCard)
+        if llm_result:
+            return llm_result
 
         # Fallback: demo data
         moods = {
@@ -132,6 +201,11 @@ class MCPOrchestrator:
                 return WhaleTrackerCard(**real)
             except Exception:
                 logger.debug("Failed to parse real whale data for %s", asset)
+
+        # Try LLM research
+        llm_result = await self._try_llm_widget("WHALE_TRACKER", asset, WhaleTrackerCard)
+        if llm_result:
+            return llm_result
 
         # Fallback: demo data
         whale_flows = {
@@ -246,6 +320,12 @@ class MCPOrchestrator:
 
     async def get_token_onchain(self, asset: str) -> TokenOnchainCard:
         """Build a TOKEN_ONCHAIN card for small/new cap tokens."""
+        # Try LLM research
+        llm_result = await self._try_llm_widget("TOKEN_ONCHAIN", asset, TokenOnchainCard)
+        if llm_result:
+            return llm_result
+
+        # Fallback: demo data
         return TokenOnchainCard(
             asset=asset,
             creator=CreatorInfo(
@@ -274,6 +354,12 @@ class MCPOrchestrator:
 
     async def get_narrative_pulse(self, narrative: str = "Market") -> NarrativePulseCard:
         """Build a NARRATIVE_PULSE card."""
+        # Try LLM research
+        llm_result = await self._try_llm_widget("NARRATIVE_PULSE", narrative, NarrativePulseCard)
+        if llm_result:
+            return llm_result
+
+        # Fallback: demo data
         return NarrativePulseCard(
             narrative=narrative,
             catalyst="EU MiCA exemption for privacy coins speculation",
@@ -293,6 +379,14 @@ class MCPOrchestrator:
 
     async def get_portfolio_analysis(self, user_id: str) -> PortfolioAnalysisCard:
         """Build a PORTFOLIO_ANALYSIS card."""
+        # Try LLM research
+        llm_result = await self._try_llm_widget(
+            "PORTFOLIO_ANALYSIS", "PORTFOLIO", PortfolioAnalysisCard,
+        )
+        if llm_result:
+            return llm_result
+
+        # Fallback: demo data
         return PortfolioAnalysisCard(
             total_value_usd=47_230,
             mtd_change_pct=12.4,
@@ -322,6 +416,12 @@ class MCPOrchestrator:
 
     async def get_btc_analysis(self, asset: str = "BTC") -> BtcAnalysisCard:
         """Build a comprehensive analysis card for any asset."""
+        # Try LLM research
+        llm_result = await self._try_llm_widget("BTC_ANALYSIS", asset, BtcAnalysisCard)
+        if llm_result:
+            return llm_result
+
+        # Fallback: demo data
         asset_data = {
             "BTC": {
                 "price": 68_000,
@@ -548,6 +648,11 @@ class MCPOrchestrator:
             except Exception:
                 logger.debug("Failed to parse real quick stats for %s", asset)
 
+        # Try LLM research
+        llm_result = await self._try_llm_widget("QUICK_STATS", asset, QuickStatsCard)
+        if llm_result:
+            return llm_result
+
         # Fallback: demo data
         stats = {
             "BTC": {
@@ -647,6 +752,11 @@ class MCPOrchestrator:
                 return FlowPressureCard(**real)
             except Exception:
                 logger.debug("Failed to parse real flow pressure for %s", asset)
+
+        # Try LLM research
+        llm_result = await self._try_llm_widget("FLOW_PRESSURE", asset, FlowPressureCard)
+        if llm_result:
+            return llm_result
 
         # Fallback: demo data
         flow_data = {
@@ -854,6 +964,11 @@ class MCPOrchestrator:
             except Exception:
                 logger.debug("Failed to parse real levels for %s", asset)
 
+        # Try LLM research
+        llm_result = await self._try_llm_widget("LEVELS", asset, LevelsCard)
+        if llm_result:
+            return llm_result
+
         # Fallback: demo data
         prices = {"BTC": 68_000, "ETH": 3_250, "SOL": 142}
         price = prices.get(asset.upper(), 100)
@@ -979,6 +1094,11 @@ class MCPOrchestrator:
                 return IndicatorsCard(**real)
             except Exception:
                 logger.debug("Failed to parse real indicators for %s", asset)
+
+        # Try LLM research
+        llm_result = await self._try_llm_widget("INDICATORS", asset, IndicatorsCard)
+        if llm_result:
+            return llm_result
 
         # Fallback: demo data
         indicator_sets = {
@@ -1190,6 +1310,56 @@ class MCPOrchestrator:
 
     async def get_global_feed(self) -> list[dict]:
         """Build the global feed items for the chat panel."""
+        # Try LLM research for feed
+        if self.has_llm_research:
+            feed_schema = (
+                '[{"type": "ONCHAIN_EVENT|NEWS|SETUP", '
+                '"age": "string", "content": {..}}]\n'
+                "ONCHAIN_EVENT content: "
+                '{"description": str, "amount_usd": float, '
+                '"context": str, "asset": str}\n'
+                "NEWS content: "
+                '{"headline": str, "impact": "low|medium|high", '
+                '"assets": [str], "source": str}\n'
+                "SETUP content: "
+                '{"asset": str, "side": "BUY|SELL", '
+                '"thesis_short": str, "entry_price": float, '
+                '"sl_pct": float, "tp_pct": float, '
+                '"confidence": int}'
+            )
+            data = await self._llm_research.generate_widget_data(
+                "GLOBAL_FEED", "MARKET", feed_schema,
+                "Generate 3-5 realistic feed items: mix of on-chain events, news, and setup ideas. "
+                "Use real protocol names and plausible data.",
+            )
+            if data and isinstance(data, list):
+                feed_items = []
+                for item in data:
+                    item_type = item.get("type", "")
+                    content = item.get("content", {})
+                    age = item.get("age", "just now")
+                    if item_type == "ONCHAIN_EVENT":
+                        feed_items.append({
+                            "type": "ONCHAIN_EVENT",
+                            "age": age,
+                            "content": OnchainEventCard(**content),
+                        })
+                    elif item_type == "NEWS":
+                        feed_items.append({
+                            "type": "NEWS",
+                            "age": age,
+                            "content": NewsCard(**content),
+                        })
+                    elif item_type == "SETUP":
+                        feed_items.append({
+                            "type": "SETUP",
+                            "age": age,
+                            "content": SetupCard(**content),
+                        })
+                if feed_items:
+                    return feed_items
+
+        # Fallback: demo data
         return [
             {
                 "type": "ONCHAIN_EVENT",

@@ -57,6 +57,10 @@ _EXPLICIT_COMMANDS: list[tuple[set[str], str]] = [
     ({"risk", "risk warning", "warnings"}, "risk"),
     ({"audit", "trace", "decision"}, "audit"),
     ({"model", "llm", "provider"}, "model"),
+    # Widget commands that previously only matched via templates
+    ({"market mood", "sentiment", "mood"}, "market_mood"),
+    ({"show whales", "whales", "whale tracker", "smart money"}, "whale_tracker"),
+    ({"today's alpha", "todays alpha", "daily alpha", "alpha", "daily brief"}, "daily_alpha"),
 ]
 
 
@@ -71,6 +75,10 @@ def resolve_explicit_intent(value: str) -> str | None:
     for aliases, intent in _EXPLICIT_COMMANDS:
         if compact in aliases:
             return intent
+
+    # Regex-based intent matching for parameterized commands
+    if re.search(r"\bis\s+\$?\w+\s+safe\b", compact):
+        return "token_safety"
 
     return None
 
