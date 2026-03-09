@@ -24,6 +24,7 @@ logger = get_logger(__name__)
 _WIDGET_MAX_TOKENS = 3000
 _FOLLOWUP_MAX_TOKENS = 1500
 _SUMMARY_MAX_TOKENS = 500
+_PROCESS_MAX_TOKENS = 80
 
 _RESEARCH_SYSTEM_PROMPT = """\
 You are a crypto market research AI inside the RateXAI trading terminal.
@@ -77,6 +78,18 @@ Rules:
 - Use trading terminology naturally but explain if needed
 """
 
+_PROCESS_LOG_SYSTEM_PROMPT = """\
+You generate compact process log updates for a trading chat UI.
+
+Rules:
+- Return exactly ONE short line, 2-5 words.
+- Present tense verb first (e.g., "Checking whales", "Building setup").
+- No punctuation at the end.
+- No markdown, no numbering, no explanations.
+- Keep it human-readable, not technical.
+- Avoid repeating the exact previous stage text.
+"""
+
 
 class LLMResearchProvider:
     """Uses a live LLM to generate widget data and answer follow-ups."""
@@ -106,8 +119,7 @@ class LLMResearchProvider:
         if extra_context:
             prompt += f"Additional context:\n{extra_context}\n\n"
         prompt += (
-            "Generate realistic, market-informed data. "
-            "Output ONLY the JSON object, nothing else."
+            "Generate realistic, market-informed data. Output ONLY the JSON object, nothing else."
         )
 
         try:
@@ -120,7 +132,9 @@ class LLMResearchProvider:
         except Exception as exc:
             logger.warning(
                 "LLM research failed for %s/%s: %s",
-                widget_type, asset, exc,
+                widget_type,
+                asset,
+                exc,
             )
             return None
 
@@ -176,6 +190,34 @@ class LLMResearchProvider:
             logger.warning("LLM summary failed: %s", exc)
             return ""
 
+    async def generate_process_update(
+        self,
+        request_kind: str,
+        asset: str,
+        current_stage: str,
+        recent_stages: list[str] | None = None,
+    ) -> str:
+        """Generate a compact live process line for UI logging."""
+        history = recent_stages or []
+        prompt = (
+            f"Request kind: {request_kind}\n"
+            f"Asset: {asset}\n"
+            f"Current stage: {current_stage}\n"
+            f"Recent stages: {history[-3:]}\n\n"
+            "Return one compact live update line."
+        )
+        try:
+            response: LLMResponse = await self.llm.generate(
+                system=_PROCESS_LOG_SYSTEM_PROMPT,
+                user_message=prompt,
+                max_tokens=_PROCESS_MAX_TOKENS,
+            )
+            text = (response.text or "").strip().splitlines()[0].strip()
+            return text[:80]
+        except Exception as exc:
+            logger.warning("LLM process update failed: %s", exc)
+            return ""
+
 
 def _parse_json(text: str) -> dict[str, Any] | None:
     """Parse JSON from LLM response, handling markdown fences."""
@@ -224,7 +266,6 @@ WIDGET_SCHEMAS: dict[str, str] = {
   },
   "meta": {"source_count": int, "updated_ago": "string (HONEST freshness: 'AI-estimated'/'just now'/'live' — never fake)", "confidence": int (0-100, honest assessment)}
 }""",
-
     "WHALE_TRACKER": """{
   "asset": "string",
   "supply_distribution": [
@@ -239,7 +280,6 @@ WIDGET_SCHEMAS: dict[str, str] = {
   ],
   "meta": {"source_count": int, "updated_ago": "string (HONEST freshness: 'AI-estimated'/'just now'/'live' — never fake)", "confidence": int (0-100, honest assessment)}
 }""",
-
     "QUICK_STATS": """{
   "asset": "string",
   "price": float,
@@ -253,7 +293,6 @@ WIDGET_SCHEMAS: dict[str, str] = {
   "fdv": float (USD),
   "meta": {"source_count": int, "updated_ago": "string (HONEST freshness: 'AI-estimated'/'just now'/'live' — never fake)", "confidence": int (0-100, honest assessment)}
 }""",
-
     "FLOW_PRESSURE": """{
   "asset": "string",
   "overall_bias": "bullish|bearish|neutral",
@@ -266,7 +305,6 @@ WIDGET_SCHEMAS: dict[str, str] = {
   "large_orders_sell": int,
   "meta": {"source_count": int, "updated_ago": "string (HONEST freshness: 'AI-estimated'/'just now'/'live' — never fake)", "confidence": int (0-100, honest assessment)}
 }""",
-
     "LEVELS": """{
   "asset": "string",
   "current_price": float,
@@ -279,7 +317,6 @@ WIDGET_SCHEMAS: dict[str, str] = {
   "range_pct": float,
   "meta": {"source_count": int, "updated_ago": "string (HONEST freshness: 'AI-estimated'/'just now'/'live' — never fake)", "confidence": int (0-100, honest assessment)}
 }""",
-
     "INDICATORS": """{
   "asset": "string",
   "timeframe": "1h",
@@ -293,7 +330,6 @@ WIDGET_SCHEMAS: dict[str, str] = {
   ],
   "meta": {"source_count": int, "updated_ago": "string (HONEST freshness: 'AI-estimated'/'just now'/'live' — never fake)", "confidence": int (0-100, honest assessment)}
 }""",
-
     "TOKEN_ONCHAIN": """{
   "asset": "string",
   "creator": {
@@ -307,7 +343,6 @@ WIDGET_SCHEMAS: dict[str, str] = {
   "safety_score": int (0-100),
   "meta": {"source_count": int, "updated_ago": "string (HONEST freshness: 'AI-estimated'/'just now'/'live' — never fake)", "confidence": int (0-100, honest assessment)}
 }""",
-
     "NARRATIVE_PULSE": """{
   "narrative": "string (e.g. 'AI', 'DeFi', 'L2')",
   "catalyst": "string",
@@ -321,7 +356,6 @@ WIDGET_SCHEMAS: dict[str, str] = {
   "suggested_play": "string",
   "meta": {"source_count": int, "updated_ago": "string (HONEST freshness: 'AI-estimated'/'just now'/'live' — never fake)", "confidence": int (0-100, honest assessment)}
 }""",
-
     "BTC_ANALYSIS": """{
   "asset": "BTC",
   "current_price": float,
@@ -338,7 +372,6 @@ WIDGET_SCHEMAS: dict[str, str] = {
   ],
   "meta": {"source_count": int, "updated_ago": "string (HONEST freshness: 'AI-estimated'/'just now'/'live' — never fake)", "confidence": int (0-100, honest assessment)}
 }""",
-
     "IDEA_CARD": """{
   "asset": "string",
   "side": "buy|sell",
@@ -351,7 +384,6 @@ WIDGET_SCHEMAS: dict[str, str] = {
   "risk_reward": float,
   "tags": ["string"]
 }""",
-
     "COMPARE": """{
   "asset_a": {
     "symbol": "string", "price": float, "change_24h_pct": float,
@@ -366,7 +398,6 @@ WIDGET_SCHEMAS: dict[str, str] = {
   "conclusion": "string",
   "better_for_style": {"Scalp": "string", "Swing": "string", "Position": "string"}
 }""",
-
     "RISK_WARNING": """{
   "severity": "info|warning|critical",
   "title": "string",
@@ -376,7 +407,6 @@ WIDGET_SCHEMAS: dict[str, str] = {
   "asset": "string",
   "position_id": ""
 }""",
-
     "DECISION_TRACE": """{
   "asset": "string",
   "decision": "BUY|SELL|HOLD",
@@ -390,7 +420,6 @@ WIDGET_SCHEMAS: dict[str, str] = {
   "risk_flags": ["string"],
   "plan_id": ""
 }""",
-
     "ORDERS_STATUS": """{
   "asset": "string",
   "orders": [
@@ -403,7 +432,6 @@ WIDGET_SCHEMAS: dict[str, str] = {
   "total_filled": int,
   "avg_fill_price": float
 }""",
-
     "PORTFOLIO_ANALYSIS": """{
   "total_value_usd": float,
   "mtd_change_pct": float,

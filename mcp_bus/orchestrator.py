@@ -104,11 +104,15 @@ class MCPOrchestrator:
         if not self.has_llm_research:
             return None
         from llm.research import WIDGET_SCHEMAS
+
         schema = WIDGET_SCHEMAS.get(widget_type)
         if not schema:
             return None
         data = await self._llm_research.generate_widget_data(
-            widget_type, asset, schema, extra_context,
+            widget_type,
+            asset,
+            schema,
+            extra_context,
         )
         if not data:
             return None
@@ -133,6 +137,23 @@ class MCPOrchestrator:
         if not self.has_llm_research:
             return ""
         return await self._llm_research.generate_summary(widget_type, asset, widget_data)
+
+    async def generate_process_update(
+        self,
+        request_kind: str,
+        asset: str,
+        current_stage: str,
+        recent_stages: list[str] | None = None,
+    ) -> str:
+        """Generate a compact process update via LLM research."""
+        if not self.has_llm_research:
+            return ""
+        return await self._llm_research.generate_process_update(
+            request_kind=request_kind,
+            asset=asset,
+            current_stage=current_stage,
+            recent_stages=recent_stages,
+        )
 
     def _server(self, stype: MCPServerType) -> MCPServerClient:
         return self._servers[stype]
@@ -193,7 +214,9 @@ class MCPOrchestrator:
                 rsi_daily=28,
                 dominance=58.0,
             ),
-            meta=CardMeta(source_count=0, updated_ago="demo — no live data", confidence=30, data_source="demo"),
+            meta=CardMeta(
+                source_count=0, updated_ago="demo — no live data", confidence=30, data_source="demo"
+            ),
         )
 
     async def get_whale_tracker(self, asset: str, price_context: str = "") -> WhaleTrackerCard:
@@ -212,7 +235,9 @@ class MCPOrchestrator:
                 logger.debug("Failed to parse real whale data for %s", asset)
 
         # Try LLM research
-        llm_result = await self._try_llm_widget("WHALE_TRACKER", asset, WhaleTrackerCard, price_context)
+        llm_result = await self._try_llm_widget(
+            "WHALE_TRACKER", asset, WhaleTrackerCard, price_context
+        )
         if llm_result:
             return llm_result
 
@@ -390,7 +415,9 @@ class MCPOrchestrator:
         """Build a PORTFOLIO_ANALYSIS card."""
         # Try LLM research
         llm_result = await self._try_llm_widget(
-            "PORTFOLIO_ANALYSIS", "PORTFOLIO", PortfolioAnalysisCard,
+            "PORTFOLIO_ANALYSIS",
+            "PORTFOLIO",
+            PortfolioAnalysisCard,
         )
         if llm_result:
             return llm_result
@@ -766,7 +793,9 @@ class MCPOrchestrator:
                 logger.debug("Failed to parse real flow pressure for %s", asset)
 
         # Try LLM research
-        llm_result = await self._try_llm_widget("FLOW_PRESSURE", asset, FlowPressureCard, price_context)
+        llm_result = await self._try_llm_widget(
+            "FLOW_PRESSURE", asset, FlowPressureCard, price_context
+        )
         if llm_result:
             return llm_result
 
@@ -1200,7 +1229,9 @@ class MCPOrchestrator:
             meta=CardMeta(confidence=25, updated_ago="demo — no live data", data_source="demo"),
         )
 
-    async def get_indicators(self, asset: str, timeframe: str = "1h", price_context: str = "") -> IndicatorsCard:
+    async def get_indicators(
+        self, asset: str, timeframe: str = "1h", price_context: str = ""
+    ) -> IndicatorsCard:
         """Build an INDICATORS card with technical summary."""
         # Try RateXAI indicators server first
         real = await self._server(MCPServerType.INDICATORS).call(
@@ -1459,7 +1490,9 @@ class MCPOrchestrator:
                 '"confidence": int}'
             )
             data = await self._llm_research.generate_widget_data(
-                "GLOBAL_FEED", "MARKET", feed_schema,
+                "GLOBAL_FEED",
+                "MARKET",
+                feed_schema,
                 "Generate 3-5 realistic feed items: mix of on-chain events, news, and setup ideas. "
                 "Use real protocol names and plausible data.",
             )
@@ -1470,23 +1503,29 @@ class MCPOrchestrator:
                     content = item.get("content", {})
                     age = item.get("age", "just now")
                     if item_type == "ONCHAIN_EVENT":
-                        feed_items.append({
-                            "type": "ONCHAIN_EVENT",
-                            "age": age,
-                            "content": OnchainEventCard(**content),
-                        })
+                        feed_items.append(
+                            {
+                                "type": "ONCHAIN_EVENT",
+                                "age": age,
+                                "content": OnchainEventCard(**content),
+                            }
+                        )
                     elif item_type == "NEWS":
-                        feed_items.append({
-                            "type": "NEWS",
-                            "age": age,
-                            "content": NewsCard(**content),
-                        })
+                        feed_items.append(
+                            {
+                                "type": "NEWS",
+                                "age": age,
+                                "content": NewsCard(**content),
+                            }
+                        )
                     elif item_type == "SETUP":
-                        feed_items.append({
-                            "type": "SETUP",
-                            "age": age,
-                            "content": SetupCard(**content),
-                        })
+                        feed_items.append(
+                            {
+                                "type": "SETUP",
+                                "age": age,
+                                "content": SetupCard(**content),
+                            }
+                        )
                 if feed_items:
                     return feed_items
 

@@ -43,6 +43,7 @@ interface SavedSession {
 
 interface RequestTraceCard {
   requestId: string;
+  anchorMessageId?: string;
   requestKind: string;
   status: string;
   progress: number;
@@ -157,6 +158,8 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pendingRequest, setPendingRequest] = useState<{ label: string; startedAt: number } | null>(null);
+  const [expandedTraceIds, setExpandedTraceIds] = useState<Set<string>>(new Set());
+  const outboundUserMessageOrderRef = useRef<string[]>([]);
   const [creditsLabel, setCreditsLabel] = useState("--");
   const [commandCosts, setCommandCosts] = useState<Record<string, number>>({});
   const [billingLedger, setBillingLedger] = useState<BillingLedgerItem[]>([]);
@@ -238,18 +241,31 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const pushLocalUserBubble = useCallback((text: string) => {
+  const pushLocalUserBubble = useCallback((text: string): string => {
+    const id = uuid();
     setMessages((prev: any[]) => [
       ...prev,
       {
-        id: uuid(),
+        id,
         name: "You",
         type: "user_message",
         output: text,
         createdAt: new Date().toISOString(),
       },
     ]);
+    return id;
   }, [setMessages]);
+
+  const trackOutboundUserMessage = useCallback((id: string) => {
+    if (!id) return;
+    const list = outboundUserMessageOrderRef.current;
+    if (list[list.length - 1] !== id) {
+      list.push(id);
+      if (list.length > 120) {
+        list.splice(0, list.length - 120);
+      }
+    }
+  }, []);
 
   const actionLabel = useCallback((action: IAction) => {
     const byName: Record<string, string> = {
@@ -269,26 +285,28 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   const handleAskAction = useCallback(
     (action: IAction) => {
       const label = actionLabel(action);
-      pushLocalUserBubble(label);
+      const messageId = pushLocalUserBubble(label);
+      trackOutboundUserMessage(messageId);
       setPendingRequest({ label, startedAt: Date.now() });
       if (askUser?.callback) {
         askUser.callback(action);
       }
     },
-    [actionLabel, askUser, pushLocalUserBubble],
+    [actionLabel, askUser, pushLocalUserBubble, trackOutboundUserMessage],
   );
 
   // Handle regular message-attached action click (via API callAction)
   const handleMessageAction = useCallback(
     (action: IAction) => {
       const label = actionLabel(action);
-      pushLocalUserBubble(label);
+      const messageId = pushLocalUserBubble(label);
+      trackOutboundUserMessage(messageId);
       setPendingRequest({ label, startedAt: Date.now() });
       if (apiClient && sessionId) {
         apiClient.callAction(action, sessionId);
       }
     },
-    [actionLabel, apiClient, pushLocalUserBubble, sessionId],
+    [actionLabel, apiClient, pushLocalUserBubble, sessionId, trackOutboundUserMessage],
   );
 
   // Flatten nested steps into a linear message list for display.
@@ -309,6 +327,47 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     const active = (activeToken || "").toUpperCase();
     const latestUserPrompt = [...flatMessages].reverse().find((m) => m.type === "user_message")?.output || "";
     const assetForHeader = active || "ETH";
+    const userMessages = flatMessages.filter((m) => m.type === "user_message");
+    const userMessageIds = userMessages.map((m) => m.id);
+    const userMessageIdSet = new Set(userMessageIds);
+    const queuedUserIds = outboundUserMessageOrderRef.current.filter((id) => userMessageIdSet.has(id));
+    let queuePtr = 0;
+    const assignedUserIds = new Set<string>();
+
+    const nearestUserByTime = (createdAt: string): string | undefined => {
+      const ts = Date.parse(createdAt || "");
+      if (!Number.isFinite(ts)) return userMessageIds[userMessageIds.length - 1];
+      let candidate: string | undefined;
+      for (const um of userMessages) {
+        const uts = Date.parse(um.createdAt || "");
+        if (Number.isFinite(uts) && uts <= ts) {
+          candidate = um.id;
+        }
+      }
+      return candidate || userMessageIds[userMessageIds.length - 1];
+    };
+
+    const allocateAnchor = (createdAt: string): string | undefined => {
+      while (queuePtr < queuedUserIds.length) {
+        const queued = queuedUserIds[queuePtr++];
+        if (queued && !assignedUserIds.has(queued)) {
+          assignedUserIds.add(queued);
+          return queued;
+        }
+      }
+      const byTime = nearestUserByTime(createdAt);
+      if (byTime) assignedUserIds.add(byTime);
+      return byTime;
+    };
+
+    const processRequestIds = new Set<string>();
+    for (let idx = 0; idx < stateEvents.length; idx += 1) {
+      const ev = stateEvents[idx];
+      if (ev.event === "process_state") {
+        const requestId = String(ev.requestId || "");
+        if (requestId) processRequestIds.add(requestId);
+      }
+    }
 
     for (let idx = 0; idx < stateEvents.length; idx += 1) {
       const ev = stateEvents[idx];
@@ -316,6 +375,9 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       const evAsset = String(ev.assetSymbol || "").toUpperCase();
       if (active && evAsset && evAsset !== active) continue;
       const requestId = String(ev.requestId || `request-${idx}`);
+      const requestKind = String(ev.requestKind || "request");
+      if (requestKind === "routing") continue;
+      if (ev.event === "request_state" && processRequestIds.has(requestId)) continue;
       const stage = String(ev.stage || "Processing request");
       const createdAt = String(ev.createdAt || new Date().toISOString());
 
@@ -325,7 +387,8 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
         const compactStatus = compactStatusFromStage(stage);
         traces.set(requestId, {
           requestId,
-          requestKind: String(ev.requestKind || "request"),
+          anchorMessageId: allocateAnchor(createdAt),
+          requestKind,
           status: String(ev.status || "in_progress"),
           progress: Number(ev.progress || 0),
           stages: [stage],
@@ -348,11 +411,21 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       }
 
       const nextStages = prev.stages.includes(stage) ? prev.stages : [...prev.stages, stage];
+      const nextStatus = String(ev.status || prev.status);
+      const nextProgress = Number(ev.progress || prev.progress);
+      if (
+        prev.stages[prev.stages.length - 1] === stage
+        && prev.status === nextStatus
+        && prev.progress === nextProgress
+      ) {
+        continue;
+      }
       traces.set(requestId, {
         ...prev,
+        anchorMessageId: prev.anchorMessageId || allocateAnchor(createdAt),
         requestKind: String(ev.requestKind || prev.requestKind),
-        status: String(ev.status || prev.status),
-        progress: Number(ev.progress || prev.progress),
+        status: nextStatus,
+        progress: nextProgress,
         stages: nextStages,
         taskHeader: String(
           ev.taskHeader
@@ -406,8 +479,17 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     return sorted[sorted.length - 1] || null;
   }, [requestCards]);
 
-  const shouldDockActiveTrace = useMemo(() => {
+  const activeTraceAnchorMessageId = useMemo(() => {
+    if (!activeRequestTrace) return null;
+    if (activeRequestTrace.anchorMessageId) return activeRequestTrace.anchorMessageId;
+    const users = flatMessages.filter((m) => m.type === "user_message");
+    if (users.length === 0) return null;
+    return users[users.length - 1].id;
+  }, [activeRequestTrace, flatMessages]);
+
+  const showBottomLiveIndicator = useMemo(() => {
     if (!activeRequestTrace) return false;
+    if (activeRequestTrace.status !== "in_progress") return false;
 
     const latestUserTs = [...flatMessages]
       .reverse()
@@ -425,19 +507,24 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
   const renderActiveTrace = (trace: RequestTraceCard) => {
     const title = trace.taskHeader || requestKindTitle(trace.requestKind);
-    const allStages =
-      trace.expandedSteps && trace.expandedSteps.length > 0
-        ? trace.expandedSteps
-        : requestKindStages(trace.requestKind, trace.stages);
+    const allStages = Array.from(new Set(trace.stages.filter((s) => String(s).trim().length > 0)));
     const currentStage = trace.stages[trace.stages.length - 1] || allStages[0];
     const widgetStates =
       trace.widgetAssemblyStates && trace.widgetAssemblyStates.length > 0
         ? trace.widgetAssemblyStates
         : widgetAssemblyStates(trace.stages);
-    const finalSummary =
+    const rawFinalSummary =
       trace.finalCompletion && trace.finalCompletion.length > 0
         ? trace.finalCompletion
         : finalSummaryLines(trace, widgetStates);
+    const currentStageNormalized = String(currentStage || "").trim().toLowerCase();
+    const finalSummary = Array.from(new Set(rawFinalSummary.map((v) => String(v).trim()).filter(Boolean))).filter(
+      (line) => line.toLowerCase() !== currentStageNormalized,
+    );
+    const isDone = trace.status === "done";
+    const isExpanded = expandedTraceIds.has(trace.requestId);
+    const visibleStages = isExpanded ? allStages : (isDone ? allStages.slice(-2) : allStages.slice(-3));
+    const canToggleHistory = allStages.length > visibleStages.length;
 
     const compactThinkingLine = (() => {
       const stage = String(currentStage || "Processing").trim();
@@ -461,38 +548,59 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
           <span className="rx-request-trace__title">{title}</span>
         </div>
         <div className="rx-request-trace__line">{renderStageLabel(trace.compactStatus || compactThinkingLine)}</div>
-        {trace.contextLine ? <div className="rx-request-trace__context">{trace.contextLine}</div> : null}
-        <details className="rx-request-trace__details">
-          <summary>Process details</summary>
-          <ul className="rx-request-trace__stages">
-            {allStages.map((step) => {
-              const isDone = trace.stages.includes(step) || trace.status === "done";
-              const isCurrent = currentStage === step && trace.status !== "done";
-              const cls = isCurrent ? "is-current" : isDone ? "is-done" : "is-pending";
-              return (
-                <li key={`${trace.requestId}-${step}`} className={cls}>
-                  {step}
-                </li>
-              );
-            })}
-          </ul>
-          {widgetStates.length > 0 ? (
-            <div className="rx-request-trace__widgets">
-              {widgetStates.map((item) => (
-                <span key={`${trace.requestId}-${item}`} className="rx-request-trace__widget-chip">
-                  {item}
-                </span>
-              ))}
-            </div>
-          ) : null}
-          {trace.status === "done" && finalSummary.length > 0 ? (
-            <div className="rx-request-trace__final">
-              {finalSummary.map((line) => (
-                <div key={`${trace.requestId}-${line}`}>{line}</div>
-              ))}
-            </div>
-          ) : null}
-        </details>
+        <ul className="rx-request-trace__timeline">
+          {visibleStages.map((step, idx) => {
+            const isCurrent = idx === visibleStages.length - 1 && trace.status !== "done";
+            return (
+              <li key={`${trace.requestId}-${step}`} className={isCurrent ? "is-current" : "is-done"}>
+                <span className="rx-request-trace__timeline-mark">{isCurrent ? "→" : "✓"}</span>
+                <span>{step}</span>
+              </li>
+            );
+          })}
+        </ul>
+        {isDone && finalSummary.length > 0 ? (
+          <div className="rx-request-trace__final">
+            {finalSummary.map((line) => (
+              <div key={`${trace.requestId}-${line}`}>{line}</div>
+            ))}
+          </div>
+        ) : null}
+        {widgetStates.length > 0 ? (
+          <div className="rx-request-trace__widgets-inline">
+            {widgetStates[widgetStates.length - 1]}
+          </div>
+        ) : null}
+        {canToggleHistory && !isExpanded ? (
+          <button
+            type="button"
+            className="rx-request-trace__toggle"
+            onClick={() => {
+              setExpandedTraceIds((prev) => {
+                const next = new Set(prev);
+                next.add(trace.requestId);
+                return next;
+              });
+            }}
+          >
+            Show history
+          </button>
+        ) : null}
+        {isExpanded && canToggleHistory ? (
+          <button
+            type="button"
+            className="rx-request-trace__toggle"
+            onClick={() => {
+              setExpandedTraceIds((prev) => {
+                const next = new Set(prev);
+                next.delete(trace.requestId);
+                return next;
+              });
+            }}
+          >
+            Hide history
+          </button>
+        ) : null}
         {trace.status === "stopped" && (
           <button
             className="rx-request-trace__restart"
@@ -502,6 +610,16 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
             Restart Scenario
           </button>
         )}
+      </div>
+    );
+  };
+
+  const renderBottomLiveIndicator = (trace: RequestTraceCard) => {
+    if (trace.status !== "in_progress") return null;
+    return (
+      <div className="rx-chat__live-indicator" role="status" aria-live="polite">
+        <span className="rx-chat__live-indicator-dot" />
+        <span>{trace.compactStatus || "Processing"}</span>
       </div>
     );
   };
@@ -740,9 +858,11 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       if (!content.trim()) return;
 
       if (askUser && askUser.spec.type === "text") {
+        const outboundId = uuid();
+        trackOutboundUserMessage(outboundId);
         setPendingRequest({ label: content.trim(), startedAt: Date.now() });
         askUser.callback({
-          id: uuid(),
+          id: outboundId,
           name: "User",
           type: "user_message" as const,
           output: content.trim(),
@@ -752,9 +872,11 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       }
 
       if (disabled) return;
+      const outboundId = uuid();
+      trackOutboundUserMessage(outboundId);
       setPendingRequest({ label: content.trim(), startedAt: Date.now() });
       const message = {
-        id: uuid(),
+        id: outboundId,
         name: "User",
         type: "user_message" as const,
         output: content.trim(),
@@ -762,7 +884,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       };
       sendMessage(message, []);
     },
-    [sendMessage, disabled, askUser],
+    [sendMessage, disabled, askUser, trackOutboundUserMessage],
   );
 
   const handleStop = useCallback(() => { stopTask(); }, [stopTask]);
@@ -914,7 +1036,8 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
         close_setup: `Close setup tracking for ${token}`,
       };
       const autoPrompt = autoPromptMap[actionName] || label;
-      pushLocalUserBubble(autoPrompt);
+      const messageId = pushLocalUserBubble(autoPrompt);
+      trackOutboundUserMessage(messageId);
       setPendingRequest({ label: autoPrompt, startedAt: Date.now() });
       apiClient.callAction(
         {
@@ -929,7 +1052,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
         sessionId,
       );
     },
-    [apiClient, sessionId, pushLocalUserBubble, activeToken],
+    [apiClient, sessionId, pushLocalUserBubble, activeToken, trackOutboundUserMessage],
   );
 
   const hotCommands = useMemo(
@@ -1283,17 +1406,22 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
           {flatMessages.map((msg) => {
             return (
-              <ErrorBoundary key={`msg-${msg.id}`}>
-                <MessageBubble
-                  message={msg}
-                  elements={elements}
-                  onActionClick={handleMessageAction}
-                />
-              </ErrorBoundary>
+              <React.Fragment key={`msg-${msg.id}`}>
+                <ErrorBoundary>
+                  <MessageBubble
+                    message={msg}
+                    elements={elements}
+                    onActionClick={handleMessageAction}
+                  />
+                </ErrorBoundary>
+                {activeRequestTrace && activeTraceAnchorMessageId === msg.id ? (
+                  <div className="rx-trace-anchor">{renderActiveTrace(activeRequestTrace)}</div>
+                ) : null}
+              </React.Fragment>
             );
           })}
 
-          {activeRequestTrace && !shouldDockActiveTrace && renderActiveTrace(activeRequestTrace)}
+          {activeRequestTrace && showBottomLiveIndicator && renderBottomLiveIndicator(activeRequestTrace)}
 
           {askUser && askUser.spec.type === "action" && askActionButtons.length > 0 && (
             <div className="rx-chat__actions">
@@ -1310,68 +1438,62 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
             </div>
           )}
 
+          {setupState.open.length > 0 && (
+            <div className="rx-setup-tracker">
+              <div className="rx-setup-tracker__head">Active Setups</div>
+              <div className="rx-setup-tracker__list">
+                {setupState.open.map((setup, idx) => {
+                  const planId = typeof setup.planId === "string" && setup.planId ? setup.planId : `setup-${idx}`;
+                  const sideLabel = typeof setup.side === "string" ? setup.side.toUpperCase() : "--";
+                  const positionId = typeof setup.positionId === "string" ? setup.positionId : "";
+                  return (
+                  <div key={`setup-${planId}`} className="rx-setup-tracker__item">
+                    <div className="rx-setup-tracker__top">
+                      <span className="rx-setup-tracker__id">{planId.slice(0, 8)}</span>
+                      <span className={`rx-setup-tracker__status rx-setup-tracker__status--${setup.status}`}>{setup.status}</span>
+                    </div>
+                    <div className="rx-setup-tracker__meta">
+                      {setup.asset} {sideLabel}
+                      {setup.timeframe ? ` • ${setup.timeframe}` : ""}
+                      {setup.executionStatus ? ` • exec:${setup.executionStatus}` : ""}
+                      {positionId ? ` • pos:${positionId.slice(0, 8)}` : ""}
+                    </div>
+                    <div className="rx-setup-tracker__stats">
+                      <span>E {fmtPrice(setup.entry)}</span>
+                      <span>TP {fmtPrice(setup.target)}</span>
+                      <span>SL {fmtPrice(setup.stop)}</span>
+                      <span>Risk {fmtPct(setup.riskPct)}</span>
+                      <span>R/R {typeof setup.expectedRr === "number" ? setup.expectedRr.toFixed(2) : "--"}</span>
+                    </div>
+                    <div className="rx-setup-tracker__actions">
+                      {setup.status === "draft" && (
+                        <>
+                          <button className="rx-quick-actions__btn" onClick={() => runSetupAction("confirm_execute", `Execute ${setup.asset}`, planId)} disabled={commandsBusy}>Execute</button>
+                          <button className="rx-quick-actions__btn" onClick={() => runSetupAction("show_trace", `Trace ${setup.asset}`, planId)} disabled={commandsBusy}>Trace</button>
+                          <button className="rx-quick-actions__btn" onClick={() => runSetupAction("cancel_plan", `Cancel ${setup.asset}`, planId)} disabled={commandsBusy}>Cancel</button>
+                        </>
+                      )}
+                      {(setup.status === "active" || setup.status === "confirmed") && (
+                        <>
+                          <button className="rx-quick-actions__btn" onClick={() => runSetupAction("show_trace", `Trace ${setup.asset}`, planId)} disabled={commandsBusy}>Trace</button>
+                          <button className="rx-quick-actions__btn" onClick={() => runSetupAction("cancel_plan", `Cancel ${setup.asset}`, planId)} disabled={commandsBusy}>Cancel</button>
+                        </>
+                      )}
+                      {setup.status === "executed" && (
+                        <>
+                          <button className="rx-quick-actions__btn" onClick={() => runSetupAction("show_trace", `Trace ${setup.asset}`, planId)} disabled={commandsBusy}>Trace</button>
+                          <button className="rx-quick-actions__btn" onClick={() => runSetupAction("close_setup", `Close Setup ${setup.asset}`, planId)} disabled={commandsBusy}>Close Setup</button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );})}
+              </div>
+            </div>
+          )}
+
           <div ref={messagesEndRef} />
         </main>
-
-        {activeRequestTrace && shouldDockActiveTrace && (
-          <div className="rx-chat__active-trace">
-            {renderActiveTrace(activeRequestTrace)}
-          </div>
-        )}
-
-        {setupState.open.length > 0 && (
-          <div className="rx-setup-tracker">
-            <div className="rx-setup-tracker__head">Active Setups</div>
-            <div className="rx-setup-tracker__list">
-              {setupState.open.map((setup, idx) => {
-                const planId = typeof setup.planId === "string" && setup.planId ? setup.planId : `setup-${idx}`;
-                const sideLabel = typeof setup.side === "string" ? setup.side.toUpperCase() : "--";
-                const positionId = typeof setup.positionId === "string" ? setup.positionId : "";
-                return (
-                <div key={`setup-${planId}`} className="rx-setup-tracker__item">
-                  <div className="rx-setup-tracker__top">
-                    <span className="rx-setup-tracker__id">{planId.slice(0, 8)}</span>
-                    <span className={`rx-setup-tracker__status rx-setup-tracker__status--${setup.status}`}>{setup.status}</span>
-                  </div>
-                  <div className="rx-setup-tracker__meta">
-                    {setup.asset} {sideLabel}
-                    {setup.timeframe ? ` • ${setup.timeframe}` : ""}
-                    {setup.executionStatus ? ` • exec:${setup.executionStatus}` : ""}
-                    {positionId ? ` • pos:${positionId.slice(0, 8)}` : ""}
-                  </div>
-                  <div className="rx-setup-tracker__stats">
-                    <span>E {fmtPrice(setup.entry)}</span>
-                    <span>TP {fmtPrice(setup.target)}</span>
-                    <span>SL {fmtPrice(setup.stop)}</span>
-                    <span>Risk {fmtPct(setup.riskPct)}</span>
-                    <span>R/R {typeof setup.expectedRr === "number" ? setup.expectedRr.toFixed(2) : "--"}</span>
-                  </div>
-                  <div className="rx-setup-tracker__actions">
-                    {setup.status === "draft" && (
-                      <>
-                        <button className="rx-quick-actions__btn" onClick={() => runSetupAction("confirm_execute", `Execute ${setup.asset}`, planId)} disabled={commandsBusy}>Execute</button>
-                        <button className="rx-quick-actions__btn" onClick={() => runSetupAction("show_trace", `Trace ${setup.asset}`, planId)} disabled={commandsBusy}>Trace</button>
-                        <button className="rx-quick-actions__btn" onClick={() => runSetupAction("cancel_plan", `Cancel ${setup.asset}`, planId)} disabled={commandsBusy}>Cancel</button>
-                      </>
-                    )}
-                    {(setup.status === "active" || setup.status === "confirmed") && (
-                      <>
-                        <button className="rx-quick-actions__btn" onClick={() => runSetupAction("show_trace", `Trace ${setup.asset}`, planId)} disabled={commandsBusy}>Trace</button>
-                        <button className="rx-quick-actions__btn" onClick={() => runSetupAction("cancel_plan", `Cancel ${setup.asset}`, planId)} disabled={commandsBusy}>Cancel</button>
-                      </>
-                    )}
-                    {setup.status === "executed" && (
-                      <>
-                        <button className="rx-quick-actions__btn" onClick={() => runSetupAction("show_trace", `Trace ${setup.asset}`, planId)} disabled={commandsBusy}>Trace</button>
-                        <button className="rx-quick-actions__btn" onClick={() => runSetupAction("close_setup", `Close Setup ${setup.asset}`, planId)} disabled={commandsBusy}>Close Setup</button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              );})}
-            </div>
-          </div>
-        )}
 
         {pipelineSummary && (
           <div className="rx-pipeline-summary">
@@ -1474,13 +1596,14 @@ export interface FlatMessage {
 function flattenMessages(steps: any[], elements: any[]): FlatMessage[] {
   const result: FlatMessage[] = [];
 
-  const widgetHtmlByStepId = new Map<string, string>();
+  const widgetHtmlByStepId = new Map<string, string[]>();
   for (const el of elements) {
     if (el.type === "custom" && el.name === "WidgetCard" && el.forId) {
       const html = (el as any).props?.html;
       if (html) {
-        const existing = widgetHtmlByStepId.get(el.forId) ?? "";
-        widgetHtmlByStepId.set(el.forId, existing + html);
+        const existing = widgetHtmlByStepId.get(el.forId) ?? [];
+        existing.push(String(html));
+        widgetHtmlByStepId.set(el.forId, existing);
       }
     }
   }
@@ -1497,8 +1620,8 @@ function flattenMessages(steps: any[], elements: any[]): FlatMessage[] {
     }
 
     const hasContent = output.trim().length > 0;
-    const widgetHtml = widgetHtmlByStepId.get(step.id);
-    const hasWidget = !!widgetHtml;
+    const widgetHtmlList = widgetHtmlByStepId.get(step.id) ?? [];
+    const hasWidget = widgetHtmlList.length > 0;
 
     if (step.type === "user_message") {
       result.push({
@@ -1510,15 +1633,29 @@ function flattenMessages(steps: any[], elements: any[]): FlatMessage[] {
         streaming: step.streaming,
       });
     } else if ((hasContent || hasWidget) && step.type !== "tool" && step.type !== "llm") {
-      result.push({
-        id: step.id,
-        name: step.name || "AI",
-        type: step.type,
-        output,
-        createdAt: step.createdAt ?? new Date().toISOString(),
-        streaming: step.streaming,
-        widgetHtml,
-      });
+      if (hasContent) {
+        result.push({
+          id: step.id,
+          name: step.name || "AI",
+          type: step.type,
+          output,
+          createdAt: step.createdAt ?? new Date().toISOString(),
+          streaming: step.streaming,
+        });
+      }
+      if (hasWidget) {
+        widgetHtmlList.forEach((widgetHtml, idx) => {
+          result.push({
+            id: `${step.id}:widget:${idx}`,
+            name: step.name || "AI",
+            type: step.type,
+            output: "",
+            createdAt: step.createdAt ?? new Date().toISOString(),
+            streaming: false,
+            widgetHtml,
+          });
+        });
+      }
     }
 
     if (step.steps?.length) {
@@ -1569,84 +1706,28 @@ function collectStateEvents(steps: any[]): StateEvent[] {
 
 function requestKindTitle(kind: string): string {
   const map: Record<string, string> = {
-    dashboard: "Building Dashboard",
-    trade_setup: "Preparing Trade Setup",
-    analyze: "Analyzing Market Context",
-    sentiment: "Analyzing Market Mood",
-    whale_tracker: "Checking Whale Activity",
-    daily_alpha: "Preparing Daily Alpha",
-    trade_ideas: "Generating Trade Ideas",
-    compare: "Comparing Assets",
-    risk: "Checking Risk",
-    risk_overview: "Checking Risk",
-    audit: "Reviewing Decision Trace",
-    orders: "Checking Orders",
-    status: "Reviewing Positions",
-    feed: "Scanning Market Flows",
-    model: "Checking Model Context",
-    follow_up: "Interpreting Previous Signals",
-    quick_research: "Running Quick Research",
-    pre_trade: "Preparing Execution Logic",
-    execution: "Preparing Execution Logic",
-    modify_setup: "Updating Setup",
+    dashboard: "Dashboard",
+    trade_setup: "Setup",
+    analyze: "Analysis",
+    sentiment: "Mood",
+    whale_tracker: "Whales",
+    daily_alpha: "Alpha",
+    trade_ideas: "Ideas",
+    compare: "Compare",
+    risk: "Risk",
+    risk_overview: "Risk",
+    audit: "Trace",
+    orders: "Orders",
+    status: "Positions",
+    feed: "Flows",
+    model: "Model",
+    follow_up: "Follow-up",
+    quick_research: "Research",
+    pre_trade: "Execution",
+    execution: "Execution",
+    modify_setup: "Setup Update",
   };
   return map[kind] || "Request";
-}
-
-function requestKindStages(kind: string, fallback: string[] = []): string[] {
-  const map: Record<string, string[]> = {
-    dashboard: [
-      "Collecting market context",
-      "Checking price action",
-      "Scanning whale activity",
-      "Building dashboard widgets",
-      "Preparing final summary",
-    ],
-    analyze: [
-      "Collecting market context",
-      "Checking price action",
-      "Scanning on-chain signals",
-      "Reviewing market mood",
-      "Preparing final summary",
-    ],
-    trade_setup: [
-      "Collecting market context",
-      "Analyzing trend",
-      "Checking risk",
-      "Building setup widget",
-      "Preparing execution logic",
-    ],
-    sentiment: ["Collecting market context", "Reviewing market mood", "Building mood widget"],
-    whale_tracker: ["Collecting market context", "Checking on-chain signals", "Building whale widget"],
-    trade_ideas: ["Collecting market context", "Analyzing trend", "Building setup widget"],
-    compare: ["Collecting market context", "Comparing signals", "Preparing comparison summary"],
-    risk: ["Collecting market context", "Checking risk", "Building risk widget"],
-    risk_overview: ["Collecting market context", "Checking risk", "Building risk widget"],
-    audit: ["Collecting market context", "Tracing decisions", "Preparing explanation"],
-    orders: ["Collecting execution context", "Checking order state", "Preparing order summary"],
-    status: ["Collecting execution context", "Checking position state", "Preparing status summary"],
-    feed: ["Collecting market context", "Scanning market flows", "Building flow widgets"],
-    model: ["Collecting model context", "Preparing provider summary"],
-    follow_up: ["Reviewing previous context", "Interpreting widget", "Summarizing signal"],
-    quick_research: ["Collecting market context", "Scanning market flows", "Preparing concise summary"],
-    pre_trade: ["Collecting market context", "Analyzing trend", "Preparing execution logic"],
-    execution: ["Checking risk", "Submitting execution", "Building execution widgets"],
-    modify_setup: ["Reviewing previous context", "Applying setup changes", "Preparing setup summary"],
-  };
-  const stages = map[kind] || [];
-
-  if (fallback.length > 0) {
-    const hasUnknownFallbackStage = fallback.some((stage) => !stages.includes(stage));
-    if (hasUnknownFallbackStage) {
-      return fallback;
-    }
-  }
-
-  if (stages.length > 0) {
-    return stages;
-  }
-
-  return fallback.length > 0 ? fallback : ["Collecting context", "Preparing widgets", "Analysis ready"];
 }
 
 function deriveTaskHeader(kind: string, stage: string, asset: string, userPrompt: string): string {
@@ -1656,12 +1737,12 @@ function deriveTaskHeader(kind: string, stage: string, asset: string, userPrompt
   const symbol = (symbolMatch?.[1] || asset || "ETH").toUpperCase();
 
   const map: Record<string, string> = {
-    dashboard: `Building Dashboard for ${symbol}`,
-    analyze: `Analyzing ${symbol} on ${tf}`,
-    trade_setup: `Preparing Trend Setup for ${symbol}`,
-    sentiment: `Analyzing Market Mood for ${symbol}`,
-    whale_tracker: `Checking Whale Activity for ${symbol}`,
-    follow_up: "Interpreting Previous Context",
+    dashboard: `${symbol} dashboard`,
+    analyze: `${symbol} analysis ${tf}`,
+    trade_setup: `${symbol} setup`,
+    sentiment: `${symbol} mood`,
+    whale_tracker: `${symbol} whales`,
+    follow_up: "Follow-up",
   };
   if (map[kind]) return map[kind];
   if (/whale/i.test(stage)) return `Checking Whale Activity for ${symbol}`;
@@ -1670,21 +1751,21 @@ function deriveTaskHeader(kind: string, stage: string, asset: string, userPrompt
 
 function compactStatusFromStage(stage: string): string {
   const normalized = stage.toLowerCase();
-  if (normalized.includes("whale")) return "Checking whale activity";
-  if (normalized.includes("context") || normalized.includes("snapshot")) return "Collecting market context";
-  if (normalized.includes("mood")) return "Reviewing market mood";
-  if (normalized.includes("flow")) return "Scanning market flows";
-  if (normalized.includes("setup")) return "Preparing setup widget";
-  if (normalized.includes("dashboard")) return "Building dashboard";
-  if (normalized.includes("widget") || normalized.includes("building")) return "Assembling widgets";
-  if (normalized.includes("ready") || normalized.includes("done")) return "Finalizing summary";
+  if (normalized.includes("whale")) return "checking whales";
+  if (normalized.includes("context") || normalized.includes("snapshot")) return "collecting context";
+  if (normalized.includes("mood")) return "reviewing mood";
+  if (normalized.includes("flow")) return "scanning flows";
+  if (normalized.includes("setup")) return "building setup";
+  if (normalized.includes("dashboard")) return "building dashboard";
+  if (normalized.includes("widget") || normalized.includes("building")) return "assembling widgets";
+  if (normalized.includes("ready") || normalized.includes("done")) return "finishing";
   return stage || "Analyzing";
 }
 
 function contextLineFromPrompt(prompt: string, asset: string): string {
-  const text = prompt.trim();
-  if (text.length === 0) return `Context: ${asset} market context`;
-  return `Context: ${text.slice(0, 90)}`;
+  void prompt;
+  void asset;
+  return "";
 }
 
 function widgetAssemblyStates(stages: string[]): string[] {
