@@ -461,6 +461,12 @@ async def handle_token_safety(asset: Asset, profile: UserProfile, params: dict):
             "Multiple risk flags detected."
         )
 
+    # LLM summary
+    if mcp.has_llm_research:
+        summary = await mcp.generate_summary("TOKEN_ONCHAIN", token, card.model_dump())
+        if summary:
+            batch.add_note(summary)
+
     await batch.send(actions=actions)
 
 
@@ -497,6 +503,12 @@ async def handle_narrative(asset: Asset, profile: UserProfile, params: dict):
     html = render_narrative_pulse_html(card)
     await send_widget(html, "NARRATIVE_PULSE")
 
+    # LLM summary
+    if mcp.has_llm_research:
+        summary = await mcp.generate_summary("NARRATIVE_PULSE", asset.symbol, card.model_dump())
+        if summary:
+            await cl.Message(content=summary).send()
+
 
 async def handle_portfolio_analysis(asset: Asset, profile: UserProfile, params: dict):
     """Template: analyze my portfolio."""
@@ -507,6 +519,12 @@ async def handle_portfolio_analysis(asset: Asset, profile: UserProfile, params: 
     batch = WidgetBatch()
     html = render_portfolio_analysis_html(card)
     batch.add_widget(html, "PORTFOLIO_ANALYSIS")
+
+    # LLM summary
+    if mcp.has_llm_research:
+        summary = await mcp.generate_summary("PORTFOLIO_ANALYSIS", "PORTFOLIO", card.model_dump())
+        if summary:
+            batch.add_note(summary)
 
     actions: list[cl.Action] = []
     if card.rebalance_suggestions:
@@ -850,6 +868,15 @@ async def handle_orders_status(asset, profile: UserProfile = None, params: dict 
 
     html = render_orders_status_html(orders)
     await send_widget(html, "ORDERS_STATUS", symbol)
+
+    # LLM summary
+    if mcp.has_llm_research:
+        summary = await mcp.generate_summary(
+            "ORDERS_STATUS", symbol, orders.__dict__ if hasattr(orders, "__dict__") else {},
+        )
+        if summary:
+            await cl.Message(content=summary).send()
+
     await send_request_state(
         "Analysis ready",
         status="done",
@@ -946,6 +973,19 @@ async def handle_dashboard(asset: Asset, profile: UserProfile):
         },
     )
     run.stage_metrics_ms["widget_assembly"] = assembly_ms
+
+    # Log data source per widget for debugging
+    sources: dict[str, str] = {}
+    for wt, payload in run.widget_payloads.items():
+        src = ""
+        if hasattr(payload, "meta") and hasattr(payload.meta, "data_source"):
+            src = payload.meta.data_source or "unknown"
+        sources[wt] = src
+    logger.info(
+        "Dashboard data sources",
+        extra={"event": "dashboard_data_sources", "sources": sources, "asset": symbol},
+    )
+
     await send_pipeline_summary(
         run_id=run.run_id,
         scenario="dashboard",
@@ -956,10 +996,22 @@ async def handle_dashboard(asset: Asset, profile: UserProfile):
     )
     await save_coin_context(symbol)
 
+    # Generate LLM dashboard summary if available
+    dashboard_summary = ""
+    if mcp.has_llm_research:
+        summary_context = {
+            wt: getattr(p, "model_dump", lambda: {})(mode="json") if hasattr(p, "model_dump") else {}
+            for wt, p in run.widget_payloads.items()
+        }
+        dashboard_summary = await mcp.generate_summary(
+            "DASHBOARD", symbol, summary_context,
+        )
+
     agent: BaseAgent = cl.user_session.get("trade_agent")
     persona = agent.persona_name if agent else "Agent"
+    summary_text = dashboard_summary or f"Dashboard loaded. **{persona}** is ready to generate a setup."
     await cl.Message(
-        content=f"Dashboard loaded. **{persona}** is ready to generate a setup.",
+        content=summary_text,
         actions=[
             cl.Action(
                 name="generate_setup",
@@ -1102,10 +1154,21 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile):
         request_id=request_id,
     )
 
-    # Build setup + confirm progressively so thinking state stays transparent.
+    # Build setup + confirm progressively from plan data (no mock).
     setup_html = render_setup_card_html(plan, profile)
-    mock = MockScenarios(asset=asset.symbol)
-    confirm_data = mock.confirm_data(plan)
+    from widgets.html.confirm import ConfirmData
+    avg_entry = plan.avg_entry_price()
+    confirm_data = ConfirmData(
+        asset=plan.asset,
+        side=plan.side.value,
+        entry_price=round(avg_entry, 2),
+        stop_loss=plan.stop_loss,
+        take_profits=[{"price": tp.price, "label": tp.label} for tp in plan.take_profits],
+        allocation_pct=plan.allocation_pct,
+        allocation_usd=round(profile.credits_balance * plan.allocation_pct / 100, 2),
+        risk_reward=plan.expected_rr,
+        plan_id=plan.plan_id,
+    )
     confirm_html = render_confirm_html(confirm_data)
 
     actions = [

@@ -14,6 +14,7 @@ class CardMeta(BaseModel):
     source_count: int = 0
     updated_ago: str = ""
     confidence: int = 0  # 0-100
+    data_source: str = ""  # "llm", "mcp", "demo", "" (unknown/legacy)
 
 
 # ---------------------------------------------------------------------------

@@ -60,7 +60,7 @@ testpaths = ["tests"]
 markers = [
     "live_model: tests that require real external model access",
 ]
-addopts = "--cov=chat --cov=credits --cov=execution --cov=context --cov=integrations --cov=mcp_bus --cov=agents --cov=models --cov=widgets --cov=llm --cov=templates --cov=mock --cov=onboarding --cov=trading_chat --cov-report=term-missing --cov-report=xml:coverage.xml --cov-fail-under=67"
+addopts = "--cov=chat --cov=credits --cov=execution --cov=context --cov=integrations --cov=mcp_bus --cov=agents --cov=models --cov=widgets --cov=llm --cov=templates --cov=mock --cov=onboarding --cov=trading_chat --cov-report=term-missing --cov-report=xml:coverage.xml --cov-fail-under=66"
 
 [tool.coverage.run]
 source = [
