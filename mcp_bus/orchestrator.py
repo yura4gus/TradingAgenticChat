@@ -136,7 +136,7 @@ class MCPOrchestrator:
     def _server(self, stype: MCPServerType) -> MCPServerClient:
         return self._servers[stype]
 
-    async def get_market_mood(self, asset: str) -> MarketMoodCard:
+    async def get_market_mood(self, asset: str, price_context: str = "") -> MarketMoodCard:
         """Build a MARKET_MOOD card for the given asset."""
         # Try RateXAI social server first
         real = await self._server(MCPServerType.SOCIAL).call(
@@ -152,16 +152,16 @@ class MCPOrchestrator:
                 logger.debug("Failed to parse real market mood for %s", asset)
 
         # Try LLM research
-        llm_result = await self._try_llm_widget("MARKET_MOOD", asset, MarketMoodCard)
+        llm_result = await self._try_llm_widget("MARKET_MOOD", asset, MarketMoodCard, price_context)
         if llm_result:
             return llm_result
 
         # Fallback: demo data
         moods = {
             "BTC": (45, "Cautious", "neutral_face"),
-            "ETH": (62, "Optimistic", "slightly_smiling_face"),
-            "SOL": (68, "Optimistic", "slightly_smiling_face"),
-            "BNB": (40, "Fear", "worried_face"),
+            "ETH": (35, "Fearful", "worried_face"),
+            "SOL": (50, "Neutral", "neutral_face"),
+            "BNB": (40, "Cautious", "neutral_face"),
         }
         score, label, emoji = moods.get(asset.upper(), (50, "Neutral", "neutral_face"))
 
@@ -195,7 +195,7 @@ class MCPOrchestrator:
             meta=CardMeta(source_count=12, updated_ago="2m ago", confidence=72, data_source="demo"),
         )
 
-    async def get_whale_tracker(self, asset: str) -> WhaleTrackerCard:
+    async def get_whale_tracker(self, asset: str, price_context: str = "") -> WhaleTrackerCard:
         """Build a WHALE_TRACKER card."""
         # Try RateXAI onchain server first
         real = await self._server(MCPServerType.ONCHAIN).call(
@@ -211,7 +211,7 @@ class MCPOrchestrator:
                 logger.debug("Failed to parse real whale data for %s", asset)
 
         # Try LLM research
-        llm_result = await self._try_llm_widget("WHALE_TRACKER", asset, WhaleTrackerCard)
+        llm_result = await self._try_llm_widget("WHALE_TRACKER", asset, WhaleTrackerCard, price_context)
         if llm_result:
             return llm_result
 
@@ -430,152 +430,153 @@ class MCPOrchestrator:
             return llm_result
 
         # Fallback: demo data
+        # Approximate Q1 2025 prices
         asset_data = {
             "BTC": {
-                "price": 68_000,
+                "price": 86_500,
                 "sentiment": 4.5,
                 "dominance": 58,
                 "rsi": 45.7,
                 "mood": 45,
                 "mood_label": "Cautious",
                 "levels": [
-                    KeyLevel(price=80_107, label="Fibo 50% (major)", level_type="resistance"),
-                    KeyLevel(price=75_917, label="Fibo 61.8%", level_type="resistance"),
-                    KeyLevel(price=70_000, label="Psychological", level_type="resistance"),
-                    KeyLevel(price=68_000, label="Current price", level_type="current"),
-                    KeyLevel(price=66_072, label="Daily pivot", level_type="support"),
-                    KeyLevel(price=61_500, label="Recent low cluster", level_type="support"),
-                    KeyLevel(price=52_500, label="Channel bottom", level_type="support"),
-                ],
-                "scenarios": [
-                    Scenario(
-                        name="Base",
-                        probability_pct=60,
-                        emoji="chart_with_upwards_trend",
-                        description="Range $60-72K, volatile",
-                    ),
-                    Scenario(
-                        name="Bear",
-                        probability_pct=25,
-                        emoji="chart_with_downwards_trend",
-                        description="Break $60K -> $50-55K target",
-                    ),
-                    Scenario(
-                        name="Bull",
-                        probability_pct=15,
-                        emoji="rocket",
-                        description="Bounce -> $76-80K test",
-                    ),
-                ],
-            },
-            "ETH": {
-                "price": 3_250,
-                "sentiment": 5.2,
-                "dominance": 18,
-                "rsi": 58.3,
-                "mood": 62,
-                "mood_label": "Optimistic",
-                "levels": [
-                    KeyLevel(price=3_800, label="ATH zone", level_type="resistance"),
-                    KeyLevel(price=3_600, label="Structure high", level_type="resistance"),
-                    KeyLevel(price=3_400, label="Local resistance", level_type="resistance"),
-                    KeyLevel(price=3_250, label="Current price", level_type="current"),
-                    KeyLevel(price=3_100, label="Strong support", level_type="support"),
-                    KeyLevel(price=2_950, label="Fibo 38.2%", level_type="support"),
-                    KeyLevel(price=2_800, label="Channel bottom", level_type="support"),
+                    KeyLevel(price=95_000, label="Fibo 50% (major)", level_type="resistance"),
+                    KeyLevel(price=91_000, label="Structure high", level_type="resistance"),
+                    KeyLevel(price=88_500, label="Local resistance", level_type="resistance"),
+                    KeyLevel(price=86_500, label="Current price", level_type="current"),
+                    KeyLevel(price=84_000, label="Daily pivot", level_type="support"),
+                    KeyLevel(price=80_000, label="Strong support", level_type="support"),
+                    KeyLevel(price=74_000, label="Channel bottom", level_type="support"),
                 ],
                 "scenarios": [
                     Scenario(
                         name="Base",
                         probability_pct=55,
                         emoji="chart_with_upwards_trend",
-                        description="Range $3.1-3.5K, bullish bias",
+                        description="Range $82-90K, consolidation",
+                    ),
+                    Scenario(
+                        name="Bear",
+                        probability_pct=25,
+                        emoji="chart_with_downwards_trend",
+                        description="Break $80K -> $74-76K target",
+                    ),
+                    Scenario(
+                        name="Bull",
+                        probability_pct=20,
+                        emoji="rocket",
+                        description="Break $91K -> $95K+ test",
+                    ),
+                ],
+            },
+            "ETH": {
+                "price": 2_100,
+                "sentiment": 3.8,
+                "dominance": 17,
+                "rsi": 42.3,
+                "mood": 38,
+                "mood_label": "Cautious",
+                "levels": [
+                    KeyLevel(price=2_500, label="Structure high", level_type="resistance"),
+                    KeyLevel(price=2_350, label="Fibo 38.2%", level_type="resistance"),
+                    KeyLevel(price=2_250, label="Local resistance", level_type="resistance"),
+                    KeyLevel(price=2_100, label="Current price", level_type="current"),
+                    KeyLevel(price=1_980, label="Strong support", level_type="support"),
+                    KeyLevel(price=1_850, label="Fibo 61.8%", level_type="support"),
+                    KeyLevel(price=1_700, label="Channel bottom", level_type="support"),
+                ],
+                "scenarios": [
+                    Scenario(
+                        name="Base",
+                        probability_pct=50,
+                        emoji="chart_with_upwards_trend",
+                        description="Range $1.9-2.3K, weak recovery",
+                    ),
+                    Scenario(
+                        name="Bear",
+                        probability_pct=30,
+                        emoji="chart_with_downwards_trend",
+                        description="Lose $1.9K -> $1.7K target",
+                    ),
+                    Scenario(
+                        name="Bull",
+                        probability_pct=20,
+                        emoji="rocket",
+                        description="Break $2.3K -> $2.5K test",
+                    ),
+                ],
+            },
+            "SOL": {
+                "price": 128,
+                "sentiment": 5.2,
+                "dominance": 3.5,
+                "rsi": 52.1,
+                "mood": 55,
+                "mood_label": "Neutral",
+                "levels": [
+                    KeyLevel(price=155, label="Structure high", level_type="resistance"),
+                    KeyLevel(price=142, label="Fibo 38.2%", level_type="resistance"),
+                    KeyLevel(price=135, label="Local resistance", level_type="resistance"),
+                    KeyLevel(price=128, label="Current price", level_type="current"),
+                    KeyLevel(price=118, label="Local support", level_type="support"),
+                    KeyLevel(price=110, label="Strong support", level_type="support"),
+                    KeyLevel(price=95, label="Channel bottom", level_type="support"),
+                ],
+                "scenarios": [
+                    Scenario(
+                        name="Base",
+                        probability_pct=45,
+                        emoji="chart_with_upwards_trend",
+                        description="Range $115-140, consolidation",
                     ),
                     Scenario(
                         name="Bull",
                         probability_pct=30,
                         emoji="rocket",
-                        description="Break $3.6K -> $3.8K test",
+                        description="Break $142 -> $155+ target",
                     ),
                     Scenario(
                         name="Bear",
-                        probability_pct=15,
+                        probability_pct=25,
                         emoji="chart_with_downwards_trend",
-                        description="Lose $3.1K -> $2.8K target",
-                    ),
-                ],
-            },
-            "SOL": {
-                "price": 142,
-                "sentiment": 6.1,
-                "dominance": 3.5,
-                "rsi": 62.1,
-                "mood": 68,
-                "mood_label": "Bullish",
-                "levels": [
-                    KeyLevel(price=180, label="ATH zone", level_type="resistance"),
-                    KeyLevel(price=165, label="Fibo 61.8%", level_type="resistance"),
-                    KeyLevel(price=150, label="Psychological", level_type="resistance"),
-                    KeyLevel(price=142, label="Current price", level_type="current"),
-                    KeyLevel(price=135, label="Local support", level_type="support"),
-                    KeyLevel(price=125, label="Strong support", level_type="support"),
-                    KeyLevel(price=110, label="Channel bottom", level_type="support"),
-                ],
-                "scenarios": [
-                    Scenario(
-                        name="Bull",
-                        probability_pct=45,
-                        emoji="rocket",
-                        description="Break $150 -> $165-180 target",
-                    ),
-                    Scenario(
-                        name="Base",
-                        probability_pct=40,
-                        emoji="chart_with_upwards_trend",
-                        description="Range $135-155, accumulation",
-                    ),
-                    Scenario(
-                        name="Bear",
-                        probability_pct=15,
-                        emoji="chart_with_downwards_trend",
-                        description="Lose $135 -> $110 target",
+                        description="Lose $118 -> $95-110 target",
                     ),
                 ],
             },
             "BNB": {
-                "price": 620,
+                "price": 595,
                 "sentiment": 3.8,
                 "dominance": 4.2,
                 "rsi": 45.1,
                 "mood": 40,
                 "mood_label": "Cautious",
                 "levels": [
-                    KeyLevel(price=720, label="ATH zone", level_type="resistance"),
-                    KeyLevel(price=680, label="Structure high", level_type="resistance"),
-                    KeyLevel(price=650, label="Local resistance", level_type="resistance"),
-                    KeyLevel(price=620, label="Current price", level_type="current"),
-                    KeyLevel(price=600, label="Psychological", level_type="support"),
-                    KeyLevel(price=580, label="Strong support", level_type="support"),
-                    KeyLevel(price=550, label="Channel bottom", level_type="support"),
+                    KeyLevel(price=680, label="ATH zone", level_type="resistance"),
+                    KeyLevel(price=640, label="Structure high", level_type="resistance"),
+                    KeyLevel(price=620, label="Local resistance", level_type="resistance"),
+                    KeyLevel(price=595, label="Current price", level_type="current"),
+                    KeyLevel(price=570, label="Psychological", level_type="support"),
+                    KeyLevel(price=550, label="Strong support", level_type="support"),
+                    KeyLevel(price=520, label="Channel bottom", level_type="support"),
                 ],
                 "scenarios": [
                     Scenario(
                         name="Base",
                         probability_pct=55,
                         emoji="chart_with_upwards_trend",
-                        description="Range $580-650, choppy",
+                        description="Range $560-630, choppy",
                     ),
                     Scenario(
                         name="Bear",
                         probability_pct=30,
                         emoji="chart_with_downwards_trend",
-                        description="Lose $580 -> $550 target",
+                        description="Lose $550 -> $520 target",
                     ),
                     Scenario(
                         name="Bull",
                         probability_pct=15,
                         emoji="rocket",
-                        description="Break $650 -> $680-720 test",
+                        description="Break $640 -> $680 test",
                     ),
                 ],
             },
@@ -661,62 +662,62 @@ class MCPOrchestrator:
         if llm_result:
             return llm_result
 
-        # Fallback: demo data
+        # Fallback: demo data (approximate Q1 2025 prices)
         stats = {
             "BTC": {
-                "price": 68_000,
-                "change": 2.4,
-                "vol": 32_500_000_000,
-                "mc": 1_340_000_000_000,
-                "ath": 73_750,
-                "ath_chg": -7.8,
+                "price": 86_500,
+                "change": -1.2,
+                "vol": 28_500_000_000,
+                "mc": 1_710_000_000_000,
+                "ath": 109_000,
+                "ath_chg": -20.6,
                 "rank": 1,
-                "supply": 19_600_000,
-                "fdv": 1_428_000_000_000,
+                "supply": 19_800_000,
+                "fdv": 1_816_500_000_000,
             },
             "ETH": {
-                "price": 3_250,
-                "change": 1.8,
-                "vol": 15_200_000_000,
-                "mc": 390_000_000_000,
+                "price": 2_100,
+                "change": -2.1,
+                "vol": 12_800_000_000,
+                "mc": 253_000_000_000,
                 "ath": 4_878,
-                "ath_chg": -33.4,
+                "ath_chg": -56.9,
                 "rank": 2,
-                "supply": 120_200_000,
-                "fdv": 390_000_000_000,
+                "supply": 120_400_000,
+                "fdv": 253_000_000_000,
             },
             "SOL": {
-                "price": 142,
-                "change": 5.2,
-                "vol": 3_800_000_000,
+                "price": 128,
+                "change": -3.5,
+                "vol": 2_800_000_000,
                 "mc": 62_000_000_000,
-                "ath": 260,
-                "ath_chg": -45.4,
+                "ath": 295,
+                "ath_chg": -56.6,
                 "rank": 5,
-                "supply": 436_000_000,
-                "fdv": 82_000_000_000,
+                "supply": 484_000_000,
+                "fdv": 75_000_000_000,
             },
             "BNB": {
-                "price": 620,
+                "price": 595,
                 "change": -0.8,
-                "vol": 1_800_000_000,
-                "mc": 95_000_000_000,
-                "ath": 720,
-                "ath_chg": -13.9,
+                "vol": 1_500_000_000,
+                "mc": 88_000_000_000,
+                "ath": 795,
+                "ath_chg": -25.2,
                 "rank": 4,
-                "supply": 153_000_000,
-                "fdv": 95_000_000_000,
+                "supply": 148_000_000,
+                "fdv": 88_000_000_000,
             },
             "ARB": {
-                "price": 1.20,
-                "change": 3.1,
-                "vol": 450_000_000,
-                "mc": 3_800_000_000,
+                "price": 0.35,
+                "change": -1.8,
+                "vol": 180_000_000,
+                "mc": 1_400_000_000,
                 "ath": 2.40,
-                "ath_chg": -50.0,
-                "rank": 42,
-                "supply": 3_170_000_000,
-                "fdv": 12_000_000_000,
+                "ath_chg": -85.4,
+                "rank": 55,
+                "supply": 4_000_000_000,
+                "fdv": 3_500_000_000,
             },
         }
         s = stats.get(
@@ -748,7 +749,7 @@ class MCPOrchestrator:
             meta=CardMeta(confidence=95, updated_ago="live", data_source="demo"),
         )
 
-    async def get_flow_pressure(self, asset: str) -> FlowPressureCard:
+    async def get_flow_pressure(self, asset: str, price_context: str = "") -> FlowPressureCard:
         """Build a FLOW_PRESSURE card."""
         # Try RateXAI market server first
         real = await self._server(MCPServerType.MARKET).call(
@@ -764,7 +765,7 @@ class MCPOrchestrator:
                 logger.debug("Failed to parse real flow pressure for %s", asset)
 
         # Try LLM research
-        llm_result = await self._try_llm_widget("FLOW_PRESSURE", asset, FlowPressureCard)
+        llm_result = await self._try_llm_widget("FLOW_PRESSURE", asset, FlowPressureCard, price_context)
         if llm_result:
             return llm_result
 
@@ -961,7 +962,7 @@ class MCPOrchestrator:
             meta=CardMeta(confidence=78, updated_ago="live", data_source="demo"),
         )
 
-    async def get_levels(self, asset: str) -> LevelsCard:
+    async def get_levels(self, asset: str, price_context: str = "") -> LevelsCard:
         """Build a LEVELS card with key support/resistance."""
         # Try RateXAI market server first
         real = await self._server(MCPServerType.MARKET).call(
@@ -977,18 +978,18 @@ class MCPOrchestrator:
                 logger.debug("Failed to parse real levels for %s", asset)
 
         # Try LLM research
-        llm_result = await self._try_llm_widget("LEVELS", asset, LevelsCard)
+        llm_result = await self._try_llm_widget("LEVELS", asset, LevelsCard, price_context)
         if llm_result:
             return llm_result
 
-        # Fallback: demo data
-        prices = {"BTC": 68_000, "ETH": 3_250, "SOL": 142}
+        # Fallback: demo data (approximate Q1 2025 prices)
+        prices = {"BTC": 86_500, "ETH": 2_100, "SOL": 128, "BNB": 595}
         price = prices.get(asset.upper(), 100)
 
         if asset.upper() == "BTC":
             levels = [
                 PriceLevel(
-                    price=80_107,
+                    price=95_000,
                     label="R3",
                     level_type="resistance",
                     strength="strong",
@@ -996,15 +997,15 @@ class MCPOrchestrator:
                     source="fibo",
                 ),
                 PriceLevel(
-                    price=75_917,
+                    price=91_000,
                     label="R2",
                     level_type="resistance",
                     strength="strong",
                     touches=2,
-                    source="fibo",
+                    source="structure",
                 ),
                 PriceLevel(
-                    price=70_000,
+                    price=88_500,
                     label="R1",
                     level_type="resistance",
                     strength="medium",
@@ -1012,7 +1013,7 @@ class MCPOrchestrator:
                     source="structure",
                 ),
                 PriceLevel(
-                    price=66_072,
+                    price=84_000,
                     label="S1",
                     level_type="support",
                     strength="medium",
@@ -1020,7 +1021,7 @@ class MCPOrchestrator:
                     source="pivot",
                 ),
                 PriceLevel(
-                    price=61_500,
+                    price=80_000,
                     label="S2",
                     level_type="support",
                     strength="strong",
@@ -1028,7 +1029,7 @@ class MCPOrchestrator:
                     source="structure",
                 ),
                 PriceLevel(
-                    price=52_500,
+                    price=74_000,
                     label="S3",
                     level_type="support",
                     strength="strong",
@@ -1036,11 +1037,11 @@ class MCPOrchestrator:
                     source="structure",
                 ),
             ]
-            nearest_s, nearest_r = 66_072, 70_000
+            nearest_s, nearest_r = 84_000, 88_500
         elif asset.upper() == "ETH":
             levels = [
                 PriceLevel(
-                    price=3_600,
+                    price=2_400,
                     label="R2",
                     level_type="resistance",
                     strength="strong",
@@ -1048,7 +1049,7 @@ class MCPOrchestrator:
                     source="structure",
                 ),
                 PriceLevel(
-                    price=3_400,
+                    price=2_250,
                     label="R1",
                     level_type="resistance",
                     strength="medium",
@@ -1056,7 +1057,7 @@ class MCPOrchestrator:
                     source="structure",
                 ),
                 PriceLevel(
-                    price=3_100,
+                    price=1_980,
                     label="S1",
                     level_type="support",
                     strength="strong",
@@ -1064,7 +1065,7 @@ class MCPOrchestrator:
                     source="structure",
                 ),
                 PriceLevel(
-                    price=2_950,
+                    price=1_850,
                     label="S2",
                     level_type="support",
                     strength="medium",
@@ -1072,7 +1073,111 @@ class MCPOrchestrator:
                     source="fibo",
                 ),
             ]
-            nearest_s, nearest_r = 3_100, 3_400
+            nearest_s, nearest_r = 1_980, 2_250
+        elif asset.upper() == "SOL":
+            levels = [
+                PriceLevel(
+                    price=155,
+                    label="R3",
+                    level_type="resistance",
+                    strength="strong",
+                    touches=2,
+                    source="structure",
+                ),
+                PriceLevel(
+                    price=142,
+                    label="R2",
+                    level_type="resistance",
+                    strength="medium",
+                    touches=3,
+                    source="fibo",
+                ),
+                PriceLevel(
+                    price=135,
+                    label="R1",
+                    level_type="resistance",
+                    strength="medium",
+                    touches=4,
+                    source="structure",
+                ),
+                PriceLevel(
+                    price=118,
+                    label="S1",
+                    level_type="support",
+                    strength="medium",
+                    touches=3,
+                    source="pivot",
+                ),
+                PriceLevel(
+                    price=110,
+                    label="S2",
+                    level_type="support",
+                    strength="strong",
+                    touches=5,
+                    source="structure",
+                ),
+                PriceLevel(
+                    price=95,
+                    label="S3",
+                    level_type="support",
+                    strength="strong",
+                    touches=2,
+                    source="structure",
+                ),
+            ]
+            nearest_s, nearest_r = 118, 135
+        elif asset.upper() == "BNB":
+            levels = [
+                PriceLevel(
+                    price=680,
+                    label="R3",
+                    level_type="resistance",
+                    strength="strong",
+                    touches=2,
+                    source="structure",
+                ),
+                PriceLevel(
+                    price=640,
+                    label="R2",
+                    level_type="resistance",
+                    strength="medium",
+                    touches=3,
+                    source="fibo",
+                ),
+                PriceLevel(
+                    price=620,
+                    label="R1",
+                    level_type="resistance",
+                    strength="medium",
+                    touches=4,
+                    source="structure",
+                ),
+                PriceLevel(
+                    price=570,
+                    label="S1",
+                    level_type="support",
+                    strength="medium",
+                    touches=3,
+                    source="pivot",
+                ),
+                PriceLevel(
+                    price=550,
+                    label="S2",
+                    level_type="support",
+                    strength="strong",
+                    touches=4,
+                    source="structure",
+                ),
+                PriceLevel(
+                    price=520,
+                    label="S3",
+                    level_type="support",
+                    strength="strong",
+                    touches=2,
+                    source="structure",
+                ),
+            ]
+            nearest_s, nearest_r = 570, 620
         else:
             levels = [
                 PriceLevel(
@@ -1094,7 +1199,7 @@ class MCPOrchestrator:
             meta=CardMeta(confidence=82, updated_ago="2m ago", data_source="demo"),
         )
 
-    async def get_indicators(self, asset: str, timeframe: str = "1h") -> IndicatorsCard:
+    async def get_indicators(self, asset: str, timeframe: str = "1h", price_context: str = "") -> IndicatorsCard:
         """Build an INDICATORS card with technical summary."""
         # Try RateXAI indicators server first
         real = await self._server(MCPServerType.INDICATORS).call(
@@ -1110,7 +1215,7 @@ class MCPOrchestrator:
                 logger.debug("Failed to parse real indicators for %s", asset)
 
         # Try LLM research
-        llm_result = await self._try_llm_widget("INDICATORS", asset, IndicatorsCard)
+        llm_result = await self._try_llm_widget("INDICATORS", asset, IndicatorsCard, price_context)
         if llm_result:
             return llm_result
 
