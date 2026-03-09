@@ -58,7 +58,7 @@ class ChatPipeline:
     async def run_quick_research(self, *, mcp: Any, asset_symbol: str):
         run_id = uuid.uuid4().hex[:12]
         t0 = time.perf_counter()
-        decision = self.router.route("quick research")
+        _decision = self.router.route("quick research")
         router_ms = int((time.perf_counter() - t0) * 1000)
         self._log_stage_metric("quick_research", run_id, "router", router_ms)
 
@@ -79,7 +79,7 @@ class ChatPipeline:
     async def run_risk_overview(self, *, mcp: Any, asset_symbol: str, user_id: str):
         run_id = uuid.uuid4().hex[:12]
         t0 = time.perf_counter()
-        decision = self.router.route("risk")
+        _decision = self.router.route("risk")
         router_ms = int((time.perf_counter() - t0) * 1000)
         self._log_stage_metric("risk_overview", run_id, "router", router_ms)
 
@@ -89,7 +89,9 @@ class ChatPipeline:
         self._log_stage_metric("risk_overview", run_id, "planner", planner_ms)
 
         t2 = time.perf_counter()
-        run = await self.orchestrator.execute_risk_overview(plan, mcp, asset_symbol, user_id, run_id)
+        run = await self.orchestrator.execute_risk_overview(
+            plan, mcp, asset_symbol, user_id, run_id,
+        )
         orchestrator_ms = int((time.perf_counter() - t2) * 1000)
         self._log_stage_metric("risk_overview", run_id, "orchestrator", orchestrator_ms)
         run.stage_metrics_ms.update(
@@ -109,7 +111,7 @@ class ChatPipeline:
     ):
         run_id = uuid.uuid4().hex[:12]
         t0 = time.perf_counter()
-        decision = self.router.route("plan")
+        _decision = self.router.route("plan")
         router_ms = int((time.perf_counter() - t0) * 1000)
         self._log_stage_metric("pre_trade", run_id, "router", router_ms)
 

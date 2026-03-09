@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from context.snapshot import ContextSnapshot
-from models.trade_plan import TradePlan
 from models.position import Position
+from models.trade_plan import TradePlan
 from models.widgets import (
     FlowPressureCard,
     IndicatorsCard,

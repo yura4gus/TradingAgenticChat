@@ -4,7 +4,6 @@ import sys
 
 import pytest
 
-
 pytestmark = pytest.mark.skipif(
     sys.version_info < (3, 11),
     reason="widget contract tests require Python 3.11+ in this environment",
@@ -37,7 +36,8 @@ def test_validate_execution_widget_payloads():
     from widgets.html.trade_receipt import TradeReceiptData
 
     assert isinstance(validate_widget_payload("RISK_WARNING", {"asset": "ETH"}), RiskWarningData)
-    assert isinstance(validate_widget_payload("DECISION_TRACE", {"asset": "ETH"}), DecisionTraceData)
+    trace = validate_widget_payload("DECISION_TRACE", {"asset": "ETH"})
+    assert isinstance(trace, DecisionTraceData)
     assert isinstance(validate_widget_payload("TRADE_RECEIPT", {"asset": "ETH"}), TradeReceiptData)
 
 

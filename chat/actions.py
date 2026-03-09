@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 
 import chainlit as cl
 
+from chat.billing import charge_task, ensure_can_run, run_billed
 from chat.handlers import (
     WidgetBatch,
     handle_analyze,
@@ -28,15 +29,13 @@ from chat.handlers import (
     handle_trade_plan,
     send_asset_state,
     send_credits_state,
-    send_profile_state,
-    send_pipeline_summary,
-    send_request_state,
     send_flow_state,
+    send_pipeline_summary,
+    send_profile_state,
+    send_request_state,
     send_setup_state,
     send_widget,
 )
-from chat.billing import charge_task, ensure_can_run, run_billed
-from chat.widget_contracts import validate_widget_payload
 from chat.session_state import (
     KNOWN_ASSETS,
     credit_manager,
@@ -47,6 +46,7 @@ from chat.session_state import (
     template_registry,
     update_profile,
 )
+from chat.widget_contracts import validate_widget_payload
 from context.snapshot import build_snapshot
 from execution.financial_layer import FinancialLayer
 from logging_config import get_logger
@@ -435,7 +435,10 @@ async def on_confirm_execute(action: cl.Action):
         setups[plan_id]["updatedAt"] = now_iso
         cl.user_session.set("trade_setups", setups)
         await send_setup_state()
-        await send_flow_state("execution_flow", asset_symbol=plan.asset, context="executing confirmed setup")
+        await send_flow_state(
+            "execution_flow", asset_symbol=plan.asset,
+            context="executing confirmed setup",
+        )
 
     financial_layer: FinancialLayer = cl.user_session.get("financial_layer")
     if not financial_layer:
@@ -460,7 +463,10 @@ async def on_confirm_execute(action: cl.Action):
             cl.user_session.set("trade_setups", setups)
         await save_coin_context(plan.asset)
         await send_setup_state(plan.asset)
-        await cl.Message(content=f"Execution failed for setup `{plan_id}`: {type(exc).__name__}").send()
+        err_name = type(exc).__name__
+        await cl.Message(
+            content=f"Execution failed for setup `{plan_id}`: {err_name}"
+        ).send()
         return
 
     logger.info(
@@ -587,7 +593,12 @@ async def on_cancel_plan(action: cl.Action):
     setups: dict = cl.user_session.get("trade_setups", {})
     if plan_id in setups:
         if setups[plan_id].get("status") == "executed":
-            await cl.Message(content="Setup already executed. Use **Close Setup** to stop tracking this idea.").send()
+            await cl.Message(
+                content=(
+                    "Setup already executed. Use **Close Setup**"
+                    " to stop tracking this idea."
+                )
+            ).send()
             return
         setups[plan_id]["status"] = "cancelled"
         setups[plan_id]["executionStatus"] = "cancelled"
@@ -597,7 +608,10 @@ async def on_cancel_plan(action: cl.Action):
     asset_symbol = setups.get(plan_id, {}).get("asset") or (current.asset if current else "")
     await save_coin_context(asset_symbol or None)
     await send_setup_state(asset_symbol)
-    await send_flow_state("setup_flow", status="idle", asset_symbol=asset_symbol, context="setup cancelled")
+    await send_flow_state(
+        "setup_flow", status="idle",
+        asset_symbol=asset_symbol, context="setup cancelled",
+    )
     await cl.Message(content="Trade plan cancelled.").send()
 
 
@@ -621,7 +635,10 @@ async def on_close_setup(action: cl.Action):
     asset_symbol = setup.get("asset", "")
     await save_coin_context(asset_symbol or None)
     await send_setup_state(asset_symbol)
-    await send_flow_state("setup_flow", status="idle", asset_symbol=asset_symbol, context="setup closed")
+    await send_flow_state(
+        "setup_flow", status="idle",
+        asset_symbol=asset_symbol, context="setup closed",
+    )
     await cl.Message(
         content=(
             f"Setup `{plan_id}` marked as closed (previous status: `{prev_status}`). "

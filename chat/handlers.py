@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 import chainlit as cl
 
 from agents.base import BaseAgent
+from chat.billing import run_billed
 from chat.pipeline import ChatPipeline
 from chat.session_state import (
     KNOWN_ASSETS,
@@ -23,10 +24,9 @@ from chat.session_state import (
     save_coin_context,
     update_profile,
 )
-from chat.billing import run_billed
-from credits.manager import TASK_COSTS
 from chat.widget_contracts import validate_widget_payload
 from context.snapshot import build_snapshot
+from credits.manager import TASK_COSTS
 from logging_config import get_logger
 from mock.scenarios import MockScenarios
 from models.asset import Asset
@@ -101,7 +101,8 @@ async def send_request_state(
 
     now_iso = datetime.now(timezone.utc).isoformat()
     prev_request_state = cl.user_session.get("request_state") or {}
-    created_at = prev_request_state.get("createdAt") if prev_request_state.get("requestId") == request_id else now_iso
+    same_request = prev_request_state.get("requestId") == request_id
+    created_at = prev_request_state.get("createdAt") if same_request else now_iso
 
     request_state = {
         "requestId": request_id,
@@ -636,7 +637,11 @@ async def handle_decision_trace(asset, profile: UserProfile = None, params: dict
 async def handle_orders_status(asset, profile: UserProfile = None, params: dict = None):
     """Show orders status."""
     request_id = uuid.uuid4().hex[:10]
-    await send_flow_state("orders_flow", asset_symbol=(asset.symbol if isinstance(asset, Asset) else str(asset)), context="checking active orders")
+    asset_sym = asset.symbol if isinstance(asset, Asset) else str(asset)
+    await send_flow_state(
+        "orders_flow", asset_symbol=asset_sym,
+        context="checking active orders",
+    )
     await send_request_state(
         "Collecting context",
         progress=30,
@@ -970,7 +975,10 @@ async def handle_status():
     positions: dict = cl.user_session.get("positions", {})
 
     if not positions:
-        await send_flow_state("execution_flow", status="idle", asset_symbol=symbol, context="no active positions")
+        await send_flow_state(
+            "execution_flow", status="idle",
+            asset_symbol=symbol, context="no active positions",
+        )
         await cl.Message(content="No active positions for this asset.").send()
         await send_request_state(
             "Analysis ready",
@@ -981,7 +989,10 @@ async def handle_status():
         )
         return
 
-    await send_flow_state("execution_flow", asset_symbol=symbol, context="checking active positions")
+    await send_flow_state(
+        "execution_flow", asset_symbol=symbol,
+        context="checking active positions",
+    )
 
     items = list(positions.items())
     total = len(items)
@@ -1176,14 +1187,19 @@ async def handle_natural_language(text: str, asset: Asset, profile: UserProfile)
             kept[pos_id] = pos
         cl.user_session.set("positions", kept)
         await save_coin_context(target_asset.symbol)
-        await cl.Message(content=f"Cancelled tracking for {removed} active order(s) on {target_asset.symbol}.").send()
+        await cl.Message(
+            content=f"Cancelled tracking for {removed} active order(s) on {target_asset.symbol}."
+        ).send()
     elif ("modify" in lowered or "update" in lowered) and (
         "order" in lowered or "plan" in lowered or "setup" in lowered
     ):
         if pending_plan or setups:
             await handle_decision_trace(target_asset)
             await cl.Message(
-                content="Modify flow detected. Review trace above and use setup actions (Confirm / Cancel / Close Setup)."
+                content=(
+                    "Modify flow detected. Review trace above and use"
+                    " setup actions (Confirm / Cancel / Close Setup)."
+                )
             ).send()
         else:
             await cl.Message(content="No active setup to modify for this asset.").send()

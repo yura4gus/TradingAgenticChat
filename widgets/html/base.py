@@ -811,7 +811,8 @@ def _base_styles() -> str:
 .rx-tx__icon {{ font-size: 11px; }}
 .rx-tx__details {{ flex: 1; }}
 .rx-tx__address {{ font-family: var(--rx-font-mono); color: var(--rx-color-text-secondary); }}
-.rx-tx__amount {{ font-family: var(--rx-font-mono); font-weight: var(--rx-font-weight-semibold); white-space: nowrap; }}
+.rx-tx__amount {{ font-family: var(--rx-font-mono); font-weight: var(--rx-font-weight-semibold);
+  white-space: nowrap; }}
 .rx-tx__signal {{ font-size: var(--rx-font-size-xs); }}
 """
     return _CACHED_STYLES

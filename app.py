@@ -19,16 +19,10 @@ import chainlit as cl
 # Import chat package (registers all @cl.action_callback via side-effect)
 import chat.actions  # noqa: F401  — registers action callbacks with Chainlit
 from chat.actions import execute_template
-from chat.intent_router import (
-    is_help_query,
-    normalize_text,
-    resolve_context_intent,
-    resolve_explicit_intent,
-)
-from chat.runtime_guard import validate_runtime_config
+from chat.billing import record_billing_event, run_billed
 from chat.handlers import (
-    handle_btc_analysis,
     handle_analyze,
+    handle_btc_analysis,
     handle_compare,
     handle_dashboard,
     handle_decision_trace,
@@ -42,13 +36,19 @@ from chat.handlers import (
     handle_trade_plan,
     send_asset_state,
     send_credits_state,
+    send_llm_state,
     send_profile_state,
     send_request_state,
     send_setup_state,
-    send_llm_state,
     send_widget,
 )
-from chat.billing import record_billing_event, run_billed
+from chat.intent_router import (
+    is_help_query,
+    normalize_text,
+    resolve_context_intent,
+    resolve_explicit_intent,
+)
+from chat.runtime_guard import validate_runtime_config
 from chat.session_state import (
     KNOWN_ASSETS,
     cleanup_session,
@@ -596,7 +596,10 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
         _log_intent_decision(text_lower, "setup_modify", "handle_decision_trace", "context")
         await handle_decision_trace(target)
         await cl.Message(
-            content="Modify flow detected. Review trace above and use setup actions (Confirm / Cancel / Close Setup)."
+            content=(
+                "Modify flow detected. Review trace above and use"
+                " setup actions (Confirm / Cancel / Close Setup)."
+            )
         ).send()
         return
 

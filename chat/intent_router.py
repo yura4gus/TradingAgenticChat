@@ -92,7 +92,9 @@ def resolve_context_intent(value: str, flow_state: dict | None = None) -> str | 
         return "setup_confirm"
     if "close setup" in compact:
         return "setup_close"
-    if "cancel" in compact and ("plan" in compact or "setup" in compact or active_flow == "setup_flow"):
+    if "cancel" in compact and (
+        "plan" in compact or "setup" in compact or active_flow == "setup_flow"
+    ):
         return "setup_cancel"
     if "modify" in compact or "update" in compact:
         if "plan" in compact or "setup" in compact or "order" in compact or active_flow in {

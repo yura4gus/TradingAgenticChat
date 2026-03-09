@@ -44,5 +44,6 @@ def validate_runtime_config() -> None:
         qwen_base_url=os.environ.get("QWEN_BASE_URL", ""),
     ):
         raise RuntimeError(
-            "Production startup blocked: LLM provider configuration would fall back to demo or is incomplete"
+            "Production startup blocked: LLM provider configuration"
+            " would fall back to demo or is incomplete"
         )
