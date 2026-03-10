@@ -244,7 +244,35 @@ class TestCoinContextPersistence:
         ctx = ss._backend._coin_contexts["anon"]["X"]
         keys = set(ctx.keys())
         assert {"positions", "last_snapshot", "pending_plan"}.issubset(keys)
-        assert {"request_state", "pipeline_summary", "flow_state", "trade_setups"}.issubset(keys)
+        assert {
+            "request_state",
+            "pipeline_summary",
+            "flow_state",
+            "trade_setups",
+            "setup_state",
+            "state_events",
+        }.issubset(keys)
+
+    async def test_save_restore_includes_state_events_and_setup_state(self, ss, session_store):
+        session_store["trade_setups"] = {"p1": {"planId": "p1", "asset": "ETH", "status": "draft"}}
+        session_store["setup_states_by_coin"] = {
+            "ETH": {"event": "setup_state", "assetSymbol": "ETH", "setups": [{"planId": "p1"}]}
+        }
+        session_store["state_events_by_coin"] = {
+            "ETH": [{"event": "process_state", "requestId": "r1", "assetSymbol": "ETH"}]
+        }
+
+        await ss.save_coin_context("ETH")
+
+        session_store["trade_setups"] = {}
+        session_store["setup_states_by_coin"] = {}
+        session_store["state_events_by_coin"] = {}
+
+        await ss.restore_coin_context("ETH")
+
+        assert session_store["trade_setups"].get("p1", {}).get("status") == "draft"
+        assert session_store["setup_states_by_coin"]["ETH"]["event"] == "setup_state"
+        assert session_store["state_events_by_coin"]["ETH"][0]["event"] == "process_state"
 
 
 # ---------------------------------------------------------------------------
@@ -262,7 +290,10 @@ class TestProfileManagement:
         assert session_store["profile"] is sample_profile
 
     async def test_profile_survives_coin_context_changes(
-        self, ss, session_store, sample_profile,
+        self,
+        ss,
+        session_store,
+        sample_profile,
     ):
         await ss.update_profile(sample_profile)
 
@@ -277,7 +308,10 @@ class TestProfileManagement:
         assert await ss.get_global_profile() is sample_profile
 
     async def test_profile_update_replaces_previous(
-        self, ss, session_store, sample_profile,
+        self,
+        ss,
+        session_store,
+        sample_profile,
     ):
         await ss.update_profile(sample_profile)
 
@@ -352,7 +386,10 @@ class TestTabSwitchFlow:
         assert is_resuming is True
 
     async def test_switch_saves_previous_coin_context(
-        self, ss, session_store, sample_profile,
+        self,
+        ss,
+        session_store,
+        sample_profile,
     ):
         """Switching coins saves the previous coin's context before switching."""
         eth = ss.KNOWN_ASSETS["ETH"]
