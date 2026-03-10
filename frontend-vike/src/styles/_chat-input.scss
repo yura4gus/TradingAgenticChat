@@ -1,0 +1,150 @@
+// Input bar
+// Phase 5: Extracted from chat.scss
+
+@use 'sass:color';
+@use 'colors' as *;
+@use 'vars' as *;
+@use 'text-size' as *;
+@use 'mixins' as *;
+
+.rx-input {
+  flex-shrink: 0;
+  padding: $space-md var(--rx-chat-gutter);
+  background: $base-strong;
+  position: relative;
+  z-index: 5;
+
+  &__row {
+    display: flex;
+    align-items: flex-end;
+    gap: $space-sm;
+    position: relative;
+    background: $accent-card-bg;
+    border-radius: $radius-lg;
+    padding: $space-sm $space-md;
+    transition: background $duration-normal ease;
+    &:focus-within { background: rgba($accent-card-bg, 0.92); }
+  }
+
+  &__controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  &__controls::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+  }
+
+  &__modes {
+    display: flex;
+    gap: 4px;
+    background: rgba($base-weak, 0.05);
+    border-radius: $radius-pill;
+    padding: 2px;
+    flex-shrink: 0;
+  }
+
+  &__mode {
+    border: none;
+    border-radius: $radius-pill;
+    padding: 3px 10px;
+    @include text-xs-regular;
+    background: transparent;
+    color: $faint-strong-up;
+    cursor: pointer;
+  }
+
+  &__mode.is-active {
+    background: rgba($accent-primary, 0.22);
+    color: $base-weak;
+  }
+
+  &__select-wrap {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+
+    select {
+      border: none;
+      border-radius: $radius;
+      background: rgba($base-weak, 0.06);
+      color: $base-weak;
+      padding: 3px 8px;
+      @include text-xs-regular;
+      outline: none;
+      appearance: none;
+    }
+  }
+
+  &__textarea {
+    flex: 1;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: $base-weak;
+    font-family: $font-family;
+    font-size: 14px;
+    line-height: 1.5;
+    resize: none;
+    min-height: 46px;
+    max-height: 160px;
+    position: relative;
+    z-index: 1;
+
+    &::placeholder {
+      color: $faint-strong-up;
+    }
+  }
+
+  &__btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border: none;
+    border-radius: $radius;
+    cursor: pointer;
+    transition: all $duration-fast;
+    flex-shrink: 0;
+    position: relative;
+    z-index: 1;
+
+    &--send {
+      background: $accent-primary;
+      color: #fff;
+
+      &:hover:not(:disabled) {
+        background: $accent-primary-hover;
+      }
+
+      &:disabled {
+        opacity: 0.35;
+        cursor: not-allowed;
+      }
+    }
+
+    &--stop {
+      background: $critic-strong;
+      color: #fff;
+
+      &:hover {
+        background: color.adjust($critic-strong, $lightness: 5%);
+      }
+    }
+  }
+
+  &__hint {
+    @include text-xs-regular;
+    color: $faint-strong-up;
+    text-align: center;
+    margin-top: $space-xs;
+  }
+}

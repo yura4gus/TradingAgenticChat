@@ -402,13 +402,15 @@ A 400-line file is fine if it's genuinely one cohesive responsibility. A 200-lin
    - `MessageList/MessageList.tsx` (~100 lines)
 5. ChatView becomes thin orchestrator (~200-250 lines)
 
-### Phase 5: Split supporting files (Medium Impact, Low Risk)
+### Phase 5: Split supporting files (Medium Impact, Low Risk) ✅ DONE
 
-1. Split `chat/actions.py` → `chat/actions/` package
-2. Split `chat-client.ts` → atoms, socket, hooks
-3. Extract CSS from `widgets/html/base.py` → `styles.py`
-4. Split `chat.scss` into component-aligned partials
-5. Define widget rendering contract (`WidgetOutput`)
+**Delivered:**
+- `chat/actions/` package (7 files): helpers, navigation, quick_actions, setup_actions, position_actions, trace_actions, template_executor
+- `frontend-vike/src/lib/` split: chat-types.ts, chat-atoms.ts, chat-api.ts, hooks/{useChatSession,useChatMessages,useChatInteract,useChatData}.ts
+- `widgets/html/styles.py` — ~530 lines of CSS extracted from base.py
+- `widgets/html/contract.py` — `WidgetOutput` dataclass for standardized renderer output
+- `chat.scss` → 12 component-aligned SCSS partials
+- All 736 tests pass, 67.79% coverage; 33 frontend tests pass; TypeScript compiles clean
 
 ### Phase 6: Architecture improvements (Medium Impact, Higher Risk)
 
@@ -567,7 +569,7 @@ Direction of dependency is **always downward**. No circular imports.
 | 2 | `SessionState` wrapper, handler context utility | `SESSION_STATE_AUDIT.md` | All tests + manual coin switch |
 | 3 | `chat/handlers/` package (12 files) | Updated imports doc | All tests + each handler manually |
 | 4 | ChatView split (10+ files) | Component map | Vitest + manual chat flow |
-| 5 | actions/, chat-client split, SCSS split, widget contract | Style guide decision | Full test suite |
+| 5 ✅ | actions/, chat-client split, SCSS split, widget contract | This audit updated | 736 tests green, 33 vitest green |
 | 6 | SessionState migration, RequestLifecycle | Architecture doc update | Full regression |
 
 ### Risk Mitigation Per Phase

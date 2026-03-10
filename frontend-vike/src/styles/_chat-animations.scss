@@ -1,0 +1,55 @@
+// Shared chat animations/keyframes
+// Phase 5: Extracted from chat.scss
+
+@use 'colors' as *;
+
+@keyframes rx-request-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes rx-dot-pulse {
+  0%, 100% { opacity: 0.4; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes rx-progress-pulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.2); }
+}
+
+@keyframes rx-thinking-sweep {
+  0% { transform: translateX(-100%); }
+  65% { transform: translateX(100%); }
+  100% { transform: translateX(100%); }
+}
+
+@keyframes rx-analysis-glow {
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 1; }
+}
+
+@keyframes rx-stage-pulse {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
+
+@keyframes rx-pulse-text {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
+
+@keyframes rx-stream-pulse {
+  0%, 100% { opacity: 0.4; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1.2); }
+}
+
+@keyframes rx-blink {
+  50% { opacity: 0; }
+}

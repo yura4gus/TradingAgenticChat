@@ -5,8 +5,13 @@ HTML string with embedded CSS (design tokens + BEM classes).
 
 Frontend teams override CSS custom properties (--rx-*) to apply
 their own design system without touching the HTML structure.
+
+Phase 5 additions:
+  - ``WidgetOutput`` — standardized renderer output contract
+  - ``widgets.html.styles`` — base CSS extracted from base.py
 """
 
+from widgets.html.contract import WidgetOutput  # noqa: F401
 from widgets.html.btc_analysis import render_btc_analysis_html
 from widgets.html.command_catalog import render_command_catalog_html
 from widgets.html.compare import render_compare_html
@@ -58,4 +63,5 @@ __all__ = [
     "render_confirm_html",
     "render_dex_alert_html",
     "render_snapshot_html",
+    "WidgetOutput",
 ]

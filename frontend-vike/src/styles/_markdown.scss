@@ -1,0 +1,208 @@
+// Markdown content styling (.rx-markdown) + syntax highlighting
+// Phase 5: Extracted from chat.scss
+
+@use 'sass:color';
+@use 'colors' as *;
+@use 'vars' as *;
+@use 'text-size' as *;
+@use 'mixins' as *;
+
+.rx-markdown {
+  line-height: 1.7;
+  color: $base-weak;
+
+  // Paragraphs
+  p {
+    margin: 0 0 0.5em;
+
+    &:last-child {
+      margin-bottom: 0;
+    }
+  }
+
+  // Headings
+  h1, h2, h3, h4 {
+    color: $base-weak;
+    font-weight: 600;
+    margin: 1em 0 0.5em;
+    line-height: 1.3;
+  }
+
+  h1:first-child,
+  h2:first-child,
+  h3:first-child {
+    margin-top: 0;
+  }
+
+  h1 { font-size: 1.4em; }
+  h2 { font-size: 1.2em; }
+  h3 { font-size: 1.05em; color: $accent-text; }
+  h4 { font-size: 1em; color: $faint-weak-down; }
+
+  // Bold & italic
+  strong {
+    color: $base-weak;
+    font-weight: 600;
+  }
+
+  em {
+    color: $faint-weak-down;
+    font-style: italic;
+  }
+
+  // Links
+  a {
+    color: $accent-primary;
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+      color: $accent-primary-hover;
+    }
+  }
+
+  // Lists
+  ul, ol {
+    margin: 0.4em 0;
+    padding-left: 1.5em;
+  }
+
+  li {
+    margin: 0.2em 0;
+
+    &::marker {
+      color: $accent-primary;
+    }
+  }
+
+  // Task lists (GFM)
+  li > input[type="checkbox"] {
+    margin-right: 0.5em;
+    accent-color: $accent-primary;
+  }
+
+  // Blockquotes
+  blockquote {
+    padding: $space-xs $space-md;
+    margin: 0.5em 0;
+    color: $faint-weak-down;
+    background: rgba($accent-primary, 0.05);
+    border-radius: 0 $radius $radius 0;
+
+    p {
+      margin: 0;
+    }
+  }
+
+  // Inline code
+  code:not(pre code) {
+    font-family: $font-mono;
+    font-size: 0.85em;
+    padding: 2px 6px;
+    background: rgba($accent-primary, 0.08);
+    border-radius: 4px;
+    color: $accent-text;
+  }
+
+  // Code blocks
+  pre {
+    margin: 0.5em 0;
+    border-radius: $radius;
+    overflow: hidden;
+
+    code {
+      display: block;
+      font-family: $font-mono;
+      font-size: 12.5px;
+      line-height: 1.6;
+      padding: $space-md;
+      background: $base-strong;
+      border-radius: $radius;
+      overflow-x: auto;
+      color: $base-weak;
+    }
+  }
+
+  // Tables (GFM)
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 0.5em 0;
+    @include text-m-regular;
+    border-radius: $radius;
+    overflow: hidden;
+  }
+
+  thead th {
+    text-align: left;
+    padding: $space-sm $space-md;
+    color: $accent-text;
+    font-weight: 600;
+    @include text-s-regular;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+    background: $base-strong-down;
+  }
+
+  tbody td {
+    padding: $space-sm $space-md;
+    color: $base-weak;
+  }
+
+  tbody tr:hover {
+    background: rgba($accent-primary, 0.03);
+  }
+
+  tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  // Horizontal rule
+  hr {
+    border: none;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, $accent-border, transparent);
+    margin: 1em 0;
+  }
+
+  // Strikethrough (GFM)
+  del {
+    color: $faint-strong-up;
+    text-decoration: line-through;
+  }
+
+  // Images
+  img {
+    max-width: 100%;
+    border-radius: $radius;
+  }
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// Syntax highlighting (rehype-highlight / GitHub Dark)
+// ═════════════════════════════════════════════════════════════════════
+
+.rx-app {
+  .hljs-comment,
+  .hljs-quote        { color: #8b949e; font-style: italic; }
+  .hljs-keyword,
+  .hljs-selector-tag { color: #ff7b72; }
+  .hljs-string,
+  .hljs-addition      { color: #a5d6ff; }
+  .hljs-number,
+  .hljs-literal       { color: #79c0ff; }
+  .hljs-built_in,
+  .hljs-type          { color: #ffa657; }
+  .hljs-function,
+  .hljs-title         { color: #d2a8ff; }
+  .hljs-attr,
+  .hljs-variable      { color: #79c0ff; }
+  .hljs-deletion      { color: #ffa198; background: rgba(248, 81, 73, 0.1); }
+  .hljs-addition      { background: rgba(63, 185, 80, 0.1); }
+  .hljs-symbol        { color: #79c0ff; }
+  .hljs-meta          { color: #8b949e; }
+  .hljs-name,
+  .hljs-selector-id,
+  .hljs-selector-class { color: #7ee787; }
+}

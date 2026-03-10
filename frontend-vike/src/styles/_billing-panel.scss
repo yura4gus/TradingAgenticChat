@@ -1,0 +1,153 @@
+// Billing panel and billing header chip
+// Phase 5: Extracted from chat.scss
+
+@use 'sass:color';
+@use 'colors' as *;
+@use 'vars' as *;
+@use 'text-size' as *;
+@use 'mixins' as *;
+
+.rx-chat__billing {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  @include text-xs-regular;
+  color: var(--rx-gray-text-muted);
+  font-family: $font-mono;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: $radius-pill;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
+.rx-chat__billing-title {
+  color: var(--rx-gray-text-secondary);
+}
+
+.rx-chat__billing-item {
+  color: var(--rx-gray-text);
+}
+
+.rx-chat__billing-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: calc(100% + 8px);
+  min-width: 320px;
+  max-width: 380px;
+  max-height: min(78vh, 560px);
+  overflow: auto;
+  background: color.adjust($base-strong, $lightness: 1%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+  z-index: 11;
+}
+
+.rx-chat__billing-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  button {
+    border: none;
+    background: rgba($base-weak, 0.08);
+    color: $base-weak;
+    border-radius: $radius;
+    padding: 4px 8px;
+    cursor: pointer;
+  }
+}
+
+.rx-chat__billing-filters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+
+  select {
+    border: none;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.08);
+    color: $base-weak;
+    padding: 6px;
+    font-family: $font-mono;
+    @include text-xs-regular;
+  }
+}
+
+.rx-chat__billing-charged-only {
+  grid-column: 1 / -1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  @include text-xs-regular;
+  color: var(--rx-gray-text-muted);
+}
+
+.rx-chat__billing-panel-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+
+  button {
+    border: none;
+    border-radius: 8px;
+    background: rgba($accent-primary, 0.2);
+    color: $base-weak;
+    padding: 5px 8px;
+    cursor: pointer;
+    @include text-xs-medium;
+  }
+}
+
+.rx-chat__billing-empty {
+  @include text-xs-regular;
+  color: var(--rx-gray-text-muted);
+}
+
+.rx-chat__billing-list {
+  display: grid;
+  gap: 6px;
+}
+
+.rx-chat__billing-row {
+  border-radius: 8px;
+  padding: 6px 8px;
+  background: rgba(255, 255, 255, 0.04);
+  display: grid;
+  gap: 3px;
+}
+
+.rx-chat__billing-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.rx-chat__billing-row-meta {
+  @include text-xs-regular;
+  color: var(--rx-gray-text-muted);
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rx-chat__billing-cmd {
+  @include text-s-medium;
+  color: var(--rx-gray-text);
+}
+
+.rx-chat__billing-amount {
+  @include text-xs-medium;
+  font-family: $font-mono;
+}
+
+.rx-chat__billing-amount--charged {
+  color: #ff8f8f;
+}
+
+.rx-chat__billing-amount--free {
+  color: #8bdca8;
+}

@@ -37,8 +37,19 @@ def store():
 
 def _load_actions():
     sys.modules.pop("chat.actions", None)
+    sys.modules.pop("chat.actions.navigation", None)
+    sys.modules.pop("chat.actions.setup_actions", None)
     sys.modules.pop("chat.setup_manager", None)
     return importlib.import_module("chat.actions")
+
+
+def _load_actions_navigation():
+    """Load chat.actions.navigation for tests that patch module-level names."""
+    sys.modules.pop("chat.actions", None)
+    sys.modules.pop("chat.actions.navigation", None)
+    sys.modules.pop("chat.setup_manager", None)
+    importlib.import_module("chat.actions")
+    return importlib.import_module("chat.actions.navigation")
 
 
 def _load_session_state():
@@ -155,11 +166,12 @@ def test_close_setup_is_idempotent(store):
 
 
 def test_coin_switch_prefers_replay_over_fallback_resend(store):
-    actions = _load_actions()
+    # Phase 5: on_set_asset_context lives in chat.actions.navigation
+    nav = _load_actions_navigation()
 
     eth = SimpleNamespace(symbol="ETH", name="Ethereum", chain="ethereum", pair="ETH/USDT")
     btc = SimpleNamespace(symbol="BTC", name="Bitcoin", chain="bitcoin", pair="BTC/USDT")
-    actions.KNOWN_ASSETS = {"ETH": eth, "BTC": btc}
+    nav.KNOWN_ASSETS = {"ETH": eth, "BTC": btc}
 
     store["asset"] = eth
     store["profile"] = MagicMock()
@@ -178,30 +190,29 @@ def test_coin_switch_prefers_replay_over_fallback_resend(store):
     def _init_session_services(asset) -> None:
         store["asset"] = asset
 
-    actions.init_session_services = _init_session_services
-    actions.restore_coin_context = AsyncMock()
-    actions.send_coin_state_replay = AsyncMock(return_value=4)
-    actions.send_full_hydration = AsyncMock(return_value=4)
-    actions.send_request_state = AsyncMock()
-    actions.send_setup_state = AsyncMock()
-    actions.send_flow_state = AsyncMock()
-    actions.send_pipeline_summary = AsyncMock()
-    actions.send_profile_state = AsyncMock()
-    actions.send_credits_state = AsyncMock()
-    actions.send_asset_state = AsyncMock()
-    actions.save_coin_context = AsyncMock()
+    nav.init_session_services = _init_session_services
+    nav.restore_coin_context = AsyncMock()
+    nav.send_full_hydration = AsyncMock(return_value=4)
+    nav.send_request_state = AsyncMock()
+    nav.send_setup_state = AsyncMock()
+    nav.send_flow_state = AsyncMock()
+    nav.send_pipeline_summary = AsyncMock()
+    nav.send_profile_state = AsyncMock()
+    nav.send_credits_state = AsyncMock()
+    nav.send_asset_state = AsyncMock()
+    nav.save_coin_context = AsyncMock()
 
     action = MagicMock()
     action.payload = {"value": "BTC"}
 
-    asyncio.run(actions.on_set_asset_context(action))
+    asyncio.run(nav.on_set_asset_context(action))
 
     # Full hydration is preferred over simple state replay
-    actions.send_full_hydration.assert_awaited_once_with("BTC")
-    actions.send_request_state.assert_not_awaited()
-    actions.send_setup_state.assert_not_awaited()
-    actions.send_flow_state.assert_not_awaited()
-    actions.send_pipeline_summary.assert_not_awaited()
+    nav.send_full_hydration.assert_awaited_once_with("BTC")
+    nav.send_request_state.assert_not_awaited()
+    nav.send_setup_state.assert_not_awaited()
+    nav.send_flow_state.assert_not_awaited()
+    nav.send_pipeline_summary.assert_not_awaited()
 
 
 # ---------------------------------------------------------------------------
@@ -398,12 +409,13 @@ def test_per_coin_locks_are_independent():
 
 def test_rapid_coin_switches_save_before_restore(store):
     """Switching coins rapidly should always save before restoring."""
-    actions = _load_actions()
+    # Phase 5: on_set_asset_context lives in chat.actions.navigation
+    nav = _load_actions_navigation()
 
     eth = SimpleNamespace(symbol="ETH", name="Ethereum", chain="ethereum", pair="ETH/USDT")
     btc = SimpleNamespace(symbol="BTC", name="Bitcoin", chain="bitcoin", pair="BTC/USDT")
     sol = SimpleNamespace(symbol="SOL", name="Solana", chain="solana", pair="SOL/USDT")
-    actions.KNOWN_ASSETS = {"ETH": eth, "BTC": btc, "SOL": sol}
+    nav.KNOWN_ASSETS = {"ETH": eth, "BTC": btc, "SOL": sol}
 
     store["asset"] = eth
     store["profile"] = MagicMock()
@@ -420,26 +432,26 @@ def test_rapid_coin_switches_save_before_restore(store):
     def _init_session_services(asset) -> None:
         store["asset"] = asset
 
-    actions.init_session_services = _init_session_services
-    actions.save_coin_context = mock_save
-    actions.restore_coin_context = mock_restore
-    actions.send_coin_state_replay = AsyncMock(return_value=0)
-    actions.send_request_state = AsyncMock()
-    actions.send_setup_state = AsyncMock()
-    actions.send_flow_state = AsyncMock()
-    actions.send_pipeline_summary = AsyncMock()
-    actions.send_profile_state = AsyncMock()
-    actions.send_credits_state = AsyncMock()
-    actions.send_asset_state = AsyncMock()
+    nav.init_session_services = _init_session_services
+    nav.save_coin_context = mock_save
+    nav.restore_coin_context = mock_restore
+    nav.send_full_hydration = AsyncMock(return_value=0)
+    nav.send_request_state = AsyncMock()
+    nav.send_setup_state = AsyncMock()
+    nav.send_flow_state = AsyncMock()
+    nav.send_pipeline_summary = AsyncMock()
+    nav.send_profile_state = AsyncMock()
+    nav.send_credits_state = AsyncMock()
+    nav.send_asset_state = AsyncMock()
 
     # Rapid switches: ETH -> BTC -> SOL
     action_btc = MagicMock()
     action_btc.payload = {"value": "BTC"}
-    asyncio.run(actions.on_set_asset_context(action_btc))
+    asyncio.run(nav.on_set_asset_context(action_btc))
 
     action_sol = MagicMock()
     action_sol.payload = {"value": "SOL"}
-    asyncio.run(actions.on_set_asset_context(action_sol))
+    asyncio.run(nav.on_set_asset_context(action_sol))
 
     # Each switch should save before restore
     saves = [c for c in call_order if c[0] == "save"]
