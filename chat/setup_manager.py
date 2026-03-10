@@ -21,19 +21,13 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     pass
 
+from chat.session_adapter import session
 from logging_config import get_logger
 
 logger = get_logger(__name__)
 
 # Terminal statuses — no further transitions allowed
 _TERMINAL_STATUSES = frozenset({"cancelled", "expired", "closed"})
-
-
-def _cl():
-    """Lazy import of chainlit to avoid import errors in test environments."""
-    import chainlit as cl  # noqa: F811
-
-    return cl
 
 
 class SetupManager:
@@ -45,11 +39,11 @@ class SetupManager:
 
     @staticmethod
     def _get_setups() -> dict:
-        return _cl().user_session.get("trade_setups", {}) or {}
+        return session.get("trade_setups", {}) or {}
 
     @staticmethod
     def _save_setups(setups: dict) -> None:
-        _cl().user_session.set("trade_setups", setups)
+        session.set("trade_setups", setups)
 
     @staticmethod
     def _bump_version(setup: dict) -> None:
@@ -62,10 +56,9 @@ class SetupManager:
 
     @staticmethod
     def _clear_pending_plan_if_match(plan_id: str) -> None:
-        cl = _cl()
-        current = cl.user_session.get("pending_plan")
+        current = session.get("pending_plan")
         if current and getattr(current, "plan_id", None) == plan_id:
-            cl.user_session.set("pending_plan", None)
+            session.set("pending_plan", None)
 
     @staticmethod
     async def _emit_state(asset_symbol: str, flow_context: str) -> None:

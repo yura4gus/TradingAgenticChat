@@ -9,7 +9,9 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-import chainlit as cl
+from chat.action_registry import registry
+from chat.message_bus import bus
+from chat.session_adapter import session
 
 from chat.billing import charge_task, ensure_can_run, run_billed
 from chat.handlers import (
@@ -95,14 +97,14 @@ def _log_action_intent(command: str, route: str, handler: str, source: str = "ho
 # ---------------------------------------------------------------------------
 
 
-@cl.action_callback("set_asset_context")
-async def on_set_asset_context(action: cl.Action):
+@registry.register("set_asset_context")
+async def on_set_asset_context(action):
     """Switch active server-side asset context without generating chat messages."""
     symbol = str(action.payload.get("value", "")).upper()
     if symbol not in KNOWN_ASSETS:
         return
 
-    prev_asset: Asset | None = cl.user_session.get("asset")
+    prev_asset: Asset | None = session.get("asset")
     if prev_asset and prev_asset.symbol in KNOWN_ASSETS and prev_asset.symbol != symbol:
         await save_coin_context(prev_asset.symbol)
 
@@ -110,8 +112,8 @@ async def on_set_asset_context(action: cl.Action):
     await restore_coin_context(symbol)
     replayed = await send_full_hydration(symbol)
 
-    by_coin_requests = cl.user_session.get("request_states_by_coin", {}) or {}
-    restored_request = by_coin_requests.get(symbol) or cl.user_session.get("request_state") or {}
+    by_coin_requests = session.get("request_states_by_coin", {}) or {}
+    restored_request = by_coin_requests.get(symbol) or session.get("request_state") or {}
     if restored_request and replayed == 0:
         stage = str(restored_request.get("stage", "Collecting context"))
         status = str(restored_request.get("status", "in_progress"))
@@ -120,7 +122,7 @@ async def on_set_asset_context(action: cl.Action):
         request_id = str(restored_request.get("requestId", ""))
 
         # If we have a newer in-memory trace for this request, prefer its status.
-        traces = cl.user_session.get("process_trace_map", {}) or {}
+        traces = session.get("process_trace_map", {}) or {}
         trace = traces.get(request_id, {}) if request_id else {}
         trace_status = str(trace.get("status", "")).strip()
         trace_progress = int(trace.get("progress", 0) or 0)
@@ -152,7 +154,7 @@ async def on_set_asset_context(action: cl.Action):
             asset_symbol=symbol,
         )
 
-    profile: UserProfile = cl.user_session.get("profile")
+    profile: UserProfile = session.get("profile")
     if profile:
         await send_profile_state(profile)
         await send_credits_state(profile)
@@ -160,7 +162,7 @@ async def on_set_asset_context(action: cl.Action):
     if replayed == 0:
         await send_setup_state(symbol)
 
-    pipeline_summary = cl.user_session.get("pipeline_summary") or {}
+    pipeline_summary = session.get("pipeline_summary") or {}
     if pipeline_summary and replayed == 0:
         await send_pipeline_summary(
             run_id=str(pipeline_summary.get("runId", "")) or uuid.uuid4().hex[:12],
@@ -173,7 +175,7 @@ async def on_set_asset_context(action: cl.Action):
             persist=False,
         )
 
-    flow_state = cl.user_session.get("flow_state") or {}
+    flow_state = session.get("flow_state") or {}
     if flow_state and replayed == 0:
         await send_flow_state(
             flow=str(flow_state.get("flow", "conversation")),
@@ -183,13 +185,13 @@ async def on_set_asset_context(action: cl.Action):
         )
 
 
-@cl.action_callback("hot_command")
-async def on_hot_command(action: cl.Action):
+@registry.register("hot_command")
+async def on_hot_command(action):
     """Execute pinned hot-command button actions."""
-    profile: UserProfile = cl.user_session.get("profile")
-    asset: Asset = cl.user_session.get("asset")
+    profile: UserProfile = session.get("profile")
+    asset: Asset = session.get("asset")
     if not profile or not asset:
-        await cl.Message(content="Session not ready. Please refresh.").send()
+        await bus.send_message("Session not ready. Please refresh.")
         return
 
     command = str(action.payload.get("value", "")).strip().lower()
@@ -333,20 +335,20 @@ async def on_hot_command(action: cl.Action):
     _log_action_intent(command, "unknown", "on_hot_command")
 
 
-@cl.action_callback("show_dashboard")
-async def on_show_dashboard(action: cl.Action):
+@registry.register("show_dashboard")
+async def on_show_dashboard(action):
     """V7.0: Show auto-widget dashboard for a token."""
-    profile: UserProfile = cl.user_session.get("profile")
-    asset: Asset = cl.user_session.get("asset")
+    profile: UserProfile = session.get("profile")
+    asset: Asset = session.get("asset")
     if profile and asset:
         _request_id, params = _action_request_meta("dashboard", asset.symbol)
         await handle_dashboard(asset, profile, params)
 
 
-async def _handle_quick_action(action: cl.Action):
+async def _handle_quick_action(action):
     """Handle quick action button clicks from welcome state."""
-    profile: UserProfile = cl.user_session.get("profile")
-    asset: Asset = cl.user_session.get("asset")
+    profile: UserProfile = session.get("profile")
+    asset: Asset = session.get("asset")
     if not profile or not asset:
         return
 
@@ -386,38 +388,38 @@ async def _handle_quick_action(action: cl.Action):
 
 
 # Register all quick action variants (each has a unique name for frontend dedup)
-@cl.action_callback("quick_action")
-async def on_quick_action(action: cl.Action):
+@registry.register("quick_action")
+async def on_quick_action(action):
     await _handle_quick_action(action)
 
 
-@cl.action_callback("qa_sentiment")
-async def on_qa_sentiment(action: cl.Action):
+@registry.register("qa_sentiment")
+async def on_qa_sentiment(action):
     await _handle_quick_action(action)
 
 
-@cl.action_callback("qa_whale_tracker")
-async def on_qa_whale_tracker(action: cl.Action):
+@registry.register("qa_whale_tracker")
+async def on_qa_whale_tracker(action):
     await _handle_quick_action(action)
 
 
-@cl.action_callback("qa_daily_alpha")
-async def on_qa_daily_alpha(action: cl.Action):
+@registry.register("qa_daily_alpha")
+async def on_qa_daily_alpha(action):
     await _handle_quick_action(action)
 
 
-@cl.action_callback("qa_btc_analysis")
-async def on_qa_btc_analysis(action: cl.Action):
+@registry.register("qa_btc_analysis")
+async def on_qa_btc_analysis(action):
     await _handle_quick_action(action)
 
 
-@cl.action_callback("qa_trade_ideas")
-async def on_qa_trade_ideas(action: cl.Action):
+@registry.register("qa_trade_ideas")
+async def on_qa_trade_ideas(action):
     await _handle_quick_action(action)
 
 
-@cl.action_callback("qa_compare")
-async def on_qa_compare(action: cl.Action):
+@registry.register("qa_compare")
+async def on_qa_compare(action):
     await _handle_quick_action(action)
 
 
@@ -426,21 +428,21 @@ async def on_qa_compare(action: cl.Action):
 # ---------------------------------------------------------------------------
 
 
-@cl.action_callback("confirm_execute")
-async def on_confirm_execute(action: cl.Action):
+@registry.register("confirm_execute")
+async def on_confirm_execute(action):
     """V7.0: Confirm → Execute → Trade Receipt → Position Management."""
-    profile: UserProfile = cl.user_session.get("profile")
+    profile: UserProfile = session.get("profile")
     if not profile:
-        await cl.Message(content="Session expired. Please refresh.").send()
+        await bus.send_message("Session expired. Please refresh.")
         return
 
     if credit_manager.requires_deposit(profile, "confirm_execute"):
-        await cl.Message(content=credit_manager.render_deposit_prompt()).send()
+        await bus.send_message(credit_manager.render_deposit_prompt())
         return
 
     plan_id = action.payload.get("value", "")
     request_id = uuid.uuid4().hex[:10]
-    setups: dict = cl.user_session.get("trade_setups", {})
+    setups: dict = session.get("trade_setups", {})
     setup = setups.get(plan_id, {})
     plan = None
 
@@ -451,12 +453,12 @@ async def on_confirm_execute(action: cl.Action):
             plan = None
 
     if not plan:
-        pending = cl.user_session.get("pending_plan")
+        pending = session.get("pending_plan")
         if pending and pending.plan_id == plan_id:
             plan = pending
 
     if not plan:
-        await cl.Message(content="Plan not found or expired.").send()
+        await bus.send_message("Plan not found or expired.")
         return
 
     await send_request_state(
@@ -472,9 +474,9 @@ async def on_confirm_execute(action: cl.Action):
     if plan_id in setups:
         await setup_manager.confirm_setup(plan_id)
 
-    financial_layer: FinancialLayer = cl.user_session.get("financial_layer")
+    financial_layer: FinancialLayer = session.get("financial_layer")
     if not financial_layer:
-        await cl.Message(content="Financial layer not initialized.").send()
+        await bus.send_message("Financial layer not initialized.")
         return
 
     logger.info(
@@ -490,13 +492,12 @@ async def on_confirm_execute(action: cl.Action):
             request_id=request_id,
             asset_symbol=plan.asset,
         )
-        async with cl.Step(name="Execution", type="tool") as step:
-            step.output = "Sending orders to financial layer..."
-            position = await financial_layer.execute_plan(plan)
+        await bus.send_step_output("Execution", "Sending orders to financial layer...")
+        position = await financial_layer.execute_plan(plan)
     except Exception as exc:
         await setup_manager.mark_failed(plan_id)
         err_name = type(exc).__name__
-        await cl.Message(content=f"Execution failed for setup `{plan_id}`: {err_name}").send()
+        await bus.send_message(f"Execution failed for setup `{plan_id}`: {err_name}")
         await send_request_state(
             "Execution failed",
             status="done",
@@ -516,9 +517,9 @@ async def on_confirm_execute(action: cl.Action):
         },
     )
 
-    positions: dict = cl.user_session.get("positions", {})
+    positions: dict = session.get("positions", {})
     positions[position.position_id] = position
-    cl.user_session.set("positions", positions)
+    session.set("positions", positions)
     await setup_manager.mark_executed(plan.plan_id, position.position_id)
 
     # Show receipt + position status in a single assistant message
@@ -537,28 +538,30 @@ async def on_confirm_execute(action: cl.Action):
     receipt_html = render_trade_receipt_html(receipt)
     pos_html = render_position_status_html(position)
 
+    import chainlit as _cl
+
     actions = [
-        cl.Action(
+        _cl.Action(
             name="check_position",
             label="Refresh Status",
             payload={"value": position.position_id},
         ),
-        cl.Action(
+        _cl.Action(
             name="move_stop_be",
             label="Stop -> Breakeven",
             payload={"value": position.position_id},
         ),
-        cl.Action(
+        _cl.Action(
             name="partial_close",
             label="Close 50%",
             payload={"value": position.position_id},
         ),
-        cl.Action(
+        _cl.Action(
             name="show_risk_warning",
             label="Risk Check",
             payload={"value": position.position_id},
         ),
-        cl.Action(
+        _cl.Action(
             name="cancel_position",
             label="Cancel All",
             payload={"value": position.position_id},
@@ -580,12 +583,12 @@ async def on_confirm_execute(action: cl.Action):
     )
 
 
-@cl.action_callback("show_trace")
-async def on_show_trace(action: cl.Action):
+@registry.register("show_trace")
+async def on_show_trace(action):
     """Show decision trace for a plan."""
-    asset: Asset = cl.user_session.get("asset")
+    asset: Asset = session.get("asset")
     plan_id = action.payload.get("value", "")
-    setups: dict = cl.user_session.get("trade_setups", {})
+    setups: dict = session.get("trade_setups", {})
     setup = setups.get(plan_id, {})
     plan = None
     if setup.get("planData"):
@@ -594,12 +597,12 @@ async def on_show_trace(action: cl.Action):
         except Exception:
             plan = None
     if not plan:
-        pending = cl.user_session.get("pending_plan")
+        pending = session.get("pending_plan")
         if pending and pending.plan_id == plan_id:
             plan = pending
 
     if not asset or not plan:
-        await cl.Message(content="No active plan to trace.").send()
+        await bus.send_message("No active plan to trace.")
         return
 
     mock = MockScenarios(asset=asset.symbol)
@@ -609,12 +612,12 @@ async def on_show_trace(action: cl.Action):
     await send_widget(html, "DECISION_TRACE", asset.symbol)
 
 
-@cl.action_callback("show_risk_warning")
-async def on_show_risk_warning(action: cl.Action):
+@registry.register("show_risk_warning")
+async def on_show_risk_warning(action):
     """Show risk warning for a position."""
-    asset: Asset = cl.user_session.get("asset")
+    asset: Asset = session.get("asset")
     if not asset:
-        await cl.Message(content="No active asset. Please select a token.").send()
+        await bus.send_message("No active asset. Please select a token.")
         return
     mock = MockScenarios(asset=asset.symbol)
     warning = mock.risk_warning()
@@ -624,20 +627,20 @@ async def on_show_risk_warning(action: cl.Action):
     await send_widget(html, "RISK_WARNING", asset.symbol)
 
 
-@cl.action_callback("cancel_plan")
-async def on_cancel_plan(action: cl.Action):
+@registry.register("cancel_plan")
+async def on_cancel_plan(action):
     plan_id = action.payload.get("value", "")
     from chat.setup_manager import setup_manager
 
     request_id = uuid.uuid4().hex[:10]
-    setups = cl.user_session.get("trade_setups", {}) or {}
+    setups = session.get("trade_setups", {}) or {}
     asset_symbol = setups.get(plan_id, {}).get("asset") or ""
 
     # Check if executed — give user guidance to use close instead
     if plan_id in setups and setups[plan_id].get("status") == "executed":
-        await cl.Message(
-            content="Setup already executed. Use **Close Setup** to stop tracking this idea."
-        ).send()
+        await bus.send_message(
+            "Setup already executed. Use **Close Setup** to stop tracking this idea."
+        )
         await send_request_state(
             "Setup update blocked",
             status="done",
@@ -657,9 +660,9 @@ async def on_cancel_plan(action: cl.Action):
 
     cancelled = await setup_manager.cancel_setup(plan_id, source="action")
     if cancelled:
-        await cl.Message(content="Trade plan cancelled.").send()
+        await bus.send_message("Trade plan cancelled.")
     else:
-        await cl.Message(content="Setup already cancelled or not found.").send()
+        await bus.send_message("Setup already cancelled or not found.")
 
     await send_request_state(
         "Setup cancelled",
@@ -671,18 +674,18 @@ async def on_cancel_plan(action: cl.Action):
     )
 
 
-@cl.action_callback("close_setup")
-async def on_close_setup(action: cl.Action):
+@registry.register("close_setup")
+async def on_close_setup(action):
     """Close setup tracking without closing any live position."""
     plan_id = action.payload.get("value", "")
     from chat.setup_manager import setup_manager
 
     request_id = uuid.uuid4().hex[:10]
-    setups = cl.user_session.get("trade_setups", {}) or {}
+    setups = session.get("trade_setups", {}) or {}
     asset_symbol = setups.get(plan_id, {}).get("asset") or ""
 
     if plan_id not in setups:
-        await cl.Message(content="Setup not found.").send()
+        await bus.send_message("Setup not found.")
         return
 
     await send_request_state(
@@ -694,14 +697,12 @@ async def on_close_setup(action: cl.Action):
 
     closed = await setup_manager.close_setup(plan_id)
     if closed:
-        await cl.Message(
-            content=(
-                f"Setup `{plan_id}` marked as closed. "
-                "This closes setup tracking only and does not close any live position."
-            )
-        ).send()
+        await bus.send_message(
+            f"Setup `{plan_id}` marked as closed. "
+            "This closes setup tracking only and does not close any live position."
+        )
     else:
-        await cl.Message(content="Setup already closed or cancelled.").send()
+        await bus.send_message("Setup already closed or cancelled.")
 
     await send_request_state(
         "Setup updated",
@@ -713,16 +714,16 @@ async def on_close_setup(action: cl.Action):
     )
 
 
-@cl.action_callback("dismiss")
-async def on_dismiss(action: cl.Action):
+@registry.register("dismiss")
+async def on_dismiss(action):
     pass
 
 
-@cl.action_callback("generate_setup")
-async def on_generate_setup(action: cl.Action):
+@registry.register("generate_setup")
+async def on_generate_setup(action):
     """V7.0: Generate setup from dashboard data."""
-    profile: UserProfile = cl.user_session.get("profile")
-    asset: Asset = cl.user_session.get("asset")
+    profile: UserProfile = session.get("profile")
+    asset: Asset = session.get("asset")
     if not profile or not asset:
         return
     request_id = uuid.uuid4().hex[:10]
@@ -738,10 +739,10 @@ async def on_generate_setup(action: cl.Action):
     )
 
 
-@cl.action_callback("apply_setup")
-async def on_apply_setup(action: cl.Action):
+@registry.register("apply_setup")
+async def on_apply_setup(action):
     """Apply a setup from the global feed to generate a trade plan."""
-    profile: UserProfile = cl.user_session.get("profile")
+    profile: UserProfile = session.get("profile")
     asset_symbol = action.payload.get("value", "")
     asset = KNOWN_ASSETS.get(asset_symbol)
     if asset and profile:
@@ -754,26 +755,26 @@ async def on_apply_setup(action: cl.Action):
 # ---------------------------------------------------------------------------
 
 
-@cl.action_callback("check_position")
-async def on_check_position(action: cl.Action):
+@registry.register("check_position")
+async def on_check_position(action):
     from agents.position_agent import PositionAgent
 
     action_value = action.payload.get("value", "")
-    positions: dict = cl.user_session.get("positions", {})
+    positions: dict = session.get("positions", {})
     position = positions.get(action_value)
     if not position:
-        await cl.Message(content="Position not found.").send()
+        await bus.send_message("Position not found.")
         return
 
-    profile: UserProfile = cl.user_session.get("profile")
-    asset: Asset = cl.user_session.get("asset")
+    profile: UserProfile = session.get("profile")
+    asset: Asset = session.get("asset")
     if not profile or not asset:
-        await cl.Message(content="Session expired. Please refresh.").send()
+        await bus.send_message("Session expired. Please refresh.")
         return
 
-    position_agent: PositionAgent = cl.user_session.get("position_agent")
+    position_agent: PositionAgent = session.get("position_agent")
     if not position_agent:
-        await cl.Message(content="Position agent not initialized.").send()
+        await bus.send_message("Position agent not initialized.")
         return
 
     snapshot = await build_snapshot(
@@ -790,18 +791,18 @@ async def on_check_position(action: cl.Action):
     await send_widget(html, "POSITION_STATUS", asset.symbol)
 
 
-@cl.action_callback("move_stop_be")
-async def on_move_stop_breakeven(action: cl.Action):
+@registry.register("move_stop_be")
+async def on_move_stop_breakeven(action):
     action_value = action.payload.get("value", "")
-    positions: dict = cl.user_session.get("positions", {})
+    positions: dict = session.get("positions", {})
     position = positions.get(action_value)
     if not position:
-        await cl.Message(content="Position not found.").send()
+        await bus.send_message("Position not found.")
         return
 
-    financial_layer: FinancialLayer = cl.user_session.get("financial_layer")
+    financial_layer: FinancialLayer = session.get("financial_layer")
     if not financial_layer:
-        await cl.Message(content="Financial layer not initialized.").send()
+        await bus.send_message("Financial layer not initialized.")
         return
     request_id = uuid.uuid4().hex[:10]
     await send_request_state(
@@ -810,16 +811,13 @@ async def on_move_stop_breakeven(action: cl.Action):
         request_kind="execution",
         request_id=request_id,
     )
-    async with cl.Step(name="Modify Stop", type="tool") as step:
-        step.output = f"Moving stop to breakeven (${position.entry_avg:,.2f})..."
-        result = await financial_layer.modify_stop(action_value, position.entry_avg)
+    await bus.send_step_output("Modify Stop", f"Moving stop to breakeven (${position.entry_avg:,.2f})...")
+    result = await financial_layer.modify_stop(action_value, position.entry_avg)
 
-    await cl.Message(
-        content=(
-            f"Stop-loss moved to breakeven: **${position.entry_avg:,.2f}**\n"
-            f"Status: {result.get('status', 'unknown')}"
-        )
-    ).send()
+    await bus.send_message(
+        f"Stop-loss moved to breakeven: **${position.entry_avg:,.2f}**\n"
+        f"Status: {result.get('status', 'unknown')}"
+    )
     await send_request_state(
         "Execution update ready",
         status="done",
@@ -830,12 +828,12 @@ async def on_move_stop_breakeven(action: cl.Action):
     )
 
 
-@cl.action_callback("partial_close")
-async def on_partial_close(action: cl.Action):
+@registry.register("partial_close")
+async def on_partial_close(action):
     action_value = action.payload.get("value", "")
-    financial_layer: FinancialLayer = cl.user_session.get("financial_layer")
+    financial_layer: FinancialLayer = session.get("financial_layer")
     if not financial_layer:
-        await cl.Message(content="Financial layer not initialized.").send()
+        await bus.send_message("Financial layer not initialized.")
         return
     request_id = uuid.uuid4().hex[:10]
     await send_request_state(
@@ -844,16 +842,13 @@ async def on_partial_close(action: cl.Action):
         request_kind="execution",
         request_id=request_id,
     )
-    async with cl.Step(name="Partial Close", type="tool") as step:
-        step.output = "Closing 50% of position..."
-        result = await financial_layer.partial_close(action_value, 50.0)
+    await bus.send_step_output("Partial Close", "Closing 50% of position...")
+    result = await financial_layer.partial_close(action_value, 50.0)
 
-    await cl.Message(
-        content=(
-            f"Partial close executed: **50%** of position\n"
-            f"Status: {result.get('status', 'unknown')}"
-        )
-    ).send()
+    await bus.send_message(
+        f"Partial close executed: **50%** of position\n"
+        f"Status: {result.get('status', 'unknown')}"
+    )
     await send_request_state(
         "Execution update ready",
         status="done",
@@ -863,12 +858,12 @@ async def on_partial_close(action: cl.Action):
     )
 
 
-@cl.action_callback("cancel_position")
-async def on_cancel_position(action: cl.Action):
+@registry.register("cancel_position")
+async def on_cancel_position(action):
     action_value = action.payload.get("value", "")
-    financial_layer: FinancialLayer = cl.user_session.get("financial_layer")
+    financial_layer: FinancialLayer = session.get("financial_layer")
     if not financial_layer:
-        await cl.Message(content="Financial layer not initialized.").send()
+        await bus.send_message("Financial layer not initialized.")
         return
     request_id = uuid.uuid4().hex[:10]
     await send_request_state(
@@ -877,20 +872,17 @@ async def on_cancel_position(action: cl.Action):
         request_kind="execution",
         request_id=request_id,
     )
-    async with cl.Step(name="Cancel Orders", type="tool") as step:
-        step.output = "Cancelling all orders..."
-        result = await financial_layer.cancel_orders(action_value)
+    await bus.send_step_output("Cancel Orders", "Cancelling all orders...")
+    result = await financial_layer.cancel_orders(action_value)
 
-    positions: dict = cl.user_session.get("positions", {})
+    positions: dict = session.get("positions", {})
     if action_value in positions:
         del positions[action_value]
-        cl.user_session.set("positions", positions)
-    current_asset: Asset | None = cl.user_session.get("asset")
+        session.set("positions", positions)
+    current_asset: Asset | None = session.get("asset")
     await save_coin_context((current_asset.symbol if current_asset else None) or action_value)
 
-    await cl.Message(
-        content=f"All orders cancelled.\nStatus: {result.get('status', 'unknown')}"
-    ).send()
+    await bus.send_message(f"All orders cancelled.\nStatus: {result.get('status', 'unknown')}")
     await send_request_state(
         "Execution update ready",
         status="done",
@@ -919,7 +911,7 @@ async def _execute_template(template, params: dict, asset: Asset, profile: UserP
 
     handler = TEMPLATE_HANDLERS.get(template.name)
     if not handler:
-        await cl.Message(content=f"Template `{template.name}` is not yet implemented.").send()
+        await bus.send_message(f"Template `{template.name}` is not yet implemented.")
         return
 
     request_id = uuid.uuid4().hex[:10]

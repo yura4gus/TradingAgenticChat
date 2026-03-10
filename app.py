@@ -16,6 +16,9 @@ import uuid
 
 import chainlit as cl
 
+from chat.message_bus import bus
+from chat.session_adapter import session
+
 # Import chat package (registers all @cl.action_callback via side-effect)
 import chat.actions  # noqa: F401  — registers action callbacks with Chainlit
 from chat.actions import execute_template
@@ -102,13 +105,13 @@ def _asset_from_text(text: str, fallback: Asset) -> Asset:
 
 async def _send_help_message() -> None:
     """Context-aware help — shows commands relevant to the current flow state."""
-    asset: Asset | None = cl.user_session.get("asset")
+    asset: Asset | None = session.get("asset")
     token = asset.symbol if asset else DEFAULT_ASSET_SYMBOL
 
-    flow_state = cl.user_session.get("flow_state") or {}
+    flow_state = session.get("flow_state") or {}
     active_flow = str(flow_state.get("flow", "")).lower()
-    setups = cl.user_session.get("trade_setups", {}) or {}
-    positions = cl.user_session.get("positions", {}) or {}
+    setups = session.get("trade_setups", {}) or {}
+    positions = session.get("positions", {}) or {}
 
     # Base commands always shown
     commands = [
@@ -235,19 +238,19 @@ async def on_chat_start():
     """
     trace_id = uuid.uuid4().hex[:12]
     bind_trace_id(trace_id)
-    cl.user_session.set("trace_id", trace_id)
+    session.set("trace_id", trace_id)
     logger.info("Session started", extra={"event": "session_start"})
 
     # Save context of the previously active coin (if any)
-    prev_asset: Asset | None = cl.user_session.get("asset")
+    prev_asset: Asset | None = session.get("asset")
     if prev_asset and prev_asset.symbol in KNOWN_ASSETS:
         await save_coin_context(prev_asset.symbol)
 
     # Determine active asset from frontend-selected tab first, then chat profile.
     # Frontend sends selected_asset in userEnv on token switch.
-    user_env = cl.user_session.get("user_env") or {}
+    user_env = session.get("user_env") or {}
     selected_asset = user_env.get("selected_asset")
-    chat_profile = cl.user_session.get("chat_profile")
+    chat_profile = session.get("chat_profile")
     if selected_asset in KNOWN_ASSETS:
         asset_symbol = selected_asset
     elif chat_profile in KNOWN_ASSETS:
@@ -292,11 +295,11 @@ async def on_chat_start():
 @cl.on_chat_end
 async def on_chat_end():
     """Clean up per-user state when the WebSocket disconnects."""
-    trace_id = cl.user_session.get("trace_id") or "-"
+    trace_id = session.get("trace_id") or "-"
     bind_trace_id(trace_id)
     try:
         # Save current coin context before cleanup
-        asset: Asset | None = cl.user_session.get("asset")
+        asset: Asset | None = session.get("asset")
         if asset:
             await save_coin_context(asset.symbol)
         await cleanup_session()
@@ -314,27 +317,25 @@ async def on_chat_end():
 async def on_message(message: cl.Message):
     """Route user messages to the appropriate handler or template."""
     # Restore trace_id for this request (may be on a new async context)
-    trace_id = cl.user_session.get("trace_id") or uuid.uuid4().hex[:12]
+    trace_id = session.get("trace_id") or uuid.uuid4().hex[:12]
     bind_trace_id(trace_id)
 
     text = message.content.strip()
     text_lower = text.lower()
-    profile: UserProfile | None = cl.user_session.get("profile")
-    asset: Asset | None = cl.user_session.get("asset")
+    profile: UserProfile | None = session.get("profile")
+    asset: Asset | None = session.get("asset")
 
     if not profile or not asset:
-        await cl.Message(content="Session not ready. Please refresh.").send()
+        await bus.send_message("Session not ready. Please refresh.")
         return
 
     # Rate limiting — prevent spam/abuse of LLM and MCP requests
     user_id = profile.user_id if profile.user_id else "anon"
     if not await rate_limit_allowed(user_id):
-        await cl.Message(
-            content="You're sending messages too fast. Please wait a moment and try again."
-        ).send()
+        await bus.send_message("You're sending messages too fast. Please wait a moment and try again.")
         return
 
-    cl.user_session.set("chat_mode", "conversation")
+    session.set("chat_mode", "conversation")
     logger.info(
         "Message received",
         extra={"event": "message_received", "asset": asset.symbol, "user_id": user_id},
@@ -405,7 +406,7 @@ async def _route_command(
 ) -> None:
     """Route a single command/intent string to handlers."""
     explicit_intent = resolve_explicit_intent(text_lower)
-    flow_state = cl.user_session.get("flow_state") or {}
+    flow_state = session.get("flow_state") or {}
     context_intent = resolve_context_intent(text_lower, flow_state)
     request_kind = _route_kind(explicit_intent, context_intent)
     request_meta = {
@@ -581,7 +582,7 @@ async def _route_command(
             command=text_lower,
         )
         status = credit_manager.render_credits_status(profile)
-        await cl.Message(content=f"**Credits:** {status}").send()
+        await bus.send_message(f"**Credits:** {status}")
         await send_request_state(
             "Done",
             status="done",
@@ -707,7 +708,7 @@ async def _route_command(
 
     if context_intent == "orders_cancel_all":
         target = _asset_from_text(text_lower, asset)
-        positions: dict = cl.user_session.get("positions", {}) or {}
+        positions: dict = session.get("positions", {}) or {}
         kept = {}
         removed = 0
         for pos_id, pos in positions.items():
@@ -715,11 +716,9 @@ async def _route_command(
                 removed += 1
                 continue
             kept[pos_id] = pos
-        cl.user_session.set("positions", kept)
+        session.set("positions", kept)
         await save_coin_context(target.symbol)
-        await cl.Message(
-            content=f"Cancelled tracking for {removed} active order(s) on {target.symbol}."
-        ).send()
+        await bus.send_message(f"Cancelled tracking for {removed} active order(s) on {target.symbol}.")
         await send_request_state(
             "Done",
             status="done",
@@ -735,12 +734,10 @@ async def _route_command(
         modify_meta = {**request_meta, "__asset_symbol": target.symbol}
         _log_intent_decision(text_lower, "setup_modify", "handle_decision_trace", "context")
         await handle_decision_trace(target, profile, modify_meta)
-        await cl.Message(
-            content=(
-                "Modify flow detected. Review trace above and use"
-                " setup actions (Confirm / Cancel / Close Setup)."
-            )
-        ).send()
+        await bus.send_message(
+            "Modify flow detected. Review trace above and use"
+            " setup actions (Confirm / Cancel / Close Setup)."
+        )
         await send_request_state(
             "Done",
             status="done",
@@ -754,16 +751,16 @@ async def _route_command(
     if context_intent == "setup_cancel":
         from chat.setup_manager import setup_manager
 
-        setups: dict = cl.user_session.get("trade_setups", {}) or {}
+        setups: dict = session.get("trade_setups", {}) or {}
         latest_id = next(reversed(setups.keys()), None) if setups else None
         if latest_id:
             cancelled = await setup_manager.cancel_setup(latest_id, source="intent")
             if cancelled:
-                await cl.Message(content=f"Setup `{latest_id}` cancelled.").send()
+                await bus.send_message(f"Setup `{latest_id}` cancelled.")
             else:
-                await cl.Message(content="Setup already in terminal state.").send()
+                await bus.send_message("Setup already in terminal state.")
         else:
-            await cl.Message(content="No active setup to cancel.").send()
+            await bus.send_message("No active setup to cancel.")
         await send_request_state(
             "Done",
             status="done",
@@ -776,7 +773,7 @@ async def _route_command(
 
     if context_intent == "setup_confirm":
         _log_intent_decision(text_lower, "setup_confirm", "show_setup_actions", "context")
-        setups: dict = cl.user_session.get("trade_setups", {}) or {}
+        setups: dict = session.get("trade_setups", {}) or {}
         latest_id = next(reversed(setups.keys()), None) if setups else None
         if latest_id:
             await cl.Message(
@@ -795,7 +792,7 @@ async def _route_command(
                 ],
             ).send()
         else:
-            await cl.Message(content="No setup is awaiting confirmation.").send()
+            await bus.send_message("No setup is awaiting confirmation.")
         await send_request_state(
             "Done",
             status="done",
@@ -807,7 +804,7 @@ async def _route_command(
         return
 
     if context_intent == "setup_close":
-        setups: dict = cl.user_session.get("trade_setups", {}) or {}
+        setups: dict = session.get("trade_setups", {}) or {}
         latest_id = next(reversed(setups.keys()), None) if setups else None
         if latest_id:
             await cl.Message(
@@ -819,7 +816,7 @@ async def _route_command(
                 ],
             ).send()
         else:
-            await cl.Message(content="No setup to close.").send()
+            await bus.send_message("No setup to close.")
         await send_request_state(
             "Done",
             status="done",

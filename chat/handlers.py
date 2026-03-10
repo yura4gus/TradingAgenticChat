@@ -13,11 +13,11 @@ import time
 import uuid
 from datetime import datetime, timezone
 
-import chainlit as cl
-
 from agents.base import BaseAgent
 from chat.billing import run_billed
+from chat.message_bus import bus
 from chat.pipeline import ChatPipeline
+from chat.session_adapter import session
 from chat.session_state import (
     KNOWN_ASSETS,
     credit_manager,
@@ -69,11 +69,11 @@ def _buffer_state_event(asset_symbol: str, payload: dict) -> None:
         cs = get_coin_session(symbol)
         cs.buffer_state_event(payload)
         # Keep legacy by_coin dict in sync for backward compatibility
-        by_coin = cl.user_session.get("state_events_by_coin") or {}
+        by_coin = session.get("state_events_by_coin") or {}
         if not isinstance(by_coin, dict):
             by_coin = {}
         by_coin[symbol] = cs.state_events
-        cl.user_session.set("state_events_by_coin", by_coin)
+        session.set("state_events_by_coin", by_coin)
     except Exception:
         logger.debug("Failed to buffer state event for %s", symbol)
 
@@ -89,8 +89,7 @@ async def send_coin_state_replay(asset_symbol: str) -> int:
     for ev in events:
         payload = dict(ev)
         payload["event"] = str(payload.get("event", "state"))
-        async with cl.Step(name="State", type="tool") as step:
-            step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
+        await bus.send_state(payload)
     return len(events)
 
 
@@ -114,14 +113,7 @@ async def send_full_hydration(symbol: str) -> int:
         wtype = widget.get("widget_type", "")
         wasset = widget.get("asset", symbol)
         if html:
-            elements = [
-                cl.CustomElement(
-                    name="WidgetCard",
-                    props={"html": html, "widgetType": wtype, "asset": wasset},
-                    display="inline",
-                )
-            ]
-            await cl.Message(content=html, elements=elements).send()
+            await bus.send_widget(html, wtype, wasset)
             replayed += 1
 
     # 2. Replay state events (request/flow/setup/pipeline states)
@@ -135,9 +127,8 @@ async def send_full_hydration(symbol: str) -> int:
         "widgetCount": len(cs.widget_stack),
         "eventCount": len(cs.state_events),
     }
-    async with cl.Step(name="State", type="tool") as step:
-        _buffer_state_event(symbol, payload)
-        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
+    _buffer_state_event(symbol, payload)
+    await bus.send_state(payload)
 
     logger.info(
         "Full hydration for %s: %d items replayed",
@@ -216,17 +207,7 @@ async def send_widget(html: str, widget_type: str = "", asset: str = ""):
         except Exception:
             logger.debug("Failed to track widget in CoinSession for %s", resolved_asset)
 
-    elements = []
-    if html:
-        elements.append(
-            cl.CustomElement(
-                name="WidgetCard",
-                props={"html": html, "widgetType": widget_type, "asset": resolved_asset},
-                display="inline",
-            )
-        )
-    # Keep content fallback for clients that rely on inline HTML rendering.
-    await cl.Message(content=html, elements=elements).send()
+    await bus.send_widget(html, widget_type, resolved_asset)
 
 
 def _guard_request_asset(request_id: str, asset_symbol: str) -> str:
@@ -236,7 +217,7 @@ def _guard_request_asset(request_id: str, asset_symbol: str) -> str:
     if not rid:
         return symbol
 
-    request_asset_map = cl.user_session.get("request_asset_map", {}) or {}
+    request_asset_map = session.get("request_asset_map", {}) or {}
     mapped = str(request_asset_map.get(rid, "")).upper().strip()
 
     if mapped and symbol and mapped != symbol:
@@ -256,7 +237,7 @@ def _guard_request_asset(request_id: str, asset_symbol: str) -> str:
 
     if symbol:
         request_asset_map[rid] = symbol
-        cl.user_session.set("request_asset_map", request_asset_map)
+        session.set("request_asset_map", request_asset_map)
     return symbol
 
 
@@ -272,17 +253,17 @@ async def send_request_state(
 ) -> None:
     """Emit request progress state via hidden tool step payload."""
     resolved_symbol = (asset_symbol or "").upper()
-    request_asset_map = cl.user_session.get("request_asset_map", {}) or {}
+    request_asset_map = session.get("request_asset_map", {}) or {}
 
     if request_id and not resolved_symbol:
         resolved_symbol = str(request_asset_map.get(request_id, "")).upper()
     if not resolved_symbol:
-        active_asset: Asset | None = cl.user_session.get("asset")
+        active_asset: Asset | None = session.get("asset")
         resolved_symbol = active_asset.symbol if active_asset else ""
     resolved_symbol = _guard_request_asset(request_id, resolved_symbol)
 
     now_iso = datetime.now(timezone.utc).isoformat()
-    prev_request_state = cl.user_session.get("request_state") or {}
+    prev_request_state = session.get("request_state") or {}
     same_request = prev_request_state.get("requestId") == request_id
     created_at = prev_request_state.get("createdAt") if same_request else now_iso
 
@@ -296,16 +277,16 @@ async def send_request_state(
         "createdAt": created_at,
         "updatedAt": now_iso,
     }
-    cl.user_session.set("request_state", request_state)
+    session.set("request_state", request_state)
     if resolved_symbol:
         from chat.session_state import get_coin_session
 
         cs = get_coin_session(resolved_symbol)
         cs.request_state = request_state
         # Keep legacy by_coin dict in sync
-        by_coin = cl.user_session.get("request_states_by_coin", {}) or {}
+        by_coin = session.get("request_states_by_coin", {}) or {}
         by_coin[resolved_symbol] = request_state
-        cl.user_session.set("request_states_by_coin", by_coin)
+        session.set("request_states_by_coin", by_coin)
 
     resolved_mode = mode or ("expanded" if request_kind in _EXPANDED_KINDS else "compact")
 
@@ -327,8 +308,7 @@ async def send_request_state(
         "mode": resolved_mode,
     }
     _buffer_state_event(resolved_symbol, payload)
-    async with cl.Step(name="State", type="tool") as step:
-        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
+    await bus.send_state(payload)
 
     await send_process_state(
         request_id=request_id,
@@ -549,7 +529,7 @@ async def send_process_state(
 
     asset_symbol = _guard_request_asset(request_id, asset_symbol)
 
-    traces = cl.user_session.get("process_trace_map", {}) or {}
+    traces = session.get("process_trace_map", {}) or {}
     trace = traces.get(request_id, {"stages": [], "requestKind": request_kind})
     stages = [str(s) for s in trace.get("stages", []) if str(s)]
     if stage and stage not in stages:
@@ -565,7 +545,7 @@ async def send_process_state(
 
     llm_compact = ""
     if mcp.has_llm_research and stage:
-        cache = cl.user_session.get("process_llm_compact_cache", {}) or {}
+        cache = session.get("process_llm_compact_cache", {}) or {}
         cache_key = f"{request_id}:{stage.strip().lower()}"
         llm_compact = str(cache.get(cache_key, "")).strip()
         if not llm_compact:
@@ -586,7 +566,7 @@ async def send_process_state(
                 if len(cache) > 200:
                     oldest = next(iter(cache.keys()))
                     cache.pop(oldest, None)
-                cl.user_session.set("process_llm_compact_cache", cache)
+                session.set("process_llm_compact_cache", cache)
 
     if llm_compact:
         compact = llm_compact
@@ -606,7 +586,7 @@ async def send_process_state(
         "assetSymbol": asset_symbol,
         "taskHeader": task_header,
     }
-    cl.user_session.set("process_trace_map", traces)
+    session.set("process_trace_map", traces)
 
     payload = {
         "event": "process_state",
@@ -624,8 +604,7 @@ async def send_process_state(
         "finalCompletion": final_completion,
     }
     _buffer_state_event(asset_symbol, payload)
-    async with cl.Step(name="State", type="tool") as step:
-        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
+    await bus.send_state(payload)
 
 
 async def send_flow_state(
@@ -638,7 +617,7 @@ async def send_flow_state(
     """Emit active flow state and persist it per coin."""
     resolved_symbol = (asset_symbol or "").upper()
     if not resolved_symbol:
-        active_asset: Asset | None = cl.user_session.get("asset")
+        active_asset: Asset | None = session.get("asset")
         resolved_symbol = active_asset.symbol if active_asset else ""
 
     payload = {
@@ -650,24 +629,23 @@ async def send_flow_state(
         "updatedAt": datetime.now(timezone.utc).isoformat(),
     }
 
-    cl.user_session.set("flow_state", payload)
+    session.set("flow_state", payload)
     if resolved_symbol:
         from chat.session_state import get_coin_session
 
         cs = get_coin_session(resolved_symbol)
         cs.flow_state = payload
         # Keep legacy by_coin dict in sync
-        by_coin = cl.user_session.get("flow_states_by_coin", {}) or {}
+        by_coin = session.get("flow_states_by_coin", {}) or {}
         by_coin[resolved_symbol] = payload
-        cl.user_session.set("flow_states_by_coin", by_coin)
+        session.set("flow_states_by_coin", by_coin)
         try:
             await save_coin_context(resolved_symbol)
         except Exception:
             logger.debug("Failed to persist flow state for %s", resolved_symbol)
 
-    async with cl.Step(name="State", type="tool") as step:
-        _buffer_state_event(resolved_symbol, payload)
-        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
+    _buffer_state_event(resolved_symbol, payload)
+    await bus.send_state(payload)
 
 
 def _widget_sources(payloads: dict[str, object]) -> dict[str, str]:
@@ -742,24 +720,23 @@ async def send_pipeline_summary(
         "updatedAt": datetime.now(timezone.utc).isoformat(),
     }
 
-    cl.user_session.set("pipeline_summary", payload)
+    session.set("pipeline_summary", payload)
     if persist and symbol:
         from chat.session_state import get_coin_session
 
         cs = get_coin_session(symbol)
         cs.append_pipeline_summary(payload)
         # Keep legacy by_coin dict in sync
-        by_coin = cl.user_session.get("pipeline_summaries_by_coin", {}) or {}
+        by_coin = session.get("pipeline_summaries_by_coin", {}) or {}
         by_coin[symbol] = cs.pipeline_summaries
-        cl.user_session.set("pipeline_summaries_by_coin", by_coin)
+        session.set("pipeline_summaries_by_coin", by_coin)
         try:
             await save_coin_context(symbol)
         except Exception:
             logger.debug("Failed to persist pipeline summary for %s", symbol)
 
-    async with cl.Step(name="State", type="tool") as step:
-        _buffer_state_event(symbol, payload)
-        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
+    _buffer_state_event(symbol, payload)
+    await bus.send_state(payload)
 
 
 def _request_meta(params: dict | None, fallback_kind: str) -> tuple[str, str]:
@@ -768,15 +745,15 @@ def _request_meta(params: dict | None, fallback_kind: str) -> tuple[str, str]:
     request_kind = str(source.get("__request_kind", "")).strip() or fallback_kind
     asset_symbol = str(source.get("__asset_symbol", "")).strip().upper()
     if request_id and asset_symbol:
-        request_asset_map = cl.user_session.get("request_asset_map", {}) or {}
+        request_asset_map = session.get("request_asset_map", {}) or {}
         request_asset_map[request_id] = asset_symbol
-        cl.user_session.set("request_asset_map", request_asset_map)
+        session.set("request_asset_map", request_asset_map)
     return request_id, request_kind
 
 
 async def send_credits_state(profile: UserProfile) -> None:
     """Emit credits state for static frontend counter."""
-    active_asset: Asset | None = cl.user_session.get("asset")
+    active_asset: Asset | None = session.get("asset")
     resolved_symbol = active_asset.symbol if active_asset else ""
     limit = credit_manager.get_daily_limit(profile)
     command_costs = {
@@ -798,9 +775,8 @@ async def send_credits_state(profile: UserProfile) -> None:
         "tier": profile.subscription_tier.value,
         "commandCosts": command_costs,
     }
-    async with cl.Step(name="State", type="tool") as step:
-        _buffer_state_event(resolved_symbol, payload)
-        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
+    _buffer_state_event(resolved_symbol, payload)
+    await bus.send_state(payload)
 
 
 async def send_asset_state(asset: Asset) -> None:
@@ -811,16 +787,15 @@ async def send_asset_state(asset: Asset) -> None:
         "pair": asset.pair,
         "name": asset.name,
     }
-    async with cl.Step(name="State", type="tool") as step:
-        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
+    await bus.send_state(payload)
 
 
 async def send_setup_state(asset_symbol: str = "") -> None:
     """Emit state for all known trade setups in current session."""
-    setups = cl.user_session.get("trade_setups", {})
+    setups = session.get("trade_setups", {})
     resolved_symbol = (asset_symbol or "").upper()
     if not resolved_symbol:
-        active_asset: Asset | None = cl.user_session.get("asset")
+        active_asset: Asset | None = session.get("asset")
         resolved_symbol = active_asset.symbol if active_asset else ""
     compact = []
     for setup in setups.values():
@@ -864,16 +839,15 @@ async def send_setup_state(asset_symbol: str = "") -> None:
         cs = get_coin_session(resolved_symbol)
         cs.setup_state = payload
         # Keep legacy by_coin dict in sync
-        by_coin = cl.user_session.get("setup_states_by_coin", {}) or {}
+        by_coin = session.get("setup_states_by_coin", {}) or {}
         by_coin[resolved_symbol] = payload
-        cl.user_session.set("setup_states_by_coin", by_coin)
+        session.set("setup_states_by_coin", by_coin)
         try:
             await save_coin_context(resolved_symbol)
         except Exception:
             logger.debug("Failed to persist setup state for %s", resolved_symbol)
 
-    async with cl.Step(name="State", type="tool") as step:
-        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
+    await bus.send_state(payload)
 
 
 async def send_profile_state(profile: UserProfile) -> None:
@@ -885,13 +859,12 @@ async def send_profile_state(profile: UserProfile) -> None:
         "goals": [g.value for g in profile.goals],
         "subscriptionTier": profile.subscription_tier.value,
     }
-    async with cl.Step(name="State", type="tool") as step:
-        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
+    await bus.send_state(payload)
 
 
 async def send_llm_state() -> None:
     """Emit active LLM provider/model metadata for frontend settings panel."""
-    agent: BaseAgent | None = cl.user_session.get("trade_agent")
+    agent: BaseAgent | None = session.get("trade_agent")
     provider = (getattr(agent, "provider_name", "") or "unknown").strip() or "unknown"
     model = (getattr(agent, "model_id", "") or "unknown").strip() or "unknown"
     payload = {
@@ -901,15 +874,14 @@ async def send_llm_state() -> None:
         "available": ["Claude", "Qwen", "Demo"],
         "hint": "Set LLM_PROVIDER env var to switch (auto/claude/qwen/demo)",
     }
-    async with cl.Step(name="State", type="tool") as step:
-        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
+    await bus.send_state(payload)
 
 
 class WidgetBatch:
     """Collect multiple widgets and send them in a single assistant message."""
 
     def __init__(self) -> None:
-        self._elements: list[cl.CustomElement] = []
+        self._widgets: list[tuple[str, str, str]] = []  # (html, widget_type, asset)
         self._lines: list[str] = []
 
     def add_widget(self, html: str, widget_type: str = "", asset: str = "") -> None:
@@ -917,20 +889,19 @@ class WidgetBatch:
             "Widget rendered",
             extra={"event": "widget_rendered", "widget_type": widget_type, "asset": asset},
         )
-        self._elements.append(
-            cl.CustomElement(
-                name="WidgetCard",
-                props={"html": html, "widgetType": widget_type, "asset": asset},
-                display="inline",
-            )
-        )
+        self._widgets.append((html, widget_type, asset))
 
     def add_note(self, text: str) -> None:
         self._lines.append(text)
 
-    async def send(self, *, actions: list[cl.Action] | None = None) -> None:
+    async def send(self, *, actions: list[dict] | None = None) -> None:
+        for html, widget_type, asset in self._widgets:
+            await bus.send_widget(html, widget_type, asset)
         content = "\n\n".join(self._lines)
-        await cl.Message(content=content, elements=self._elements, actions=actions or []).send()
+        if actions:
+            await bus.ask_action(content, actions)
+        elif content:
+            await bus.send_message(content)
 
 
 # ---------------------------------------------------------------------------
@@ -941,7 +912,7 @@ class WidgetBatch:
 async def check_credits(profile: UserProfile, task_type: str) -> bool:
     """Check if user can afford a task, show prompt if not."""
     if not credit_manager.can_afford(profile, task_type):
-        await cl.Message(content=credit_manager.render_exhausted_prompt(profile)).send()
+        await bus.send_message(credit_manager.render_exhausted_prompt(profile))
         return False
     return True
 
@@ -960,9 +931,8 @@ async def handle_sentiment(asset: Asset, profile: UserProfile, params: dict):
         request_kind=request_kind, request_id=request_id, asset_symbol=token,
     )
 
-    async with cl.Step(name="Market Mood", type="tool") as step:
-        step.output = f"Fetching sentiment for {token}..."
-        card = await mcp.get_market_mood(token)
+    await bus.send_step_output("Market Mood", f"Fetching sentiment for {token}...")
+    card = await mcp.get_market_mood(token)
 
     await send_request_state(
         STAGE_LABELS["building_mood"], progress=60,
@@ -982,7 +952,7 @@ async def handle_sentiment(asset: Asset, profile: UserProfile, params: dict):
     if mcp.has_llm_research:
         summary = await mcp.generate_summary("MARKET_MOOD", token, card.model_dump())
         if summary:
-            await cl.Message(content=summary).send()
+            await bus.send_message(summary)
 
     await send_request_state(
         "Market mood ready", status="done", progress=100,
@@ -998,9 +968,8 @@ async def handle_whale_tracker(asset: Asset, profile: UserProfile, params: dict)
         request_kind=request_kind, request_id=request_id, asset_symbol=asset.symbol,
     )
 
-    async with cl.Step(name="Whale Tracker", type="tool") as step:
-        step.output = f"Tracking whales for {asset.symbol}..."
-        card = await mcp.get_whale_tracker(asset.symbol)
+    await bus.send_step_output("Whale Tracker", f"Tracking whales for {asset.symbol}...")
+    card = await mcp.get_whale_tracker(asset.symbol)
 
     await send_request_state(
         STAGE_LABELS["building_whales"], progress=60,
@@ -1020,7 +989,7 @@ async def handle_whale_tracker(asset: Asset, profile: UserProfile, params: dict)
     if mcp.has_llm_research:
         summary = await mcp.generate_summary("WHALE_TRACKER", asset.symbol, card.model_dump())
         if summary:
-            await cl.Message(content=summary).send()
+            await bus.send_message(summary)
 
     await send_request_state(
         "Whale tracker ready", status="done", progress=100,
@@ -1037,9 +1006,8 @@ async def handle_token_safety(asset: Asset, profile: UserProfile, params: dict):
         request_kind=request_kind, request_id=request_id, asset_symbol=token,
     )
 
-    async with cl.Step(name="Token Onchain", type="tool") as step:
-        step.output = f"Running on-chain analysis for {token}..."
-        card = await mcp.get_token_onchain(token)
+    await bus.send_step_output("Token Onchain", f"Running on-chain analysis for {token}...")
+    card = await mcp.get_token_onchain(token)
 
     await send_request_state(
         STAGE_LABELS["checking_safety"], progress=60,
@@ -1057,18 +1025,18 @@ async def handle_token_safety(asset: Asset, profile: UserProfile, params: dict):
     )
     batch.add_widget(html, "TOKEN_ONCHAIN", token)
 
-    actions: list[cl.Action] = []
+    actions: list[dict] = []
     if card.safety_score >= 70:
         batch.add_note(
             f"Safety score: **{card.safety_score}/100** — looks reasonable. "
             f"Want a trade setup for {token}?"
         )
         actions = [
-            cl.Action(
-                name="quick_action",
-                label="Generate Setup",
-                payload={"value": "daily_alpha"},
-            )
+            {
+                "name": "quick_action",
+                "label": "Generate Setup",
+                "payload": {"value": "daily_alpha"},
+            }
         ]
     elif card.safety_score < 50:
         batch.add_note(
@@ -1107,9 +1075,8 @@ async def handle_daily_alpha(asset: Asset, profile: UserProfile, params: dict):
         request_kind=request_kind,
         request_id=request_id,
     )
-    async with cl.Step(name="Market Mood", type="tool") as step:
-        step.output = "Fetching market mood..."
-        mood_card = await mcp.get_market_mood(asset.symbol)
+    await bus.send_step_output("Market Mood", "Fetching market mood...")
+    mood_card = await mcp.get_market_mood(asset.symbol)
     await send_widget(render_market_mood_html(mood_card), "MARKET_MOOD", asset.symbol)
 
     await send_request_state(
@@ -1134,9 +1101,8 @@ async def handle_narrative(asset: Asset, profile: UserProfile, params: dict):
         request_kind=request_kind, request_id=request_id, asset_symbol=asset.symbol,
     )
 
-    async with cl.Step(name="Narrative Pulse", type="tool") as step:
-        step.output = "Scanning narratives..."
-        card = await mcp.get_narrative_pulse()
+    await bus.send_step_output("Narrative Pulse", "Scanning narratives...")
+    card = await mcp.get_narrative_pulse()
 
     await send_request_state(
         "Building narrative pulse", progress=60,
@@ -1156,7 +1122,7 @@ async def handle_narrative(asset: Asset, profile: UserProfile, params: dict):
     if mcp.has_llm_research:
         summary = await mcp.generate_summary("NARRATIVE_PULSE", asset.symbol, card.model_dump())
         if summary:
-            await cl.Message(content=summary).send()
+            await bus.send_message(summary)
 
     await send_request_state(
         "Narrative pulse ready", status="done", progress=100,
@@ -1172,9 +1138,8 @@ async def handle_portfolio_analysis(asset: Asset, profile: UserProfile, params: 
         request_kind=request_kind, request_id=request_id, asset_symbol=asset.symbol,
     )
 
-    async with cl.Step(name="Portfolio Analysis", type="tool") as step:
-        step.output = "Analyzing portfolio..."
-        card = await mcp.get_portfolio_analysis(profile.user_id)
+    await bus.send_step_output("Portfolio Analysis", "Analyzing portfolio...")
+    card = await mcp.get_portfolio_analysis(profile.user_id)
 
     await send_request_state(
         STAGE_LABELS["preparing_portfolio"], progress=60,
@@ -1197,16 +1162,16 @@ async def handle_portfolio_analysis(asset: Asset, profile: UserProfile, params: 
         if summary:
             batch.add_note(summary)
 
-    actions: list[cl.Action] = []
+    actions: list[dict] = []
     if card.rebalance_suggestions:
         batch.add_note("Want to execute the suggested rebalance?")
         actions = [
-            cl.Action(
-                name="quick_action",
-                label="Execute Rebalance",
-                payload={"value": "rebalance"},
-            ),
-            cl.Action(name="dismiss", label="Not now", payload={"value": "dismiss"}),
+            {
+                "name": "quick_action",
+                "label": "Execute Rebalance",
+                "payload": {"value": "rebalance"},
+            },
+            {"name": "dismiss", "label": "Not now", "payload": {"value": "dismiss"}},
         ]
 
     await batch.send(actions=actions)
@@ -1240,7 +1205,7 @@ async def handle_rebalance(asset: Asset, profile: UserProfile, params: dict):
         profile,
         {"__request_id": request_id, "__request_kind": request_kind},
     )
-    await cl.Message(content="Rebalance execution via OKX DEX — coming in next release.").send()
+    await bus.send_message("Rebalance execution via OKX DEX — coming in next release.")
     await send_request_state(
         "Done",
         status="done",
@@ -1260,9 +1225,8 @@ async def handle_btc_analysis(asset: Asset, profile: UserProfile, params: dict):
         request_kind=request_kind, request_id=request_id, asset_symbol=symbol,
     )
 
-    async with cl.Step(name=f"{symbol} Analysis", type="tool") as step:
-        step.output = f"Building comprehensive analysis for {symbol}..."
-        card = await mcp.get_btc_analysis(symbol)
+    await bus.send_step_output(f"{symbol} Analysis", f"Building comprehensive analysis for {symbol}...")
+    card = await mcp.get_btc_analysis(symbol)
 
     await send_request_state(
         STAGE_LABELS["preparing_analysis"], progress=60,
@@ -1282,7 +1246,7 @@ async def handle_btc_analysis(asset: Asset, profile: UserProfile, params: dict):
     if mcp.has_llm_research:
         summary = await mcp.generate_summary("BTC_ANALYSIS", symbol, card.model_dump())
         if summary:
-            await cl.Message(content=summary).send()
+            await bus.send_message(summary)
 
     await send_request_state(
         "Analysis ready", status="done", progress=100,
@@ -1342,12 +1306,12 @@ async def handle_trade_ideas(asset: Asset, profile: UserProfile = None, params: 
 
     await batch.send(
         actions=[
-            cl.Action(
-                name="quick_action",
-                label="Generate Setup",
-                payload={"value": "daily_alpha"},
-            ),
-            cl.Action(name="dismiss", label="Skip", payload={"value": "dismiss"}),
+            {
+                "name": "quick_action",
+                "label": "Generate Setup",
+                "payload": {"value": "daily_alpha"},
+            },
+            {"name": "dismiss", "label": "Skip", "payload": {"value": "dismiss"}},
         ]
     )
     await send_request_state(
@@ -1411,7 +1375,7 @@ async def handle_compare(asset: Asset = None, profile: UserProfile = None, param
     if mcp.has_llm_research:
         summary = await mcp.generate_summary("COMPARE", symbol, {"conclusion": data.conclusion})
         if summary:
-            await cl.Message(content=summary).send()
+            await bus.send_message(summary)
 
     await send_request_state(
         "Analysis ready",
@@ -1470,7 +1434,7 @@ async def handle_risk_warning(asset, profile: UserProfile = None, params: dict =
     if mcp.has_llm_research:
         summary = await mcp.generate_summary("RISK_WARNING", symbol, warning.__dict__)
         if summary:
-            await cl.Message(content=summary).send()
+            await bus.send_message(summary)
 
     await send_request_state(
         "Analysis ready",
@@ -1539,7 +1503,7 @@ async def handle_decision_trace(asset, profile: UserProfile = None, params: dict
     if mcp.has_llm_research:
         summary = await mcp.generate_summary("DECISION_TRACE", symbol, trace.__dict__)
         if summary:
-            await cl.Message(content=summary).send()
+            await bus.send_message(summary)
 
     await send_request_state(
         "Analysis ready",
@@ -1614,7 +1578,7 @@ async def handle_orders_status(asset, profile: UserProfile = None, params: dict 
             orders.__dict__ if hasattr(orders, "__dict__") else {},
         )
         if summary:
-            await cl.Message(content=summary).send()
+            await bus.send_message(summary)
 
     await send_request_state(
         "Analysis ready",
@@ -1665,7 +1629,7 @@ async def handle_dashboard(asset: Asset, profile: UserProfile, params: dict | No
             status="failed",
             error=type(exc).__name__,
         )
-        await cl.Message(content=f"Dashboard pipeline failed: {type(exc).__name__}").send()
+        await bus.send_message(f"Dashboard pipeline failed: {type(exc).__name__}")
         return
     plan = chat_pipeline.planner.build("dashboard")
     stage_by_widget = {job.widget_type: job.stage_label for job in plan.widget_jobs}
@@ -1746,22 +1710,22 @@ async def handle_dashboard(asset: Asset, profile: UserProfile, params: dict | No
             summary_context,
         )
 
-    agent: BaseAgent = cl.user_session.get("trade_agent")
+    agent: BaseAgent = session.get("trade_agent")
     persona = agent.persona_name if agent else "Agent"
     summary_text = (
         dashboard_summary or f"Dashboard loaded. **{persona}** is ready to generate a setup."
     )
-    await cl.Message(
-        content=summary_text,
-        actions=[
-            cl.Action(
-                name="generate_setup",
-                label="Generate Setup (5cr)",
-                payload={"value": asset.symbol},
-                tooltip="Generate a trade setup based on dashboard data",
-            )
+    await bus.ask_action(
+        summary_text,
+        [
+            {
+                "name": "generate_setup",
+                "label": "Generate Setup (5cr)",
+                "payload": {"value": asset.symbol},
+                "tooltip": "Generate a trade setup based on dashboard data",
+            }
         ],
-    ).send()
+    )
     await send_request_state(
         "Dashboard ready",
         status="done",
@@ -1780,16 +1744,15 @@ async def handle_analyze(asset: Asset, profile: UserProfile, params: dict | None
         request_kind=request_kind,
         request_id=request_id,
     )
-    async with cl.Step(name="Context Snapshot", type="tool") as step:
-        step.output = f"Pulling unified snapshot for {asset.symbol}..."
-        snapshot = await build_snapshot(
-            asset=asset.symbol,
-            user_id=profile.user_id,
-            timeframes=profile.analysis_config.default_timeframes,
-            mcp=mcp,
-        )
-        cl.user_session.set("last_snapshot", snapshot)
-        await save_coin_context(asset.symbol)
+    await bus.send_step_output("Context Snapshot", f"Pulling unified snapshot for {asset.symbol}...")
+    snapshot = await build_snapshot(
+        asset=asset.symbol,
+        user_id=profile.user_id,
+        timeframes=profile.analysis_config.default_timeframes,
+        mcp=mcp,
+    )
+    session.set("last_snapshot", snapshot)
+    await save_coin_context(asset.symbol)
 
     html = render_snapshot_html(snapshot)
     await send_request_state(
@@ -1821,7 +1784,7 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile, params: dict | N
         request_kind=request_kind,
         request_id=request_id,
     )
-    snapshot = cl.user_session.get("last_snapshot")
+    snapshot = session.get("last_snapshot")
     if not snapshot or snapshot.asset != asset.symbol:
         await send_request_state(
             "Building context snapshot",
@@ -1829,18 +1792,17 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile, params: dict | N
             request_kind=request_kind,
             request_id=request_id,
         )
-        async with cl.Step(name="Context Snapshot", type="tool") as step:
-            step.output = f"Pulling snapshot for {asset.symbol}..."
-            snapshot = await build_snapshot(
-                asset=asset.symbol,
-                user_id=profile.user_id,
-                timeframes=profile.analysis_config.default_timeframes,
-                mcp=mcp,
-            )
-            cl.user_session.set("last_snapshot", snapshot)
-            await save_coin_context(asset.symbol)
+        await bus.send_step_output("Context Snapshot", f"Pulling snapshot for {asset.symbol}...")
+        snapshot = await build_snapshot(
+            asset=asset.symbol,
+            user_id=profile.user_id,
+            timeframes=profile.analysis_config.default_timeframes,
+            mcp=mcp,
+        )
+        session.set("last_snapshot", snapshot)
+        await save_coin_context(asset.symbol)
 
-    trade_agent: BaseAgent = cl.user_session.get("trade_agent")
+    trade_agent: BaseAgent = session.get("trade_agent")
 
     try:
         await send_request_state(
@@ -1849,22 +1811,19 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile, params: dict | N
             request_kind=request_kind,
             request_id=request_id,
         )
-        async with cl.Step(name=trade_agent.persona_name, type="llm") as step:
-            step.output = f"{trade_agent.persona_name} analyzing snapshot..."
-            plan = await trade_agent.generate_plan(snapshot, profile)
+        await bus.send_step_output(trade_agent.persona_name, f"{trade_agent.persona_name} analyzing snapshot...")
+        plan = await trade_agent.generate_plan(snapshot, profile)
     except RuntimeError as exc:
-        await cl.Message(
-            content=f"**Agent error:** {exc}",
-        ).send()
+        await bus.send_message(f"**Agent error:** {exc}")
         return
     except Exception as exc:
-        await cl.Message(
-            content=f"**Agent error:** Failed to generate trade plan — {type(exc).__name__}: {exc}",
-        ).send()
+        await bus.send_message(
+            f"**Agent error:** Failed to generate trade plan — {type(exc).__name__}: {exc}"
+        )
         return
 
-    cl.user_session.set("pending_plan", plan)
-    setups: dict = cl.user_session.get("trade_setups", {})
+    session.set("pending_plan", plan)
+    setups: dict = session.get("trade_setups", {})
     now_iso = datetime.now(timezone.utc).isoformat()
     first_entry = plan.entries[0].price if plan.entries else None
     first_tp = plan.take_profits[0].price if plan.take_profits else None
@@ -1887,7 +1846,7 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile, params: dict | N
         "planData": plan.model_dump(mode="json"),
         "_setup_version": 1,
     }
-    cl.user_session.set("trade_setups", setups)
+    session.set("trade_setups", setups)
     await save_coin_context(asset.symbol)
     await send_request_state(
         "Preparing setup widgets",
@@ -1915,24 +1874,24 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile, params: dict | N
     confirm_html = render_confirm_html(confirm_data)
 
     actions = [
-        cl.Action(
-            name="confirm_execute",
-            label="Confirm & Execute",
-            payload={"value": plan.plan_id},
-            tooltip="Send this plan to the financial layer for execution",
-        ),
-        cl.Action(
-            name="show_trace",
-            label="Show Decision Trace",
-            payload={"value": plan.plan_id},
-            tooltip="See why the agent chose this setup",
-        ),
-        cl.Action(
-            name="cancel_plan",
-            label="Cancel",
-            payload={"value": plan.plan_id},
-            tooltip="Discard this plan",
-        ),
+        {
+            "name": "confirm_execute",
+            "label": "Confirm & Execute",
+            "payload": {"value": plan.plan_id},
+            "tooltip": "Send this plan to the financial layer for execution",
+        },
+        {
+            "name": "show_trace",
+            "label": "Show Decision Trace",
+            "payload": {"value": plan.plan_id},
+            "tooltip": "See why the agent chose this setup",
+        },
+        {
+            "name": "cancel_plan",
+            "label": "Cancel",
+            "payload": {"value": plan.plan_id},
+            "tooltip": "Discard this plan",
+        },
     ]
 
     await send_request_state(
@@ -1950,10 +1909,10 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile, params: dict | N
         request_id=request_id,
     )
     await send_widget(confirm_html, "CONFIRM", asset.symbol)
-    await cl.Message(
-        content="**Ready for execution.** Review the setup above, then confirm or cancel.",
-        actions=actions,
-    ).send()
+    await bus.ask_action(
+        "**Ready for execution.** Review the setup above, then confirm or cancel.",
+        actions,
+    )
     await send_request_state(
         "Trade setup ready",
         status="done",
@@ -1967,7 +1926,7 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile, params: dict | N
 async def handle_status(params: dict | None = None):
     """Show status of all active positions for this asset."""
     request_id, request_kind = _request_meta(params, "status")
-    asset: Asset | None = cl.user_session.get("asset")
+    asset: Asset | None = session.get("asset")
     symbol = asset.symbol if asset else ""
     await send_request_state(
         "Collecting context",
@@ -1975,7 +1934,7 @@ async def handle_status(params: dict | None = None):
         request_kind=request_kind,
         request_id=request_id,
     )
-    positions: dict = cl.user_session.get("positions", {})
+    positions: dict = session.get("positions", {})
 
     if not positions:
         await send_flow_state(
@@ -1984,7 +1943,7 @@ async def handle_status(params: dict | None = None):
             asset_symbol=symbol,
             context="no active positions",
         )
-        await cl.Message(content="No active positions for this asset.").send()
+        await bus.send_message("No active positions for this asset.")
         await send_request_state(
             "Analysis ready",
             status="done",
@@ -2029,9 +1988,8 @@ async def handle_global_feed(params: dict | None = None):
         request_kind=request_kind,
         request_id=request_id,
     )
-    async with cl.Step(name="Global Feed", type="tool") as step:
-        step.output = "Loading global feed..."
-        feed_items = await mcp.get_global_feed()
+    await bus.send_step_output("Global Feed", "Loading global feed...")
+    feed_items = await mcp.get_global_feed()
 
     first_setup_asset = ""
     total = len(feed_items)
@@ -2062,28 +2020,26 @@ async def handle_global_feed(params: dict | None = None):
         elif item["type"] == "SETUP":
             if not first_setup_asset:
                 first_setup_asset = card.asset
-            await cl.Message(
-                content=(
-                    f"**SETUP** — {card.asset} {card.side} — {item['age']}\n\n"
-                    f'"{card.thesis_short}"\n'
-                    f"Entry: ${card.entry_price:,.0f} | SL: {card.sl_pct}%\n"
-                    f"Conf: {card.confidence}"
-                ),
-            ).send()
+            await bus.send_message(
+                f"**SETUP** — {card.asset} {card.side} — {item['age']}\n\n"
+                f'"{card.thesis_short}"\n'
+                f"Entry: ${card.entry_price:,.0f} | SL: {card.sl_pct}%\n"
+                f"Conf: {card.confidence}"
+            )
 
-    actions: list[cl.Action] = []
+    actions: list[dict] = []
     if first_setup_asset:
         actions.append(
-            cl.Action(
-                name="apply_setup",
-                label="Apply Order",
-                payload={"value": first_setup_asset},
-                tooltip="Apply this setup to the order panel",
-            )
+            {
+                "name": "apply_setup",
+                "label": "Apply Order",
+                "payload": {"value": first_setup_asset},
+                "tooltip": "Apply this setup to the order panel",
+            }
         )
 
     if actions:
-        await cl.Message(content="Apply setup to order panel?", actions=actions).send()
+        await bus.ask_action("Apply setup to order panel?", actions)
     await send_request_state(
         "Analysis ready",
         status="done",
@@ -2156,9 +2112,9 @@ async def handle_natural_language(
     request_id, request_kind = _request_meta(params, "follow_up")
     token_match = re.search(r"\b(btc|eth|sol|bnb|arb)\b", lowered)
     target_asset = KNOWN_ASSETS.get(token_match.group(1).upper(), asset) if token_match else asset
-    pending_plan = cl.user_session.get("pending_plan")
-    setups: dict = cl.user_session.get("trade_setups", {}) or {}
-    positions: dict = cl.user_session.get("positions", {}) or {}
+    pending_plan = session.get("pending_plan")
+    setups: dict = session.get("trade_setups", {}) or {}
+    positions: dict = session.get("positions", {}) or {}
 
     help_phrases = [
         "what can you do",
@@ -2218,11 +2174,11 @@ async def handle_natural_language(
                 removed += 1
                 continue
             kept[pos_id] = pos
-        cl.user_session.set("positions", kept)
+        session.set("positions", kept)
         await save_coin_context(target_asset.symbol)
-        await cl.Message(
-            content=f"Cancelled tracking for {removed} active order(s) on {target_asset.symbol}."
-        ).send()
+        await bus.send_message(
+            f"Cancelled tracking for {removed} active order(s) on {target_asset.symbol}."
+        )
         await send_request_state(
             "Done",
             status="done",
@@ -2240,14 +2196,12 @@ async def handle_natural_language(
                 profile,
                 {"__request_id": request_id, "__request_kind": "modify_setup"},
             )
-            await cl.Message(
-                content=(
-                    "Modify flow detected. Review trace above and use"
-                    " setup actions (Confirm / Cancel / Close Setup)."
-                )
-            ).send()
+            await bus.send_message(
+                "Modify flow detected. Review trace above and use"
+                " setup actions (Confirm / Cancel / Close Setup)."
+            )
         else:
-            await cl.Message(content="No active setup to modify for this asset.").send()
+            await bus.send_message("No active setup to modify for this asset.")
         await send_request_state(
             "Done",
             status="done",
@@ -2263,11 +2217,11 @@ async def handle_natural_language(
         if latest_id:
             cancelled = await setup_manager.cancel_setup(latest_id, source="natural_language")
             if cancelled:
-                await cl.Message(content=f"Setup `{latest_id}` cancelled.").send()
+                await bus.send_message(f"Setup `{latest_id}` cancelled.")
             else:
-                await cl.Message(content="Setup already in terminal state.").send()
+                await bus.send_message("Setup already in terminal state.")
         else:
-            await cl.Message(content="No active setup to cancel.").send()
+            await bus.send_message("No active setup to cancel.")
         await send_request_state(
             "Done",
             status="done",
@@ -2322,14 +2276,14 @@ async def handle_natural_language(
             )
             # Build context from recent widgets and session state
             widget_context_parts = []
-            last_snapshot = cl.user_session.get("last_snapshot")
+            last_snapshot = session.get("last_snapshot")
             if last_snapshot:
                 widget_context_parts.append(
                     f"Last snapshot for {last_snapshot.asset}: "
                     f"technical={json.dumps(last_snapshot.technical, default=str)[:500]}, "
                     f"risk_flags={last_snapshot.risk_flags}"
                 )
-            pipeline_summary = cl.user_session.get("pipeline_summary")
+            pipeline_summary = session.get("pipeline_summary")
             if pipeline_summary:
                 widget_context_parts.append(
                     f"Last pipeline: {pipeline_summary.get('scenario', '')} "
@@ -2351,7 +2305,7 @@ async def handle_natural_language(
                 widget_context,
             )
             if answer:
-                await cl.Message(content=answer).send()
+                await bus.send_message(answer)
                 await send_request_state(
                     "Follow-up ready",
                     status="done",
@@ -2362,12 +2316,10 @@ async def handle_natural_language(
                 )
                 return
 
-        await cl.Message(
-            content=(
-                "I couldn't fully map that to a command, but I kept your current flow context. "
-                "Try a direct action like `orders ETH`, `modify plan`, `cancel all ETH`, or `plan`."
-            )
-        ).send()
+        await bus.send_message(
+            "I couldn't fully map that to a command, but I kept your current flow context. "
+            "Try a direct action like `orders ETH`, `modify plan`, `cancel all ETH`, or `plan`."
+        )
         await send_request_state(
             "Follow-up ready",
             status="done",
@@ -2449,7 +2401,7 @@ async def handle_quick_research(asset: Asset, profile: UserProfile, params: dict
             status="failed",
             error=type(exc).__name__,
         )
-        await cl.Message(content=f"Quick research pipeline failed: {type(exc).__name__}").send()
+        await bus.send_message(f"Quick research pipeline failed: {type(exc).__name__}")
         return
     total = max(1, len(run.widget_payloads))
     order = ["MARKET_MOOD", "NARRATIVE_PULSE"]
@@ -2515,7 +2467,7 @@ async def handle_quick_research(asset: Asset, profile: UserProfile, params: dict
         }
         summary = await mcp.generate_summary("QUICK_RESEARCH", token, summary_context)
         if summary:
-            await cl.Message(content=summary).send()
+            await bus.send_message(summary)
 
 
 async def handle_risk_overview(asset: Asset, profile: UserProfile, params: dict):
@@ -2540,7 +2492,7 @@ async def handle_risk_overview(asset: Asset, profile: UserProfile, params: dict)
             status="failed",
             error=type(exc).__name__,
         )
-        await cl.Message(content=f"Risk overview pipeline failed: {type(exc).__name__}").send()
+        await bus.send_message(f"Risk overview pipeline failed: {type(exc).__name__}")
         return
 
     card = run.widget_payloads.get("PORTFOLIO_ANALYSIS")
@@ -2558,17 +2510,17 @@ async def handle_risk_overview(asset: Asset, profile: UserProfile, params: dict)
         await send_widget(render_portfolio_analysis_html(card), "PORTFOLIO_ANALYSIS", asset.symbol)
 
     if card is not None and card.rebalance_suggestions:
-        await cl.Message(
-            content="Want to execute the suggested rebalance?",
-            actions=[
-                cl.Action(
-                    name="quick_action",
-                    label="Execute Rebalance",
-                    payload={"value": "rebalance"},
-                ),
-                cl.Action(name="dismiss", label="Not now", payload={"value": "dismiss"}),
+        await bus.ask_action(
+            "Want to execute the suggested rebalance?",
+            [
+                {
+                    "name": "quick_action",
+                    "label": "Execute Rebalance",
+                    "payload": {"value": "rebalance"},
+                },
+                {"name": "dismiss", "label": "Not now", "payload": {"value": "dismiss"}},
             ],
-        ).send()
+        )
 
     await send_request_state(
         stage_by_widget.get("RISK_WARNING", "Building risk warnings"),
@@ -2642,9 +2594,9 @@ async def handle_pre_trade(asset: Asset, profile: UserProfile, params: dict):
         asset_symbol=asset.symbol,
     )
 
-    trade_agent: BaseAgent = cl.user_session.get("trade_agent")
+    trade_agent: BaseAgent = session.get("trade_agent")
     if not trade_agent:
-        await cl.Message(content="Trade agent not initialized.").send()
+        await bus.send_message("Trade agent not initialized.")
         return
 
     plan = chat_pipeline.planner.build("pre_trade")
@@ -2668,22 +2620,22 @@ async def handle_pre_trade(asset: Asset, profile: UserProfile, params: dict):
             status="failed",
             error=type(exc).__name__,
         )
-        await cl.Message(content=f"Pre-trade pipeline failed: {type(exc).__name__}").send()
+        await bus.send_message(f"Pre-trade pipeline failed: {type(exc).__name__}")
         return
 
     snapshot = run.widget_payloads.get("SNAPSHOT")
     trade_plan = run.widget_payloads.get("SETUP")
     if snapshot is None or trade_plan is None:
-        await cl.Message(content="Pre-trade pipeline failed to produce required outputs.").send()
+        await bus.send_message("Pre-trade pipeline failed to produce required outputs.")
         return
 
     snapshot = validate_widget_payload("SNAPSHOT", snapshot)
     trade_plan = validate_widget_payload("SETUP", trade_plan)
 
-    cl.user_session.set("last_snapshot", snapshot)
-    cl.user_session.set("pending_plan", trade_plan)
+    session.set("last_snapshot", snapshot)
+    session.set("pending_plan", trade_plan)
 
-    setups: dict = cl.user_session.get("trade_setups", {})
+    setups: dict = session.get("trade_setups", {})
     now_iso = datetime.now(timezone.utc).isoformat()
     first_entry = trade_plan.entries[0].price if trade_plan.entries else None
     first_tp = trade_plan.take_profits[0].price if trade_plan.take_profits else None
@@ -2706,7 +2658,7 @@ async def handle_pre_trade(asset: Asset, profile: UserProfile, params: dict):
         "planData": trade_plan.model_dump(mode="json"),
         "_setup_version": 1,
     }
-    cl.user_session.set("trade_setups", setups)
+    session.set("trade_setups", setups)
     await save_coin_context(asset.symbol)
 
     await send_request_state(
@@ -2752,29 +2704,29 @@ async def handle_pre_trade(asset: Asset, profile: UserProfile, params: dict):
     await send_widget(render_confirm_html(confirm_data), "CONFIRM", asset.symbol)
 
     actions = [
-        cl.Action(
-            name="confirm_execute",
-            label="Confirm & Execute",
-            payload={"value": trade_plan.plan_id},
-            tooltip="Send this plan to the financial layer for execution",
-        ),
-        cl.Action(
-            name="show_trace",
-            label="Show Decision Trace",
-            payload={"value": trade_plan.plan_id},
-            tooltip="See why the agent chose this setup",
-        ),
-        cl.Action(
-            name="cancel_plan",
-            label="Cancel",
-            payload={"value": trade_plan.plan_id},
-            tooltip="Discard this plan",
-        ),
+        {
+            "name": "confirm_execute",
+            "label": "Confirm & Execute",
+            "payload": {"value": trade_plan.plan_id},
+            "tooltip": "Send this plan to the financial layer for execution",
+        },
+        {
+            "name": "show_trace",
+            "label": "Show Decision Trace",
+            "payload": {"value": trade_plan.plan_id},
+            "tooltip": "See why the agent chose this setup",
+        },
+        {
+            "name": "cancel_plan",
+            "label": "Cancel",
+            "payload": {"value": trade_plan.plan_id},
+            "tooltip": "Discard this plan",
+        },
     ]
-    await cl.Message(
-        content="**Pre-trade package ready.** Review snapshot and setup, then confirm or cancel.",
-        actions=actions,
-    ).send()
+    await bus.ask_action(
+        "**Pre-trade package ready.** Review snapshot and setup, then confirm or cancel.",
+        actions,
+    )
 
     assembly_ms = int((time.perf_counter() - t_asm) * 1000)
     logger.info(
@@ -2821,11 +2773,9 @@ async def handle_confirm_execute_template(asset: Asset, profile: UserProfile, pa
         request_id=request_id,
         asset_symbol=asset.symbol,
     )
-    plan = cl.user_session.get("pending_plan")
+    plan = session.get("pending_plan")
     if not plan:
-        await cl.Message(
-            content="No pending plan to execute. Try asking for a trade setup first."
-        ).send()
+        await bus.send_message("No pending plan to execute. Try asking for a trade setup first.")
         await send_request_state(
             "Done",
             status="done",
@@ -2859,7 +2809,7 @@ async def handle_cancel_orders_template(asset: Asset, profile: UserProfile, para
     """Template: cancel orders for an asset."""
     token = params.get("token", asset.symbol).upper()
     await handle_orders_status(asset, profile, params)
-    await cl.Message(content=f"Order cancellation for {token} — coming in next release.").send()
+    await bus.send_message(f"Order cancellation for {token} — coming in next release.")
 
 
 async def handle_position_management(asset: Asset, profile: UserProfile, params: dict):
@@ -2878,9 +2828,8 @@ async def handle_level_monitoring(asset: Asset, profile: UserProfile, params: di
         request_id=request_id,
         asset_symbol=asset.symbol,
     )
-    async with cl.Step(name="Levels", type="tool") as step:
-        step.output = f"Fetching key levels for {asset.symbol}..."
-        card = await mcp.get_levels(asset.symbol)
+    await bus.send_step_output("Levels", f"Fetching key levels for {asset.symbol}...")
+    card = await mcp.get_levels(asset.symbol)
 
     html = render_levels_html(card)
     await send_request_state(
@@ -2891,7 +2840,7 @@ async def handle_level_monitoring(asset: Asset, profile: UserProfile, params: di
         asset_symbol=asset.symbol,
     )
     await send_widget(html, "LEVELS", asset.symbol)
-    await cl.Message(content="Level alert system — coming in next release.").send()
+    await bus.send_message("Level alert system — coming in next release.")
     await send_request_state(
         "Done",
         status="done",
@@ -2920,13 +2869,11 @@ async def handle_analysis_only(asset: Asset, profile: UserProfile, params: dict)
         profile,
         {"__request_id": request_id, "__request_kind": request_kind},
     )
-    await cl.Message(
-        content=(
-            "Analysis complete. This is **analysis-only mode** — "
-            "no orders will be placed.\n\n"
-            "Export or save these levels for your own execution."
-        ),
-    ).send()
+    await bus.send_message(
+        "Analysis complete. This is **analysis-only mode** — "
+        "no orders will be placed.\n\n"
+        "Export or save these levels for your own execution."
+    )
 
 
 # Template name -> handler mapping (all 25 user-triggerable templates)

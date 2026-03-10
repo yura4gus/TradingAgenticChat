@@ -20,7 +20,7 @@ from __future__ import annotations
 import asyncio
 import os
 
-import chainlit as cl
+from chat.session_adapter import session
 
 from agents.factory import create_agent
 from agents.position_agent import PositionAgent
@@ -128,10 +128,10 @@ rate_limiter = _LegacyRateLimiter()
 def _get_user_id() -> str:
     """Return a stable user_id for the current Chainlit session."""
     try:
-        uid = cl.user_session.get("user_id")
+        uid = session.get("user_id")
         if uid:
             return uid
-        user = cl.user_session.get("user")
+        user = session.get("user")
         if user and hasattr(user, "identifier"):
             return user.identifier
     except Exception:
@@ -156,13 +156,13 @@ async def rate_limit_allowed(user_id: str) -> bool:
 def get_coin_session(symbol: str) -> CoinSession:
     """Return the CoinSession for *symbol*, creating it lazily if needed.
 
-    All CoinSessions are stored in ``cl.user_session["coin_sessions"]``.
+    All CoinSessions are stored in ``session["coin_sessions"]``.
     """
     symbol = symbol.upper()
-    sessions: dict[str, CoinSession] = cl.user_session.get("coin_sessions") or {}
+    sessions: dict[str, CoinSession] = session.get("coin_sessions") or {}
     if symbol not in sessions:
         sessions[symbol] = CoinSession(symbol=symbol)
-        cl.user_session.set("coin_sessions", sessions)
+        session.set("coin_sessions", sessions)
     return sessions[symbol]
 
 
@@ -172,24 +172,24 @@ def get_active_coin_session() -> CoinSession:
     Falls back to creating a session for ``DEFAULT_ASSET_SYMBOL`` if no
     asset is set in the Chainlit session.
     """
-    asset: Asset | None = cl.user_session.get("asset")
+    asset: Asset | None = session.get("asset")
     symbol = asset.symbol if asset else DEFAULT_ASSET_SYMBOL
     return get_coin_session(symbol)
 
 
 def _sync_coin_session_to_flat(cs: CoinSession) -> None:
-    """Sync CoinSession fields into flat cl.user_session keys.
+    """Sync CoinSession fields into flat session keys.
 
     This backward-compatibility shim keeps existing handler code working
     while we incrementally migrate callers to use CoinSession directly.
     """
-    cl.user_session.set("positions", cs.positions)
-    cl.user_session.set("last_snapshot", cs.last_snapshot)
-    cl.user_session.set("pending_plan", cs.pending_plan)
-    cl.user_session.set("trade_setups", cs.trade_setups)
-    cl.user_session.set("request_state", cs.request_state)
-    cl.user_session.set("flow_state", cs.flow_state)
-    cl.user_session.set("pipeline_summary", cs.pipeline_summary)
+    session.set("positions", cs.positions)
+    session.set("last_snapshot", cs.last_snapshot)
+    session.set("pending_plan", cs.pending_plan)
+    session.set("trade_setups", cs.trade_setups)
+    session.set("request_state", cs.request_state)
+    session.set("flow_state", cs.flow_state)
+    session.set("pipeline_summary", cs.pipeline_summary)
 
     # Keep legacy by_coin dicts in sync for any code that still reads them
     _sync_by_coin_dict("request_states_by_coin", cs.symbol, cs.request_state)
@@ -197,31 +197,31 @@ def _sync_coin_session_to_flat(cs: CoinSession) -> None:
     _sync_by_coin_dict("setup_states_by_coin", cs.symbol, cs.setup_state)
     _sync_by_coin_dict("state_events_by_coin", cs.symbol, cs.state_events)
     # Pipeline summaries are a list
-    summaries_by_coin = cl.user_session.get("pipeline_summaries_by_coin", {}) or {}
+    summaries_by_coin = session.get("pipeline_summaries_by_coin", {}) or {}
     summaries_by_coin[cs.symbol] = cs.pipeline_summaries
-    cl.user_session.set("pipeline_summaries_by_coin", summaries_by_coin)
+    session.set("pipeline_summaries_by_coin", summaries_by_coin)
 
 
 def _sync_by_coin_dict(key: str, symbol: str, value: object) -> None:
     """Helper to update a single by_coin dict entry."""
-    by_coin = cl.user_session.get(key, {}) or {}
+    by_coin = session.get(key, {}) or {}
     by_coin[symbol] = value
-    cl.user_session.set(key, by_coin)
+    session.set(key, by_coin)
 
 
 def _sync_flat_to_coin_session(cs: CoinSession) -> None:
-    """Capture flat cl.user_session keys back into the CoinSession.
+    """Capture flat session keys back into the CoinSession.
 
     Called before saving, so any state written by legacy code (which still
     uses flat keys) is captured into the CoinSession object.
     """
-    active_asset: Asset | None = cl.user_session.get("asset")
+    active_asset: Asset | None = session.get("asset")
     is_active = bool(active_asset and active_asset.symbol == cs.symbol)
     if is_active:
-        cs.positions = cl.user_session.get("positions", {}) or {}
-        cs.last_snapshot = cl.user_session.get("last_snapshot")
-        cs.pending_plan = cl.user_session.get("pending_plan")
-        cs.trade_setups = cl.user_session.get("trade_setups", {}) or {}
+        cs.positions = session.get("positions", {}) or {}
+        cs.last_snapshot = session.get("last_snapshot")
+        cs.pending_plan = session.get("pending_plan")
+        cs.trade_setups = session.get("trade_setups", {}) or {}
 
     # Always sync by_coin state (handlers update these directly)
     by_coin_keys = {
@@ -230,15 +230,15 @@ def _sync_flat_to_coin_session(cs: CoinSession) -> None:
         "setup_states_by_coin": "setup_state",
     }
     for by_coin_key, attr in by_coin_keys.items():
-        by_coin = cl.user_session.get(by_coin_key, {}) or {}
+        by_coin = session.get(by_coin_key, {}) or {}
         if cs.symbol in by_coin:
             setattr(cs, attr, by_coin[cs.symbol])
 
-    events_by_coin = cl.user_session.get("state_events_by_coin", {}) or {}
+    events_by_coin = session.get("state_events_by_coin", {}) or {}
     if cs.symbol in events_by_coin:
         cs.state_events = events_by_coin[cs.symbol]
 
-    summaries_by_coin = cl.user_session.get("pipeline_summaries_by_coin", {}) or {}
+    summaries_by_coin = session.get("pipeline_summaries_by_coin", {}) or {}
     if cs.symbol in summaries_by_coin:
         cs.pipeline_summaries = summaries_by_coin[cs.symbol]
 
@@ -246,7 +246,7 @@ def _sync_flat_to_coin_session(cs: CoinSession) -> None:
 async def save_coin_context(symbol: str | None = None) -> None:
     """Persist current session state for a coin via CoinSession."""
     if symbol is None:
-        asset: Asset | None = cl.user_session.get("asset")
+        asset: Asset | None = session.get("asset")
         if not asset:
             return
         symbol = asset.symbol
@@ -265,9 +265,9 @@ async def restore_coin_context(symbol: str) -> None:
         cs = CoinSession.from_dict(symbol, ctx)
 
         # Store in the sessions registry
-        sessions: dict[str, CoinSession] = cl.user_session.get("coin_sessions") or {}
+        sessions: dict[str, CoinSession] = session.get("coin_sessions") or {}
         sessions[symbol] = cs
-        cl.user_session.set("coin_sessions", sessions)
+        session.set("coin_sessions", sessions)
 
         # Sync to flat keys for backward compatibility
         _sync_coin_session_to_flat(cs)
@@ -276,7 +276,7 @@ async def restore_coin_context(symbol: str) -> None:
 async def update_profile(profile: UserProfile) -> None:
     """Update profile in session, storage backend, and PostgreSQL."""
     user_id = _get_user_id()
-    cl.user_session.set("profile", profile)
+    session.set("profile", profile)
     await _backend.set_profile(user_id, profile)
 
     # Persist to PostgreSQL (if configured)
@@ -301,7 +301,7 @@ async def get_global_profile() -> UserProfile | None:
     """
     # 1. Check Chainlit session (fastest)
     try:
-        profile = cl.user_session.get("profile")
+        profile = session.get("profile")
         if profile:
             return profile
     except Exception:
@@ -386,20 +386,20 @@ def _attach_llm_research(llm: LLMProvider) -> None:
 def init_session_services(asset: Asset) -> None:
     """Initialize session-scoped services (LLM, agents, financial layer)."""
     llm = create_llm()
-    cl.user_session.set("llm", llm)
-    cl.user_session.set("asset", asset)
-    cl.user_session.set("chat_mode", "welcome")
-    cl.user_session.set("position_agent", PositionAgent())
+    session.set("llm", llm)
+    session.set("asset", asset)
+    session.set("chat_mode", "welcome")
+    session.set("position_agent", PositionAgent())
 
     # Initialize coin_sessions registry and active CoinSession
-    if cl.user_session.get("coin_sessions") is None:
-        cl.user_session.set("coin_sessions", {})
+    if session.get("coin_sessions") is None:
+        session.set("coin_sessions", {})
     cs = get_coin_session(asset.symbol)
     # Sync flat keys from CoinSession for backward compatibility
-    if cl.user_session.get("trade_setups") is None:
-        cl.user_session.set("trade_setups", cs.trade_setups)
+    if session.get("trade_setups") is None:
+        session.set("trade_setups", cs.trade_setups)
 
-    cl.user_session.set(
+    session.set(
         "financial_layer",
         FinancialLayer(
             base_url=os.environ.get("FINANCIAL_LAYER_URL", ""),
@@ -412,6 +412,6 @@ def init_session_services(asset: Asset) -> None:
 
 def init_agent(profile: UserProfile) -> None:
     """Create persona-based agent from profile and store in session."""
-    llm = cl.user_session.get("llm")
+    llm = session.get("llm")
     agent = create_agent(profile, llm=llm)
-    cl.user_session.set("trade_agent", agent)
+    session.set("trade_agent", agent)

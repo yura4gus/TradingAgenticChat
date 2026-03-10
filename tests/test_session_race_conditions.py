@@ -47,7 +47,31 @@ def chainlit_mock():
         return msg
 
     cl.Message = _message_factory
-    return cl
+
+    step_mock = MagicMock()
+    step_mock.__aenter__ = AsyncMock(return_value=step_mock)
+    step_mock.__aexit__ = AsyncMock(return_value=False)
+    cl.Step = MagicMock(return_value=step_mock)
+
+    # Keep mock in sys.modules for the test's lifetime
+    # (session_adapter/message_bus do lazy imports at call time)
+    prev_cl = sys.modules.get("chainlit")
+    sys.modules["chainlit"] = cl
+    # Clear adapter/bus caches so they pick up the mock
+    for mod_name in list(sys.modules):
+        if mod_name.startswith("chat."):
+            sys.modules.pop(mod_name, None)
+
+    yield cl
+
+    # Cleanup
+    for mod_name in list(sys.modules):
+        if mod_name.startswith("chat."):
+            sys.modules.pop(mod_name, None)
+    if prev_cl is not None:
+        sys.modules["chainlit"] = prev_cl
+    else:
+        sys.modules.pop("chainlit", None)
 
 
 def _load_actions(chainlit_mock):
@@ -320,9 +344,7 @@ def test_buffer_state_event_handles_concurrent_writes(chainlit_mock):
     """_buffer_state_event should not lose events under concurrent appends."""
     sys.modules.pop("chat.handlers", None)
     sys.modules.pop("chat.session_state", None)
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setitem(sys.modules, "chainlit", chainlit_mock)
-        handlers = importlib.import_module("chat.handlers")
+    handlers = importlib.import_module("chat.handlers")
 
     store = chainlit_mock._store
     store["state_events_by_coin"] = {}
@@ -346,9 +368,7 @@ def test_save_coin_context_not_called_on_progress_update(chainlit_mock):
     """send_request_state should NOT call save_coin_context for in_progress updates."""
     sys.modules.pop("chat.handlers", None)
     sys.modules.pop("chat.session_state", None)
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setitem(sys.modules, "chainlit", chainlit_mock)
-        handlers = importlib.import_module("chat.handlers")
+    handlers = importlib.import_module("chat.handlers")
 
     store = chainlit_mock._store
     store["asset"] = SimpleNamespace(symbol="ETH")
@@ -372,9 +392,7 @@ def test_save_coin_context_called_on_done_status(chainlit_mock):
     """send_request_state SHOULD call save_coin_context when status is done."""
     sys.modules.pop("chat.handlers", None)
     sys.modules.pop("chat.session_state", None)
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setitem(sys.modules, "chainlit", chainlit_mock)
-        handlers = importlib.import_module("chat.handlers")
+    handlers = importlib.import_module("chat.handlers")
 
     store = chainlit_mock._store
     store["asset"] = SimpleNamespace(symbol="ETH")

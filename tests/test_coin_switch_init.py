@@ -58,7 +58,33 @@ def chainlit_mock():
     cl.set_chat_profiles = _decorator
     cl.ChatProfile = MagicMock
     cl.Message = MagicMock()
-    return cl
+
+    step_mock = MagicMock()
+    step_mock.__aenter__ = AsyncMock(return_value=step_mock)
+    step_mock.__aexit__ = AsyncMock(return_value=False)
+    cl.Step = MagicMock(return_value=step_mock)
+
+    # Keep mock in sys.modules for the test's lifetime
+    # (session_adapter/message_bus do lazy imports at call time)
+    prev_cl = sys.modules.get("chainlit")
+    sys.modules["chainlit"] = cl
+    # Clear adapter/bus caches so they pick up the mock
+    for mod_name in list(sys.modules):
+        if mod_name.startswith("chat."):
+            sys.modules.pop(mod_name, None)
+    sys.modules.pop("app", None)
+
+    yield cl
+
+    # Cleanup
+    for mod_name in list(sys.modules):
+        if mod_name.startswith("chat."):
+            sys.modules.pop(mod_name, None)
+    sys.modules.pop("app", None)
+    if prev_cl is not None:
+        sys.modules["chainlit"] = prev_cl
+    else:
+        sys.modules.pop("chainlit", None)
 
 
 @pytest.fixture()

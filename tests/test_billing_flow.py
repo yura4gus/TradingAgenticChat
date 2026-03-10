@@ -67,17 +67,30 @@ def billing_module():
 
     cl.Message = _message_factory
 
+    # Keep chainlit mock in sys.modules for the test's lifetime
+    # (session_adapter does lazy imports at call time, not import time)
+    prev_cl = sys.modules.get("chainlit")
+    sys.modules["chainlit"] = cl
     sys.modules.pop("chat.billing", None)
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setitem(sys.modules, "chainlit", cl)
-        mod = importlib.import_module("chat.billing")
+    sys.modules.pop("chat.session_adapter", None)
+    sys.modules.pop("chat.message_bus", None)
+    mod = importlib.import_module("chat.billing")
 
     mod.update_profile = AsyncMock(side_effect=lambda p: store.__setitem__("profile", p))
     mod._emit_credits_state = AsyncMock()
     mod._persist_ledger = AsyncMock()
     mod.send_billing_ledger_state = AsyncMock()
 
-    return mod, store
+    yield mod, store
+
+    # Cleanup
+    sys.modules.pop("chat.billing", None)
+    sys.modules.pop("chat.session_adapter", None)
+    sys.modules.pop("chat.message_bus", None)
+    if prev_cl is not None:
+        sys.modules["chainlit"] = prev_cl
+    else:
+        sys.modules.pop("chainlit", None)
 
 
 def test_charge_task_is_idempotent(billing_module):
