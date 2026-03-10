@@ -12,13 +12,7 @@ export default defineConfig(({ mode }) => {
         "@": path.resolve(__dirname, "./src"),
       },
     },
-    css: {
-      preprocessorOptions: {
-        scss: {
-          silenceDeprecations: ["legacy-js-api"],
-        },
-      },
-    },
+    css: {},
     build: {
       outDir: isEmbed ? "dist/embed" : "dist",
       sourcemap: true,

@@ -86,9 +86,10 @@ def sample_profile() -> UserProfile:
 def _load_app(chainlit_mock):
     sys.modules.pop("app", None)
     sys.modules.pop("chat.actions", None)
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setitem(sys.modules, "chainlit", chainlit_mock)
-        return importlib.import_module("app")
+    sys.modules.pop("chat.setup_manager", None)
+    # Keep chainlit mock in sys.modules so lazy imports resolve at call time
+    sys.modules["chainlit"] = chainlit_mock
+    return importlib.import_module("app")
 
 
 def test_route_unknown_uses_context_hint_not_help(chainlit_mock, sample_profile):
@@ -98,9 +99,13 @@ def test_route_unknown_uses_context_hint_not_help(chainlit_mock, sample_profile)
     app._send_help_message = AsyncMock()
     app.handle_natural_language = AsyncMock()
 
-    asyncio.run(app._route_command("hm maybe later", sample_profile, asset))
+    asyncio.run(app._route_command("hm maybe later", sample_profile, asset, request_id="test-req"))
 
-    app.handle_natural_language.assert_awaited_once_with("hm maybe later", asset, sample_profile)
+    app.handle_natural_language.assert_awaited_once()
+    call_args = app.handle_natural_language.call_args
+    assert call_args[0][0] == "hm maybe later"
+    assert call_args[0][1] == asset
+    assert call_args[0][2] == sample_profile
     app._send_help_message.assert_not_awaited()
 
 
@@ -111,7 +116,7 @@ def test_route_help_intent_short_circuit(chainlit_mock, sample_profile):
     app._send_help_message = AsyncMock()
     app.handle_natural_language = AsyncMock()
 
-    asyncio.run(app._route_command("what can you do", sample_profile, asset))
+    asyncio.run(app._route_command("what can you do", sample_profile, asset, request_id="test-req"))
 
     app._send_help_message.assert_awaited_once()
     app.handle_natural_language.assert_not_awaited()
@@ -123,16 +128,19 @@ def test_route_context_cancel_in_setup_flow(chainlit_mock, sample_profile):
 
     chainlit_mock._store["flow_state"] = {"flow": "setup_flow"}
     chainlit_mock._store["trade_setups"] = {
-        "setup-1": {"status": "active", "executionStatus": "running"}
+        "setup-1": {"status": "active", "executionStatus": "running", "asset": "ETH"}
     }
 
-    app.save_coin_context = AsyncMock()
-    app.send_setup_state = AsyncMock()
+    # Mock the storage backend to avoid actual persistence
+    import chat.session_state as ss
+    ss._backend = MagicMock()
+    ss._backend.save_coin_context = AsyncMock()
+    ss._backend.restore_coin_context = AsyncMock(return_value={})
 
-    asyncio.run(app._route_command("cancel", sample_profile, asset))
+    asyncio.run(app._route_command("cancel", sample_profile, asset, request_id="test-req"))
 
     setups = chainlit_mock._store["trade_setups"]
     assert setups["setup-1"]["status"] == "cancelled"
     assert setups["setup-1"]["executionStatus"] == "cancelled"
-    app.save_coin_context.assert_awaited_once_with("ETH")
-    app.send_setup_state.assert_awaited_once_with("ETH")
+    # Verify _setup_version was bumped (SetupManager always bumps)
+    assert setups["setup-1"].get("_setup_version", 0) >= 1

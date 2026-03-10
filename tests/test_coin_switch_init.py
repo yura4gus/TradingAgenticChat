@@ -106,6 +106,7 @@ async def test_coin_switch_does_not_emit_assistant_message_and_updates_asset(
     actions.save_coin_context = AsyncMock()
     actions.restore_coin_context = AsyncMock()
     actions.send_coin_state_replay = AsyncMock(return_value=0)
+    actions.send_full_hydration = AsyncMock(return_value=0)
     actions.send_credits_state = AsyncMock()
     actions.send_asset_state = AsyncMock()
 
@@ -122,7 +123,7 @@ async def test_coin_switch_does_not_emit_assistant_message_and_updates_asset(
     assert store["asset"].symbol == "BTC"
     actions.save_coin_context.assert_awaited_once_with("ETH")
     actions.restore_coin_context.assert_awaited_once_with("BTC")
-    actions.send_coin_state_replay.assert_awaited_once_with("BTC")
+    actions.send_full_hydration.assert_awaited_once_with("BTC")
     actions.send_asset_state.assert_awaited_once()
     assert chainlit_mock.Message.call_count == 0
 

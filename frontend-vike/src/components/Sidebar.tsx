@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import { truncate } from "@/lib/utils";
+import { DEFAULT_ASSET } from "@/lib/constants";
 
 /** Must match the key in ChatView.tsx. */
 const SESSIONS_KEY = "ratexai-chat-sessions";
@@ -56,7 +57,7 @@ export function Sidebar({
     if (messages.length > 0) {
       const firstUser = messages.find((m) => m.type === "user_message");
       const lastMsg = [...messages].reverse().find((m) => m.output?.trim());
-      const asset = activeAsset || "ETH";
+      const asset = activeAsset || DEFAULT_ASSET;
       const title = firstUser
         ? truncate(firstUser.output, 40)
         : `${asset} Chat`;

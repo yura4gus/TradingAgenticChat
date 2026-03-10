@@ -64,17 +64,15 @@ def _buffer_state_event(asset_symbol: str, payload: dict) -> None:
     if not symbol:
         return
     try:
+        from chat.session_state import get_coin_session
+
+        cs = get_coin_session(symbol)
+        cs.buffer_state_event(payload)
+        # Keep legacy by_coin dict in sync for backward compatibility
         by_coin = cl.user_session.get("state_events_by_coin") or {}
-        # Use setdefault to reduce read-modify-write race window:
-        # if another coroutine inserted the key between our get and set,
-        # we append to the existing list rather than replacing it.
         if not isinstance(by_coin, dict):
             by_coin = {}
-        items = by_coin.setdefault(symbol, [])
-        items.append(payload)
-        # Trim in-place to cap memory
-        if len(items) > 160:
-            by_coin[symbol] = items[-160:]
+        by_coin[symbol] = cs.state_events
         cl.user_session.set("state_events_by_coin", by_coin)
     except Exception:
         logger.debug("Failed to buffer state event for %s", symbol)
@@ -84,8 +82,10 @@ async def send_coin_state_replay(asset_symbol: str) -> int:
     symbol = (asset_symbol or "").upper()
     if not symbol:
         return 0
-    by_coin = cl.user_session.get("state_events_by_coin", {}) or {}
-    events = list(by_coin.get(symbol, []))
+    from chat.session_state import get_coin_session
+
+    cs = get_coin_session(symbol)
+    events = list(cs.state_events)
     for ev in events:
         payload = dict(ev)
         payload["event"] = str(payload.get("event", "state"))
@@ -95,6 +95,57 @@ async def send_coin_state_replay(asset_symbol: str) -> int:
 
 
 chat_pipeline = ChatPipeline()
+
+
+async def send_full_hydration(symbol: str) -> int:
+    """Replay widgets + state events for a coin — full session restore.
+
+    Returns the total number of items replayed (widgets + events).
+    Called after ``restore_coin_context()`` when switching coins.
+    """
+    from chat.session_state import get_coin_session
+
+    cs = get_coin_session(symbol)
+    replayed = 0
+
+    # 1. Replay cached widgets from the widget_stack
+    for widget in cs.widget_stack:
+        html = widget.get("html", "")
+        wtype = widget.get("widget_type", "")
+        wasset = widget.get("asset", symbol)
+        if html:
+            elements = [
+                cl.CustomElement(
+                    name="WidgetCard",
+                    props={"html": html, "widgetType": wtype, "asset": wasset},
+                    display="inline",
+                )
+            ]
+            await cl.Message(content=html, elements=elements).send()
+            replayed += 1
+
+    # 2. Replay state events (request/flow/setup/pipeline states)
+    replayed += await send_coin_state_replay(symbol)
+
+    # 3. Mark hydration complete
+    cs.hydration_state = "full"
+    payload = {
+        "event": "hydration_complete",
+        "assetSymbol": symbol,
+        "widgetCount": len(cs.widget_stack),
+        "eventCount": len(cs.state_events),
+    }
+    async with cl.Step(name="State", type="tool") as step:
+        _buffer_state_event(symbol, payload)
+        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
+
+    logger.info(
+        "Full hydration for %s: %d items replayed",
+        symbol,
+        replayed,
+    )
+    return replayed
+
 
 # ---------------------------------------------------------------------------
 # Unified process layer vocabulary
@@ -149,12 +200,28 @@ async def send_widget(html: str, widget_type: str = "", asset: str = ""):
         "Widget rendered",
         extra={"event": "widget_rendered", "widget_type": widget_type, "asset": asset},
     )
+
+    # Track in CoinSession widget_stack for hydration on coin switch
+    resolved_asset = (asset or "").upper()
+    if resolved_asset:
+        try:
+            from chat.session_state import get_coin_session
+
+            cs = get_coin_session(resolved_asset)
+            cs.append_widget({
+                "html": html,
+                "widget_type": widget_type,
+                "asset": resolved_asset,
+            })
+        except Exception:
+            logger.debug("Failed to track widget in CoinSession for %s", resolved_asset)
+
     elements = []
     if html:
         elements.append(
             cl.CustomElement(
                 name="WidgetCard",
-                props={"html": html, "widgetType": widget_type, "asset": (asset or "").upper()},
+                props={"html": html, "widgetType": widget_type, "asset": resolved_asset},
                 display="inline",
             )
         )
@@ -230,8 +297,13 @@ async def send_request_state(
         "updatedAt": now_iso,
     }
     cl.user_session.set("request_state", request_state)
-    by_coin = cl.user_session.get("request_states_by_coin", {}) or {}
     if resolved_symbol:
+        from chat.session_state import get_coin_session
+
+        cs = get_coin_session(resolved_symbol)
+        cs.request_state = request_state
+        # Keep legacy by_coin dict in sync
+        by_coin = cl.user_session.get("request_states_by_coin", {}) or {}
         by_coin[resolved_symbol] = request_state
         cl.user_session.set("request_states_by_coin", by_coin)
 
@@ -420,7 +492,9 @@ def _process_compact_status(stage: str) -> str:
 
 
 def _process_task_header(request_kind: str, asset_symbol: str) -> str:
-    asset = (asset_symbol or "ETH").upper()
+    from chat.session_state import DEFAULT_ASSET_SYMBOL
+
+    asset = (asset_symbol or DEFAULT_ASSET_SYMBOL).upper()
     spec = _PROCESS_STANDARD.get(request_kind or "", {})
     task = str(spec.get("task", "Processing {asset}"))
     return task.format(asset=asset)
@@ -577,8 +651,13 @@ async def send_flow_state(
     }
 
     cl.user_session.set("flow_state", payload)
-    by_coin = cl.user_session.get("flow_states_by_coin", {}) or {}
     if resolved_symbol:
+        from chat.session_state import get_coin_session
+
+        cs = get_coin_session(resolved_symbol)
+        cs.flow_state = payload
+        # Keep legacy by_coin dict in sync
+        by_coin = cl.user_session.get("flow_states_by_coin", {}) or {}
         by_coin[resolved_symbol] = payload
         cl.user_session.set("flow_states_by_coin", by_coin)
         try:
@@ -664,17 +743,19 @@ async def send_pipeline_summary(
     }
 
     cl.user_session.set("pipeline_summary", payload)
-    if persist:
+    if persist and symbol:
+        from chat.session_state import get_coin_session
+
+        cs = get_coin_session(symbol)
+        cs.append_pipeline_summary(payload)
+        # Keep legacy by_coin dict in sync
         by_coin = cl.user_session.get("pipeline_summaries_by_coin", {}) or {}
-        items = list(by_coin.get(symbol, []))
-        items.append(payload)
-        by_coin[symbol] = items[-20:]
+        by_coin[symbol] = cs.pipeline_summaries
         cl.user_session.set("pipeline_summaries_by_coin", by_coin)
-        if symbol:
-            try:
-                await save_coin_context(symbol)
-            except Exception:
-                logger.debug("Failed to persist pipeline summary for %s", symbol)
+        try:
+            await save_coin_context(symbol)
+        except Exception:
+            logger.debug("Failed to persist pipeline summary for %s", symbol)
 
     async with cl.Step(name="State", type="tool") as step:
         _buffer_state_event(symbol, payload)
@@ -777,8 +858,13 @@ async def send_setup_state(asset_symbol: str = "") -> None:
         "setups": compact,
     }
 
-    by_coin = cl.user_session.get("setup_states_by_coin", {}) or {}
     if resolved_symbol:
+        from chat.session_state import get_coin_session
+
+        cs = get_coin_session(resolved_symbol)
+        cs.setup_state = payload
+        # Keep legacy by_coin dict in sync
+        by_coin = cl.user_session.get("setup_states_by_coin", {}) or {}
         by_coin[resolved_symbol] = payload
         cl.user_session.set("setup_states_by_coin", by_coin)
         try:
@@ -2171,17 +2257,15 @@ async def handle_natural_language(
             asset_symbol=target_asset.symbol,
         )
     elif "cancel" in lowered and ("plan" in lowered or "setup" in lowered):
-        if pending_plan:
-            cl.user_session.set("pending_plan", None)
+        from chat.setup_manager import setup_manager
+
         latest_id = next(reversed(setups.keys()), None) if setups else None
         if latest_id:
-            setups[latest_id]["status"] = "cancelled"
-            setups[latest_id]["executionStatus"] = "cancelled"
-            setups[latest_id]["updatedAt"] = datetime.now(timezone.utc).isoformat()
-            cl.user_session.set("trade_setups", setups)
-            await save_coin_context(target_asset.symbol)
-            await send_setup_state(target_asset.symbol)
-            await cl.Message(content=f"Setup `{latest_id}` cancelled.").send()
+            cancelled = await setup_manager.cancel_setup(latest_id, source="natural_language")
+            if cancelled:
+                await cl.Message(content=f"Setup `{latest_id}` cancelled.").send()
+            else:
+                await cl.Message(content="Setup already in terminal state.").send()
         else:
             await cl.Message(content="No active setup to cancel.").send()
         await send_request_state(

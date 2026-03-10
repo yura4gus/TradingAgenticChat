@@ -54,6 +54,7 @@ from chat.intent_router import (
 )
 from chat.runtime_guard import validate_runtime_config
 from chat.session_state import (
+    DEFAULT_ASSET_SYMBOL,
     KNOWN_ASSETS,
     cleanup_session,
     credit_manager,
@@ -100,9 +101,16 @@ def _asset_from_text(text: str, fallback: Asset) -> Asset:
 
 
 async def _send_help_message() -> None:
+    """Context-aware help — shows commands relevant to the current flow state."""
     asset: Asset | None = cl.user_session.get("asset")
-    token = asset.symbol if asset else "ETH"
+    token = asset.symbol if asset else DEFAULT_ASSET_SYMBOL
 
+    flow_state = cl.user_session.get("flow_state") or {}
+    active_flow = str(flow_state.get("flow", "")).lower()
+    setups = cl.user_session.get("trade_setups", {}) or {}
+    positions = cl.user_session.get("positions", {}) or {}
+
+    # Base commands always shown
     commands = [
         ("Dashboard", "Auto-widget overview for current asset", "Free", "dashboard"),
         ("Market Mood", "Sentiment and momentum pulse", "1 cr", "market mood"),
@@ -128,8 +136,20 @@ async def _send_help_message() -> None:
         ("Reset Profile", "Re-run onboarding and profile setup", "Free", "reset profile"),
     ]
 
-    html = render_command_catalog_html(commands, asset=token, include_styles=True)
+    # Context-aware hints based on current state
+    context_hints: list[str] = []
+    if active_flow == "setup_flow":
+        has_active = any(s.get("status") in {"draft", "active"} for s in setups.values())
+        if has_active:
+            context_hints.append("You have an active setup — say **cancel setup** or **confirm**.")
+    if active_flow == "execution_flow":
+        context_hints.append("Execution in progress — say **cancel** to abort or wait for completion.")
+    if positions:
+        context_hints.append(f"You have {len(positions)} open position(s) — try **status** or **risk**.")
 
+    html = render_command_catalog_html(
+        commands, asset=token, include_styles=True, context_hints=context_hints,
+    )
     await send_widget(html, "COMMAND_CATALOG", token)
 
 
@@ -233,7 +253,7 @@ async def on_chat_start():
     elif chat_profile in KNOWN_ASSETS:
         asset_symbol = chat_profile
     else:
-        asset_symbol = "ETH"
+        asset_symbol = DEFAULT_ASSET_SYMBOL
     asset = KNOWN_ASSETS[asset_symbol]
 
     # Init session services (LLM, agents, financial layer)
@@ -732,15 +752,16 @@ async def _route_command(
         return
 
     if context_intent == "setup_cancel":
+        from chat.setup_manager import setup_manager
+
         setups: dict = cl.user_session.get("trade_setups", {}) or {}
         latest_id = next(reversed(setups.keys()), None) if setups else None
         if latest_id:
-            setups[latest_id]["status"] = "cancelled"
-            setups[latest_id]["executionStatus"] = "cancelled"
-            cl.user_session.set("trade_setups", setups)
-            await save_coin_context(asset.symbol)
-            await send_setup_state(asset.symbol)
-            await cl.Message(content=f"Setup `{latest_id}` cancelled.").send()
+            cancelled = await setup_manager.cancel_setup(latest_id, source="intent")
+            if cancelled:
+                await cl.Message(content=f"Setup `{latest_id}` cancelled.").send()
+            else:
+                await cl.Message(content="Setup already in terminal state.").send()
         else:
             await cl.Message(content="No active setup to cancel.").send()
         await send_request_state(

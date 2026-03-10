@@ -1,3 +1,5 @@
+import { DEFAULT_ASSET } from "@/lib/constants";
+
 interface WelcomeScreenProps {
   onSuggestion: (text: string) => void;
   onAction: (command: string, label?: string) => void;
@@ -8,7 +10,7 @@ interface WelcomeScreenProps {
  * WelcomeScreen — shown when the chat is empty.
  * Displays quick-start suggestion chips.
  */
-export function WelcomeScreen({ onSuggestion, onAction, activeToken = "ETH" }: WelcomeScreenProps) {
+export function WelcomeScreen({ onSuggestion, onAction, activeToken = DEFAULT_ASSET }: WelcomeScreenProps) {
   const token = activeToken.toUpperCase();
   const suggestions = [
     { label: `Build ${token} Dashboard`, command: "dashboard" },
