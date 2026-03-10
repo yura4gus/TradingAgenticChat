@@ -371,19 +371,8 @@ async def send_request_state(
             await save_coin_context(resolved_symbol)
         except Exception:
             logger.debug("Failed to persist coin context for %s", resolved_symbol)
-    payload = {
-        "event": "request_state",
-        "stage": stage,
-        "status": status,
-        "progress": max(0, min(100, progress)),
-        "requestKind": request_kind,
-        "requestId": request_id,
-        "assetSymbol": resolved_symbol,
-        "mode": resolved_mode,
-    }
-    _buffer_state_event(resolved_symbol, payload)
-    await bus.send_state(payload)
-
+    # Unified: emit process_state only (replaces old dual request_state + process_state).
+    # This eliminates duplicate log entries that appeared when both events were emitted.
     await send_process_state(
         request_id=request_id,
         request_kind=request_kind,
@@ -391,6 +380,7 @@ async def send_request_state(
         status=status,
         progress=max(0, min(100, progress)),
         asset_symbol=resolved_symbol,
+        mode=resolved_mode,
     )
 
 
@@ -597,6 +587,7 @@ async def send_process_state(
     status: str,
     progress: int,
     asset_symbol: str,
+    mode: str = "",
 ) -> None:
     if not request_id:
         return
@@ -687,6 +678,8 @@ async def send_process_state(
     else:
         session.set("process_trace_map", traces)
 
+    resolved_mode = mode or ("expanded" if normalized_kind in _EXPANDED_KINDS else "compact")
+
     payload = {
         "event": "process_state",
         "requestId": request_id,
@@ -695,6 +688,7 @@ async def send_process_state(
         "progress": progress,
         "assetSymbol": asset_symbol,
         "stage": stage,
+        "mode": resolved_mode,
         "taskHeader": task_header,
         "compactStatus": compact,
         "contextLine": f"Context: {asset_symbol or 'market'} pipeline",
@@ -1177,15 +1171,6 @@ async def handle_token_safety(asset: Asset, profile: UserProfile, params: dict):
 
     await batch.send(actions=actions)
     await send_request_state(
-        "Done",
-        status="done",
-        progress=100,
-        request_kind=request_kind,
-        request_id=request_id,
-        asset_symbol=token,
-    )
-
-    await send_request_state(
         "Token safety ready",
         status="done",
         progress=100,
@@ -1203,6 +1188,7 @@ async def handle_daily_alpha(asset: Asset, profile: UserProfile, params: dict):
         progress=45,
         request_kind=request_kind,
         request_id=request_id,
+        asset_symbol=asset.symbol,
     )
     await bus.send_step_output("Market Mood", "Fetching market mood...")
     mood_card = await mcp.get_market_mood(asset.symbol)
@@ -1213,12 +1199,13 @@ async def handle_daily_alpha(asset: Asset, profile: UserProfile, params: dict):
         progress=70,
         request_kind=request_kind,
         request_id=request_id,
+        asset_symbol=asset.symbol,
     )
 
     await handle_trade_plan(
         asset,
         profile,
-        {"__request_id": request_id, "__request_kind": "trade_setup"},
+        {"__request_id": request_id, "__request_kind": "trade_setup", "__asset_symbol": asset.symbol},
     )
 
 
@@ -1288,6 +1275,7 @@ async def handle_portfolio_analysis(asset: Asset, profile: UserProfile, params: 
         progress=60,
         request_kind=request_kind,
         request_id=request_id,
+        asset_symbol=asset.symbol,
     )
     batch = WidgetBatch()
     html = render_portfolio_analysis_html(card)
@@ -1320,20 +1308,12 @@ async def handle_portfolio_analysis(asset: Asset, profile: UserProfile, params: 
 
     await batch.send(actions=actions)
     await send_request_state(
-        "Done",
-        status="done",
-        progress=100,
-        request_kind=request_kind,
-        request_id=request_id,
-        asset_symbol=asset.symbol,
-    )
-
-    await send_request_state(
         "Portfolio ready",
         status="done",
         progress=100,
         request_kind=request_kind,
         request_id=request_id,
+        asset_symbol=asset.symbol,
     )
 
 
@@ -2531,20 +2511,12 @@ async def handle_profiling(asset: Asset, profile: UserProfile, params: dict):
     )
     await send_widget(html, "PROFILE_UPDATE")
     await send_request_state(
-        "Done",
-        status="done",
-        progress=100,
-        request_kind=request_kind,
-        request_id=request_id,
-        asset_symbol=asset.symbol,
-    )
-
-    await send_request_state(
         "Profile ready",
         status="done",
         progress=100,
         request_kind=request_kind,
         request_id=request_id,
+        asset_symbol=asset.symbol,
     )
 
 

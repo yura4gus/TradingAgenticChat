@@ -892,9 +892,10 @@ async def _execute_template(template, params: dict, asset: Asset, profile: UserP
         progress=20,
         request_kind=template.name,
         request_id=request_id,
+        asset_symbol=asset.symbol,
     )
 
-    enriched_params = {**params, "__request_id": request_id, "__request_kind": template.name}
+    enriched_params = {**params, "__request_id": request_id, "__request_kind": template.name, "__asset_symbol": asset.symbol}
     await handler(asset, profile, enriched_params)
     await send_request_state(
         "Analysis ready",
@@ -902,6 +903,7 @@ async def _execute_template(template, params: dict, asset: Asset, profile: UserP
         progress=100,
         request_kind=template.name,
         request_id=request_id,
+        asset_symbol=asset.symbol,
     )
 
     await charge_task(

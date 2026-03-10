@@ -341,8 +341,8 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
   // Flatten nested steps into a linear message list for display.
   const flatMessages = useMemo(
-    () => flattenMessages(messages, elements, stateEvents, userMessageAssetRef.current),
-    [messages, elements, stateEvents],
+    () => flattenMessages(messages, elements, stateEvents, userMessageAssetRef.current, activeToken || ""),
+    [messages, elements, stateEvents, activeToken],
   );
 
   const visibleMessages = useMemo(() => {
@@ -415,9 +415,9 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     for (let idx = 0; idx < stateEvents.length; idx += 1) {
       const ev = stateEvents[idx];
       if (ev.event !== "request_state" && ev.event !== "process_state") continue;
-      // Phase 5: Skip hydrated events that aren't terminal — they would
-      // appear as false "Building ..." progress cards after coin switch.
-      if (ev.isHydration && ev.status !== "done" && ev.status !== "stopped") continue;
+      // Skip ALL hydrated events — they are replays from coin switch and should
+      // not create new process cards. The widget cache already shows final state.
+      if (ev.isHydration) continue;
       const evAsset = String(ev.assetSymbol || "").toUpperCase();
       if (active && evAsset && evAsset !== active) continue;
       // If this event has no asset but there's an active token, check whether
@@ -1790,6 +1790,7 @@ function flattenMessages(
   elements: any[],
   stateEvents: StateEvent[],
   userMessageAssetMap: Record<string, string>,
+  activeAsset: string = "",
 ): FlatMessage[] {
   const result: FlatMessage[] = [];
 
@@ -1810,18 +1811,10 @@ function flattenMessages(
     }
   }
 
-  const inferAssetFromTime = (createdAt: string): string => {
-    const ts = Date.parse(createdAt || "");
-    if (!Number.isFinite(ts)) return "";
-    let asset = "";
-    for (const ev of stateEvents) {
-      const evTs = Date.parse(String(ev.createdAt || ""));
-      if (!Number.isFinite(evTs) || evTs > ts) continue;
-      const symbol = String(ev.assetSymbol || "").toUpperCase();
-      if (symbol) asset = symbol;
-    }
-    return asset;
-  };
+  // Use active asset as fallback instead of time-based inference.
+  // Time-based inference caused cross-coin bleed when events from
+  // different coins arrived close together.
+  const fallbackAsset = activeAsset.toUpperCase();
 
   for (const step of steps) {
     const output = step.output ?? "";
@@ -1829,7 +1822,7 @@ function flattenMessages(
     const isStateStep = (step.name || "").toLowerCase() === "state";
     if (isStatePayload || isStateStep) {
       if (step.steps?.length) {
-        result.push(...flattenMessages(step.steps, elements, stateEvents, userMessageAssetMap));
+        result.push(...flattenMessages(step.steps, elements, stateEvents, userMessageAssetMap, activeAsset));
       }
       continue;
     }
@@ -1841,7 +1834,7 @@ function flattenMessages(
     const inferredAsset =
       String(widgetAssetByStepId.get(step.id) || "").toUpperCase()
       || String(userMessageAssetMap[String(step.id)] || "").toUpperCase()
-      || inferAssetFromTime(createdAt);
+      || fallbackAsset;
 
     if (step.type === "user_message") {
       result.push({
@@ -1882,7 +1875,7 @@ function flattenMessages(
     }
 
     if (step.steps?.length) {
-      result.push(...flattenMessages(step.steps, elements, stateEvents, userMessageAssetMap));
+      result.push(...flattenMessages(step.steps, elements, stateEvents, userMessageAssetMap, activeAsset));
     }
   }
 
@@ -1901,6 +1894,9 @@ function MenuIcon() {
 
 function collectStateEvents(steps: any[]): StateEvent[] {
   const events: StateEvent[] = [];
+  // Dedup: track (requestId, stage, status) to prevent duplicate entries
+  // from old dual request_state+process_state emission or hydration replays.
+  const seen = new Set<string>();
 
   const walk = (nodes: any[]) => {
     for (const node of nodes) {
@@ -1909,6 +1905,19 @@ function collectStateEvents(steps: any[]): StateEvent[] {
       if (output.startsWith(marker)) {
         try {
           const payload = JSON.parse(output.slice(marker.length));
+          const ev = payload.event || "";
+          const rid = payload.requestId || "";
+          const stage = payload.stage || "";
+          const status = payload.status || "";
+
+          // Dedup: if we already have a process_state for this (requestId, stage, status),
+          // skip any duplicate request_state (or vice versa)
+          if ((ev === "request_state" || ev === "process_state") && rid) {
+            const key = `${rid}:${stage}:${status}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+          }
+
           events.push({
             ...payload,
             createdAt: String(node?.createdAt || new Date().toISOString()),
