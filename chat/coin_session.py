@@ -55,17 +55,17 @@ class CoinSession:
     def buffer_state_event(self, payload: dict[str, Any]) -> None:
         self.state_events.append(payload)
         if len(self.state_events) > self.MAX_STATE_EVENTS:
-            self.state_events = self.state_events[-self.MAX_STATE_EVENTS:]
+            self.state_events = self.state_events[-self.MAX_STATE_EVENTS :]
 
     def append_pipeline_summary(self, payload: dict[str, Any]) -> None:
         self.pipeline_summaries.append(payload)
         if len(self.pipeline_summaries) > self.MAX_PIPELINE_SUMMARIES:
-            self.pipeline_summaries = self.pipeline_summaries[-self.MAX_PIPELINE_SUMMARIES:]
+            self.pipeline_summaries = self.pipeline_summaries[-self.MAX_PIPELINE_SUMMARIES :]
 
     def append_widget(self, widget: dict[str, Any]) -> None:
         self.widget_stack.append(widget)
         if len(self.widget_stack) > self.MAX_WIDGET_STACK:
-            self.widget_stack = self.widget_stack[-self.MAX_WIDGET_STACK:]
+            self.widget_stack = self.widget_stack[-self.MAX_WIDGET_STACK :]
 
     @property
     def pipeline_summary(self) -> dict[str, Any] | None:

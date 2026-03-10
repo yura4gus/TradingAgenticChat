@@ -227,9 +227,7 @@ class Database:
             json.dumps(metadata or {}),
         )
 
-    async def get_session_history(
-        self, session_id: str, limit: int = 100
-    ) -> list[dict]:
+    async def get_session_history(self, session_id: str, limit: int = 100) -> list[dict]:
         """Retrieve chat history for a session."""
         if not self._pool:
             return []

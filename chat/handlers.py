@@ -170,10 +170,17 @@ STAGE_LABELS = {
 }
 
 # Handlers that use expanded mode (multi-widget, show steps)
-_EXPANDED_KINDS = frozenset({
-    "dashboard", "analyze", "trade_setup", "pre_trade",
-    "risk_overview", "quick_research", "daily_alpha",
-})
+_EXPANDED_KINDS = frozenset(
+    {
+        "dashboard",
+        "analyze",
+        "trade_setup",
+        "pre_trade",
+        "risk_overview",
+        "quick_research",
+        "daily_alpha",
+    }
+)
 
 # ---------------------------------------------------------------------------
 # HTML widget message helper
@@ -199,11 +206,13 @@ async def send_widget(html: str, widget_type: str = "", asset: str = ""):
             from chat.session_state import get_coin_session
 
             cs = get_coin_session(resolved_asset)
-            cs.append_widget({
-                "html": html,
-                "widget_type": widget_type,
-                "asset": resolved_asset,
-            })
+            cs.append_widget(
+                {
+                    "html": html,
+                    "widget_type": widget_type,
+                    "asset": resolved_asset,
+                }
+            )
         except Exception:
             logger.debug("Failed to track widget in CoinSession for %s", resolved_asset)
 
@@ -927,16 +936,22 @@ async def handle_sentiment(asset: Asset, profile: UserProfile, params: dict):
     request_id, request_kind = _request_meta(params, "sentiment")
     token = params.get("token", asset.symbol).upper()
     await send_request_state(
-        STAGE_LABELS["collecting"], progress=10,
-        request_kind=request_kind, request_id=request_id, asset_symbol=token,
+        STAGE_LABELS["collecting"],
+        progress=10,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=token,
     )
 
     await bus.send_step_output("Market Mood", f"Fetching sentiment for {token}...")
     card = await mcp.get_market_mood(token)
 
     await send_request_state(
-        STAGE_LABELS["building_mood"], progress=60,
-        request_kind=request_kind, request_id=request_id, asset_symbol=token,
+        STAGE_LABELS["building_mood"],
+        progress=60,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=token,
     )
     html = render_market_mood_html(card)
     await send_request_state(
@@ -955,8 +970,12 @@ async def handle_sentiment(asset: Asset, profile: UserProfile, params: dict):
             await bus.send_message(summary)
 
     await send_request_state(
-        "Market mood ready", status="done", progress=100,
-        request_kind=request_kind, request_id=request_id, asset_symbol=token,
+        "Market mood ready",
+        status="done",
+        progress=100,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=token,
     )
 
 
@@ -964,16 +983,22 @@ async def handle_whale_tracker(asset: Asset, profile: UserProfile, params: dict)
     """Template: whale tracker."""
     request_id, request_kind = _request_meta(params, "whale_tracker")
     await send_request_state(
-        STAGE_LABELS["collecting"], progress=10,
-        request_kind=request_kind, request_id=request_id, asset_symbol=asset.symbol,
+        STAGE_LABELS["collecting"],
+        progress=10,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=asset.symbol,
     )
 
     await bus.send_step_output("Whale Tracker", f"Tracking whales for {asset.symbol}...")
     card = await mcp.get_whale_tracker(asset.symbol)
 
     await send_request_state(
-        STAGE_LABELS["building_whales"], progress=60,
-        request_kind=request_kind, request_id=request_id, asset_symbol=asset.symbol,
+        STAGE_LABELS["building_whales"],
+        progress=60,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=asset.symbol,
     )
     html = render_whale_tracker_html(card)
     await send_request_state(
@@ -992,8 +1017,12 @@ async def handle_whale_tracker(asset: Asset, profile: UserProfile, params: dict)
             await bus.send_message(summary)
 
     await send_request_state(
-        "Whale tracker ready", status="done", progress=100,
-        request_kind=request_kind, request_id=request_id, asset_symbol=asset.symbol,
+        "Whale tracker ready",
+        status="done",
+        progress=100,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=asset.symbol,
     )
 
 
@@ -1002,16 +1031,22 @@ async def handle_token_safety(asset: Asset, profile: UserProfile, params: dict):
     request_id, request_kind = _request_meta(params, "token_safety")
     token = params.get("token", asset.symbol).upper()
     await send_request_state(
-        STAGE_LABELS["collecting"], progress=10,
-        request_kind=request_kind, request_id=request_id, asset_symbol=token,
+        STAGE_LABELS["collecting"],
+        progress=10,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=token,
     )
 
     await bus.send_step_output("Token Onchain", f"Running on-chain analysis for {token}...")
     card = await mcp.get_token_onchain(token)
 
     await send_request_state(
-        STAGE_LABELS["checking_safety"], progress=60,
-        request_kind=request_kind, request_id=request_id, asset_symbol=token,
+        STAGE_LABELS["checking_safety"],
+        progress=60,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=token,
     )
 
     batch = WidgetBatch()
@@ -1061,8 +1096,12 @@ async def handle_token_safety(asset: Asset, profile: UserProfile, params: dict):
     )
 
     await send_request_state(
-        "Token safety ready", status="done", progress=100,
-        request_kind=request_kind, request_id=request_id, asset_symbol=token,
+        "Token safety ready",
+        status="done",
+        progress=100,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=token,
     )
 
 
@@ -1097,16 +1136,22 @@ async def handle_narrative(asset: Asset, profile: UserProfile, params: dict):
     """Template: narrative pulse."""
     request_id, request_kind = _request_meta(params, "narrative")
     await send_request_state(
-        STAGE_LABELS["collecting"], progress=10,
-        request_kind=request_kind, request_id=request_id, asset_symbol=asset.symbol,
+        STAGE_LABELS["collecting"],
+        progress=10,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=asset.symbol,
     )
 
     await bus.send_step_output("Narrative Pulse", "Scanning narratives...")
     card = await mcp.get_narrative_pulse()
 
     await send_request_state(
-        "Building narrative pulse", progress=60,
-        request_kind=request_kind, request_id=request_id, asset_symbol=asset.symbol,
+        "Building narrative pulse",
+        progress=60,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=asset.symbol,
     )
     html = render_narrative_pulse_html(card)
     await send_request_state(
@@ -1125,8 +1170,12 @@ async def handle_narrative(asset: Asset, profile: UserProfile, params: dict):
             await bus.send_message(summary)
 
     await send_request_state(
-        "Narrative pulse ready", status="done", progress=100,
-        request_kind=request_kind, request_id=request_id, asset_symbol=asset.symbol,
+        "Narrative pulse ready",
+        status="done",
+        progress=100,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=asset.symbol,
     )
 
 
@@ -1134,16 +1183,21 @@ async def handle_portfolio_analysis(asset: Asset, profile: UserProfile, params: 
     """Template: analyze my portfolio."""
     request_id, request_kind = _request_meta(params, "portfolio_analysis")
     await send_request_state(
-        STAGE_LABELS["collecting"], progress=10,
-        request_kind=request_kind, request_id=request_id, asset_symbol=asset.symbol,
+        STAGE_LABELS["collecting"],
+        progress=10,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=asset.symbol,
     )
 
     await bus.send_step_output("Portfolio Analysis", "Analyzing portfolio...")
     card = await mcp.get_portfolio_analysis(profile.user_id)
 
     await send_request_state(
-        STAGE_LABELS["preparing_portfolio"], progress=60,
-        request_kind=request_kind, request_id=request_id,
+        STAGE_LABELS["preparing_portfolio"],
+        progress=60,
+        request_kind=request_kind,
+        request_id=request_id,
     )
     batch = WidgetBatch()
     html = render_portfolio_analysis_html(card)
@@ -1185,8 +1239,11 @@ async def handle_portfolio_analysis(asset: Asset, profile: UserProfile, params: 
     )
 
     await send_request_state(
-        "Portfolio ready", status="done", progress=100,
-        request_kind=request_kind, request_id=request_id,
+        "Portfolio ready",
+        status="done",
+        progress=100,
+        request_kind=request_kind,
+        request_id=request_id,
     )
 
 
@@ -1221,16 +1278,24 @@ async def handle_btc_analysis(asset: Asset, profile: UserProfile, params: dict):
     request_id, request_kind = _request_meta(params, "analyze")
     symbol = asset.symbol if isinstance(asset, Asset) else asset
     await send_request_state(
-        STAGE_LABELS["collecting"], progress=10,
-        request_kind=request_kind, request_id=request_id, asset_symbol=symbol,
+        STAGE_LABELS["collecting"],
+        progress=10,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=symbol,
     )
 
-    await bus.send_step_output(f"{symbol} Analysis", f"Building comprehensive analysis for {symbol}...")
+    await bus.send_step_output(
+        f"{symbol} Analysis", f"Building comprehensive analysis for {symbol}..."
+    )
     card = await mcp.get_btc_analysis(symbol)
 
     await send_request_state(
-        STAGE_LABELS["preparing_analysis"], progress=60,
-        request_kind=request_kind, request_id=request_id, asset_symbol=symbol,
+        STAGE_LABELS["preparing_analysis"],
+        progress=60,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=symbol,
     )
     html = render_btc_analysis_html(card)
     await send_request_state(
@@ -1249,8 +1314,12 @@ async def handle_btc_analysis(asset: Asset, profile: UserProfile, params: dict):
             await bus.send_message(summary)
 
     await send_request_state(
-        "Analysis ready", status="done", progress=100,
-        request_kind=request_kind, request_id=request_id, asset_symbol=symbol,
+        "Analysis ready",
+        status="done",
+        progress=100,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=symbol,
     )
 
 
@@ -1744,7 +1813,9 @@ async def handle_analyze(asset: Asset, profile: UserProfile, params: dict | None
         request_kind=request_kind,
         request_id=request_id,
     )
-    await bus.send_step_output("Context Snapshot", f"Pulling unified snapshot for {asset.symbol}...")
+    await bus.send_step_output(
+        "Context Snapshot", f"Pulling unified snapshot for {asset.symbol}..."
+    )
     snapshot = await build_snapshot(
         asset=asset.symbol,
         user_id=profile.user_id,
@@ -1811,7 +1882,9 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile, params: dict | N
             request_kind=request_kind,
             request_id=request_id,
         )
-        await bus.send_step_output(trade_agent.persona_name, f"{trade_agent.persona_name} analyzing snapshot...")
+        await bus.send_step_output(
+            trade_agent.persona_name, f"{trade_agent.persona_name} analyzing snapshot..."
+        )
         plan = await trade_agent.generate_plan(snapshot, profile)
     except RuntimeError as exc:
         await bus.send_message(f"**Agent error:** {exc}")
@@ -2138,6 +2211,7 @@ async def handle_natural_language(
 
     if any(phrase in lowered for phrase in help_phrases):
         from widgets.html import render_command_catalog_html
+
         token = asset.symbol
         commands = [
             ("Dashboard", "Auto-widget overview for current asset", "Free", "dashboard"),
@@ -2147,7 +2221,12 @@ async def handle_natural_language(
             ("Analyze", "Comprehensive analysis card", "5 cr", "analyze"),
             ("Snapshot", "Raw full context snapshot", "5 cr", "snapshot"),
             ("Plan", "Generate trade plan with entry/SL/TP", "5 cr", "plan"),
-            (f"Is {token} Safe?", "On-chain safety deep dive and risk flags", "3 cr", f"is {token} safe"),
+            (
+                f"Is {token} Safe?",
+                "On-chain safety deep dive and risk flags",
+                "3 cr",
+                f"is {token} safe",
+            ),
             ("Ideas", "AI-generated trade ideas", "1 cr", "ideas"),
             ("Compare", "Token comparison and relative edge", "2 cr", "compare"),
             ("Orders", "Active orders and fill status", "Free", "orders"),
@@ -2343,8 +2422,11 @@ async def handle_profiling(asset: Asset, profile: UserProfile, params: dict):
 
     request_id, request_kind = _request_meta(params, "profiling")
     await send_request_state(
-        STAGE_LABELS["preparing_profile"], progress=20,
-        request_kind=request_kind, request_id=request_id, asset_symbol=asset.symbol,
+        STAGE_LABELS["preparing_profile"],
+        progress=20,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=asset.symbol,
     )
 
     new_profile = await run_onboarding()
@@ -2368,8 +2450,11 @@ async def handle_profiling(asset: Asset, profile: UserProfile, params: dict):
     )
 
     await send_request_state(
-        "Profile ready", status="done", progress=100,
-        request_kind=request_kind, request_id=request_id,
+        "Profile ready",
+        status="done",
+        progress=100,
+        request_kind=request_kind,
+        request_id=request_id,
     )
 
 

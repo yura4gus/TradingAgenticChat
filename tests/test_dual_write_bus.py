@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import pytest
-from unittest.mock import AsyncMock
 
 from chat.message_bus import DualWriteMessageBus, MessageBus
-from trading_chat.event_store import MemoryEventStore, reset_event_store, get_event_store
 from trading_chat.contracts import EventType
+from trading_chat.event_store import MemoryEventStore, reset_event_store
 
 
 class FakeBus(MessageBus):

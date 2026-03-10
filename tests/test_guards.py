@@ -18,6 +18,7 @@ def guards():
 
 # --- Immutable binding ---
 
+
 def test_bind_request_first_time(guards):
     guards.bind_request("r-1", "coin:ETH")
     assert guards.get_binding("r-1") == "coin:ETH"
@@ -40,6 +41,7 @@ def test_get_binding_unknown(guards):
 
 
 # --- Terminal exactly-once ---
+
 
 def test_mark_terminal_first_time(guards):
     guards.mark_terminal("r-1", "done")
@@ -72,6 +74,7 @@ def test_all_terminal_statuses(guards):
 
 # --- Idempotency ---
 
+
 def test_idempotency_first_call_returns_true(guards):
     assert guards.check_idempotency("key-1") is True
 
@@ -88,6 +91,7 @@ def test_idempotency_different_keys(guards):
 
 
 # --- Cleanup ---
+
 
 def test_clear_request(guards):
     guards.bind_request("r-1", "coin:ETH")
@@ -108,6 +112,7 @@ def test_clear_all(guards):
 
 
 # --- Introspection ---
+
 
 def test_counts(guards):
     guards.bind_request("r-1", "coin:ETH")

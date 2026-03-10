@@ -51,8 +51,8 @@ class ContextSession:
     widget_stack: list[dict[str, Any]] = field(default_factory=list)
 
     # --- Lifecycle ---
-    completion_state: str = "idle"   # idle | in_progress | completed
-    hydration_state: str = "empty"   # empty | partial | full
+    completion_state: str = "idle"  # idle | in_progress | completed
+    hydration_state: str = "empty"  # empty | partial | full
 
     # --- Limits ---
     MAX_STATE_EVENTS: int = field(default=160, repr=False)
@@ -71,19 +71,19 @@ class ContextSession:
         """Append a state event, trimming to cap if needed."""
         self.state_events.append(payload)
         if len(self.state_events) > self.MAX_STATE_EVENTS:
-            self.state_events = self.state_events[-self.MAX_STATE_EVENTS:]
+            self.state_events = self.state_events[-self.MAX_STATE_EVENTS :]
 
     def append_pipeline_summary(self, payload: dict[str, Any]) -> None:
         """Append a pipeline summary, trimming to cap if needed."""
         self.pipeline_summaries.append(payload)
         if len(self.pipeline_summaries) > self.MAX_PIPELINE_SUMMARIES:
-            self.pipeline_summaries = self.pipeline_summaries[-self.MAX_PIPELINE_SUMMARIES:]
+            self.pipeline_summaries = self.pipeline_summaries[-self.MAX_PIPELINE_SUMMARIES :]
 
     def append_widget(self, widget: dict[str, Any]) -> None:
         """Append a widget to the hydration stack, trimming to cap."""
         self.widget_stack.append(widget)
         if len(self.widget_stack) > self.MAX_WIDGET_STACK:
-            self.widget_stack = self.widget_stack[-self.MAX_WIDGET_STACK:]
+            self.widget_stack = self.widget_stack[-self.MAX_WIDGET_STACK :]
 
     @property
     def pipeline_summary(self) -> dict[str, Any] | None:

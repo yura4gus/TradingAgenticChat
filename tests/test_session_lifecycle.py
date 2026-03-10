@@ -6,60 +6,42 @@ Validates that:
   - Context is correctly isolated per coin symbol
   - Edge cases: rapid switches, unknown symbols, empty context
 
-These tests mock out chainlit so they run without the chainlit package.
 All state functions are async — tests use pytest-asyncio.
 """
 
 from __future__ import annotations
 
+import importlib
 import sys
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
-# ---------------------------------------------------------------------------
-# Chainlit mock — so tests run without the real package
-# ---------------------------------------------------------------------------
+from chat.session_adapter import bind_sid, session, unbind_sid
 
 
 @pytest.fixture(autouse=True)
-def _mock_chainlit():
-    """Install a minimal chainlit mock into sys.modules before import."""
-    store: dict = {}
-    mock_session = MagicMock()
-    mock_session.get = MagicMock(side_effect=lambda k, default=None: store.get(k, default))
-    mock_session.set = MagicMock(side_effect=lambda k, v: store.__setitem__(k, v))
-
-    cl_mock = MagicMock()
-    cl_mock.user_session = mock_session
-
-    # Stash store on the mock so tests can access it
-    cl_mock._test_store = store
-
-    # Remove any previously imported chat modules so they pick up the mock
-    mods_to_remove = [k for k in sys.modules if k.startswith("chat.")]
-    for mod in mods_to_remove:
-        del sys.modules[mod]
-
-    with patch.dict(sys.modules, {"chainlit": cl_mock}):
-        yield cl_mock
-
-    # Cleanup
-    for mod in [k for k in sys.modules if k.startswith("chat.")]:
-        del sys.modules[mod]
+def _session_setup():
+    """Bind a session for each test."""
+    adapter = session
+    if hasattr(adapter, "create"):
+        adapter.create("lifecycle-test")
+    bind_sid("lifecycle-test")
+    yield
+    unbind_sid()
+    if hasattr(adapter, "destroy"):
+        adapter.destroy("lifecycle-test")
 
 
 @pytest.fixture()
-def session_store(_mock_chainlit):
-    """Return the dict backing cl.user_session for direct inspection."""
-    return _mock_chainlit._test_store
+def session_store():
+    """Return the backing dict for direct key access."""
+    return session.get_store("lifecycle-test")
 
 
 @pytest.fixture()
-def ss(_mock_chainlit):
-    """Import and return the session_state module (with mocked chainlit)."""
-    import importlib
-
+def ss():
+    """Import and return the session_state module."""
     # Force fresh import each time
     if "chat.session_state" in sys.modules:
         del sys.modules["chat.session_state"]

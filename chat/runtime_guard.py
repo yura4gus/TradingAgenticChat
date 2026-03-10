@@ -23,7 +23,7 @@ def validate_runtime_config() -> None:
 
     missing: list[str] = []
     for key in [
-        "CHAINLIT_AUTH_SECRET",
+        "AUTH_SECRET",
         "DATABASE_URL",
         "REDIS_URL",
         "FINANCIAL_LAYER_URL",

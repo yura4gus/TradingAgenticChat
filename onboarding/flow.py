@@ -15,7 +15,6 @@ import uuid
 from datetime import datetime, timezone
 
 from chat.message_bus import bus
-
 from models.user_profile import (
     ExperienceLevel,
     RiskProfile,

@@ -61,7 +61,7 @@ async def retry_with_backoff(
             if attempt == max_retries:
                 break
 
-            delay = min(base_delay * (2 ** attempt), max_delay)
+            delay = min(base_delay * (2**attempt), max_delay)
             delay += random.uniform(0, jitter * delay)
             logger.debug(
                 "Retry attempt %d/%d after %.2fs: %s",

@@ -41,14 +41,14 @@ widget:  ## Build @ratexai/chat-widget npm package
 	@echo "✓ Widget built: frontend-vike/dist-widget/"
 	@echo "  Publish: cd frontend-vike/dist-widget && npm publish"
 
-# ─── Chainlit ───────────────────────────────────────────────────
+# ─── Server ────────────────────────────────────────────────────
 
-run:  ## Run Chainlit app locally
-	chainlit run app.py -w
+run:  ## Run backend server locally
+	uvicorn app:sio_app --host 0.0.0.0 --port 8000 --reload
 
 dev-all:  ## Run backend + frontend together (requires 'pip install -e .' first)
-	@echo "Starting Chainlit backend (port 8000) + Vite frontend (port 5175)..."
-	@chainlit run app.py -w --port 8000 & \
+	@echo "Starting backend (port 8000) + Vite frontend (port 5175)..."
+	@uvicorn app:sio_app --host 0.0.0.0 --port 8000 --reload & \
 	cd frontend-vike && npm run dev; \
 	kill %1 2>/dev/null
 

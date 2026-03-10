@@ -10,9 +10,6 @@ import uuid
 from datetime import datetime, timezone
 
 from chat.action_registry import registry
-from chat.message_bus import bus
-from chat.session_adapter import session
-
 from chat.billing import charge_task, ensure_can_run, run_billed
 from chat.handlers import (
     WidgetBatch,
@@ -32,14 +29,15 @@ from chat.handlers import (
     send_asset_state,
     send_credits_state,
     send_flow_state,
+    send_full_hydration,
     send_pipeline_summary,
     send_profile_state,
-    send_coin_state_replay,
-    send_full_hydration,
     send_request_state,
     send_setup_state,
     send_widget,
 )
+from chat.message_bus import bus
+from chat.session_adapter import session
 from chat.session_state import (
     KNOWN_ASSETS,
     credit_manager,
@@ -538,34 +536,32 @@ async def on_confirm_execute(action):
     receipt_html = render_trade_receipt_html(receipt)
     pos_html = render_position_status_html(position)
 
-    import chainlit as _cl
-
     actions = [
-        _cl.Action(
-            name="check_position",
-            label="Refresh Status",
-            payload={"value": position.position_id},
-        ),
-        _cl.Action(
-            name="move_stop_be",
-            label="Stop -> Breakeven",
-            payload={"value": position.position_id},
-        ),
-        _cl.Action(
-            name="partial_close",
-            label="Close 50%",
-            payload={"value": position.position_id},
-        ),
-        _cl.Action(
-            name="show_risk_warning",
-            label="Risk Check",
-            payload={"value": position.position_id},
-        ),
-        _cl.Action(
-            name="cancel_position",
-            label="Cancel All",
-            payload={"value": position.position_id},
-        ),
+        {
+            "name": "check_position",
+            "label": "Refresh Status",
+            "payload": {"value": position.position_id},
+        },
+        {
+            "name": "move_stop_be",
+            "label": "Stop -> Breakeven",
+            "payload": {"value": position.position_id},
+        },
+        {
+            "name": "partial_close",
+            "label": "Close 50%",
+            "payload": {"value": position.position_id},
+        },
+        {
+            "name": "show_risk_warning",
+            "label": "Risk Check",
+            "payload": {"value": position.position_id},
+        },
+        {
+            "name": "cancel_position",
+            "label": "Cancel All",
+            "payload": {"value": position.position_id},
+        },
     ]
 
     batch = WidgetBatch()
@@ -811,7 +807,9 @@ async def on_move_stop_breakeven(action):
         request_kind="execution",
         request_id=request_id,
     )
-    await bus.send_step_output("Modify Stop", f"Moving stop to breakeven (${position.entry_avg:,.2f})...")
+    await bus.send_step_output(
+        "Modify Stop", f"Moving stop to breakeven (${position.entry_avg:,.2f})..."
+    )
     result = await financial_layer.modify_stop(action_value, position.entry_avg)
 
     await bus.send_message(
@@ -846,8 +844,7 @@ async def on_partial_close(action):
     result = await financial_layer.partial_close(action_value, 50.0)
 
     await bus.send_message(
-        f"Partial close executed: **50%** of position\n"
-        f"Status: {result.get('status', 'unknown')}"
+        f"Partial close executed: **50%** of position\nStatus: {result.get('status', 'unknown')}"
     )
     await send_request_state(
         "Execution update ready",

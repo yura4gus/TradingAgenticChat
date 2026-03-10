@@ -13,79 +13,37 @@ import pytest
 if sys.version_info < (3, 11):
     pytest.skip("session race tests require Python 3.11+", allow_module_level=True)
 
+from chat.session_adapter import bind_sid, session, unbind_sid
+
+
+@pytest.fixture(autouse=True)
+def _session_setup():
+    """Bind a session for each test."""
+    adapter = session
+    if hasattr(adapter, "create"):
+        adapter.create("race-test")
+    bind_sid("race-test")
+    yield
+    unbind_sid()
+    if hasattr(adapter, "destroy"):
+        adapter.destroy("race-test")
+
 
 @pytest.fixture()
-def chainlit_mock():
-    store: dict = {}
-
-    cl = MagicMock()
-    cl._store = store
-    cl.user_session = MagicMock()
-    cl.user_session.get = MagicMock(side_effect=lambda key, default=None: store.get(key, default))
-    cl.user_session.set = MagicMock(side_effect=lambda key, value: store.__setitem__(key, value))
-
-    def _decorator(_fn=None):
-        def wrap(fn):
-            return fn
-
-        if callable(_fn):
-            return _fn
-        return wrap
-
-    cl.on_chat_start = _decorator
-    cl.on_chat_end = _decorator
-    cl.on_message = _decorator
-    cl.set_chat_profiles = _decorator
-    cl.action_callback = lambda _name: _decorator
-    cl.ChatProfile = MagicMock
-
-    def _message_factory(content: str = "", actions=None):
-        msg = MagicMock()
-        msg.content = content
-        msg.actions = actions or []
-        msg.send = AsyncMock()
-        return msg
-
-    cl.Message = _message_factory
-
-    step_mock = MagicMock()
-    step_mock.__aenter__ = AsyncMock(return_value=step_mock)
-    step_mock.__aexit__ = AsyncMock(return_value=False)
-    cl.Step = MagicMock(return_value=step_mock)
-
-    # Keep mock in sys.modules for the test's lifetime
-    # (session_adapter/message_bus do lazy imports at call time)
-    prev_cl = sys.modules.get("chainlit")
-    sys.modules["chainlit"] = cl
-    # Clear adapter/bus caches so they pick up the mock
-    for mod_name in list(sys.modules):
-        if mod_name.startswith("chat."):
-            sys.modules.pop(mod_name, None)
-
-    yield cl
-
-    # Cleanup
-    for mod_name in list(sys.modules):
-        if mod_name.startswith("chat."):
-            sys.modules.pop(mod_name, None)
-    if prev_cl is not None:
-        sys.modules["chainlit"] = prev_cl
-    else:
-        sys.modules.pop("chainlit", None)
+def store():
+    """Return the backing dict for direct key access."""
+    return session.get_store("race-test")
 
 
-def _load_actions(chainlit_mock):
+def _load_actions():
     sys.modules.pop("chat.actions", None)
     sys.modules.pop("chat.setup_manager", None)
-    # Keep chainlit mock in sys.modules so lazy imports resolve at call time
-    sys.modules["chainlit"] = chainlit_mock
     return importlib.import_module("chat.actions")
 
 
-def _load_session_state(chainlit_mock):
+def _load_session_state():
     sys.modules.pop("chat.session_state", None)
     sys.modules.pop("chat.setup_manager", None)
-    sys.modules["chainlit"] = chainlit_mock
     ss = importlib.import_module("chat.session_state")
     ss._backend._profiles.clear()
     ss._backend._coin_contexts.clear()
@@ -98,10 +56,10 @@ def _load_session_state(chainlit_mock):
 # 1. Cancel idempotency
 # ---------------------------------------------------------------------------
 
-def test_cancel_plan_is_idempotent(chainlit_mock):
+
+def test_cancel_plan_is_idempotent(store):
     """Second cancel returns early via idempotent guard — only one full cancel cycle."""
-    actions = _load_actions(chainlit_mock)
-    store = chainlit_mock._store
+    actions = _load_actions()
 
     store["trade_setups"] = {
         "p1": {
@@ -132,10 +90,9 @@ def test_cancel_plan_is_idempotent(chainlit_mock):
     assert setup.get("_setup_version", 0) == 1
 
 
-def test_cancel_plan_sets_setup_version(chainlit_mock):
+def test_cancel_plan_sets_setup_version(store):
     """Cancel must increment _setup_version for optimistic locking."""
-    actions = _load_actions(chainlit_mock)
-    store = chainlit_mock._store
+    actions = _load_actions()
 
     store["trade_setups"] = {
         "p1": {
@@ -160,10 +117,9 @@ def test_cancel_plan_sets_setup_version(chainlit_mock):
     assert store["trade_setups"]["p1"]["_setup_version"] == 2
 
 
-def test_close_setup_is_idempotent(chainlit_mock):
+def test_close_setup_is_idempotent(store):
     """Second close returns early via idempotent guard."""
-    actions = _load_actions(chainlit_mock)
-    store = chainlit_mock._store
+    actions = _load_actions()
 
     store["trade_setups"] = {
         "p1": {
@@ -188,16 +144,18 @@ def test_close_setup_is_idempotent(chainlit_mock):
     # Setup state should remain unchanged (still expired)
     assert store["trade_setups"]["p1"]["status"] == "expired"
     # _setup_version should NOT be bumped (no-op)
-    assert "_setup_version" not in store["trade_setups"]["p1"] or store["trade_setups"]["p1"]["_setup_version"] == store["trade_setups"]["p1"].get("_setup_version")
+    assert "_setup_version" not in store["trade_setups"]["p1"] or store["trade_setups"]["p1"][
+        "_setup_version"
+    ] == store["trade_setups"]["p1"].get("_setup_version")
 
 
 # ---------------------------------------------------------------------------
 # 2. Coin switch prefers replay
 # ---------------------------------------------------------------------------
 
-def test_coin_switch_prefers_replay_over_fallback_resend(chainlit_mock):
-    actions = _load_actions(chainlit_mock)
-    store = chainlit_mock._store
+
+def test_coin_switch_prefers_replay_over_fallback_resend(store):
+    actions = _load_actions()
 
     eth = SimpleNamespace(symbol="ETH", name="Ethereum", chain="ethereum", pair="ETH/USDT")
     btc = SimpleNamespace(symbol="BTC", name="Bitcoin", chain="bitcoin", pair="BTC/USDT")
@@ -250,9 +208,9 @@ def test_coin_switch_prefers_replay_over_fallback_resend(chainlit_mock):
 # 3. Multi-coin context isolation
 # ---------------------------------------------------------------------------
 
-def test_multi_coin_context_isolation_for_extended_state(chainlit_mock):
-    ss = _load_session_state(chainlit_mock)
-    store = chainlit_mock._store
+
+def test_multi_coin_context_isolation_for_extended_state(store):
+    ss = _load_session_state()
 
     eth = SimpleNamespace(symbol="ETH")
     btc = SimpleNamespace(symbol="BTC")
@@ -304,10 +262,10 @@ def test_multi_coin_context_isolation_for_extended_state(chainlit_mock):
 # 4. Concurrent save/restore must not corrupt state (per-coin locking)
 # ---------------------------------------------------------------------------
 
-def test_concurrent_save_restore_does_not_corrupt(chainlit_mock):
+
+def test_concurrent_save_restore_does_not_corrupt(store):
     """Concurrent save + restore for the same coin must serialise via lock."""
-    ss = _load_session_state(chainlit_mock)
-    store = chainlit_mock._store
+    ss = _load_session_state()
 
     # Set up an active ETH coin
     eth = SimpleNamespace(symbol="ETH", name="Ethereum", chain="ethereum", pair="ETH/USDT")
@@ -340,13 +298,13 @@ def test_concurrent_save_restore_does_not_corrupt(chainlit_mock):
 # 5. Buffer state event race safety
 # ---------------------------------------------------------------------------
 
-def test_buffer_state_event_handles_concurrent_writes(chainlit_mock):
+
+def test_buffer_state_event_handles_concurrent_writes(store):
     """_buffer_state_event should not lose events under concurrent appends."""
     sys.modules.pop("chat.handlers", None)
     sys.modules.pop("chat.session_state", None)
     handlers = importlib.import_module("chat.handlers")
 
-    store = chainlit_mock._store
     store["state_events_by_coin"] = {}
 
     # Simulate rapid concurrent buffer writes
@@ -364,49 +322,52 @@ def test_buffer_state_event_handles_concurrent_writes(chainlit_mock):
 # 6. Save coin context only on terminal status
 # ---------------------------------------------------------------------------
 
-def test_save_coin_context_not_called_on_progress_update(chainlit_mock):
+
+def test_save_coin_context_not_called_on_progress_update(store):
     """send_request_state should NOT call save_coin_context for in_progress updates."""
     sys.modules.pop("chat.handlers", None)
     sys.modules.pop("chat.session_state", None)
     handlers = importlib.import_module("chat.handlers")
 
-    store = chainlit_mock._store
     store["asset"] = SimpleNamespace(symbol="ETH")
     store["request_states_by_coin"] = {}
     store["state_events_by_coin"] = {}
 
     handlers.save_coin_context = AsyncMock()
 
-    asyncio.run(handlers.send_request_state(
-        "Loading data",
-        request_id="r1",
-        status="in_progress",
-        progress=50,
-    ))
+    asyncio.run(
+        handlers.send_request_state(
+            "Loading data",
+            request_id="r1",
+            status="in_progress",
+            progress=50,
+        )
+    )
 
     # save_coin_context should NOT be called for in_progress
     handlers.save_coin_context.assert_not_awaited()
 
 
-def test_save_coin_context_called_on_done_status(chainlit_mock):
+def test_save_coin_context_called_on_done_status(store):
     """send_request_state SHOULD call save_coin_context when status is done."""
     sys.modules.pop("chat.handlers", None)
     sys.modules.pop("chat.session_state", None)
     handlers = importlib.import_module("chat.handlers")
 
-    store = chainlit_mock._store
     store["asset"] = SimpleNamespace(symbol="ETH")
     store["request_states_by_coin"] = {}
     store["state_events_by_coin"] = {}
 
     handlers.save_coin_context = AsyncMock()
 
-    asyncio.run(handlers.send_request_state(
-        "Done loading",
-        request_id="r1",
-        status="done",
-        progress=100,
-    ))
+    asyncio.run(
+        handlers.send_request_state(
+            "Done loading",
+            request_id="r1",
+            status="done",
+            progress=100,
+        )
+    )
 
     handlers.save_coin_context.assert_awaited_once_with("ETH")
 
@@ -415,9 +376,10 @@ def test_save_coin_context_called_on_done_status(chainlit_mock):
 # 7. Per-coin lock isolation between different coins
 # ---------------------------------------------------------------------------
 
-def test_per_coin_locks_are_independent(chainlit_mock):
+
+def test_per_coin_locks_are_independent():
     """Locks for different coins should be independent — no cross-blocking."""
-    ss = _load_session_state(chainlit_mock)
+    ss = _load_session_state()
 
     lock_eth = ss._get_coin_lock("ETH")
     lock_btc = ss._get_coin_lock("BTC")
@@ -431,10 +393,10 @@ def test_per_coin_locks_are_independent(chainlit_mock):
 # 8. Rapid successive coin switches
 # ---------------------------------------------------------------------------
 
-def test_rapid_coin_switches_save_before_restore(chainlit_mock):
+
+def test_rapid_coin_switches_save_before_restore(store):
     """Switching coins rapidly should always save before restoring."""
-    actions = _load_actions(chainlit_mock)
-    store = chainlit_mock._store
+    actions = _load_actions()
 
     eth = SimpleNamespace(symbol="ETH", name="Ethereum", chain="ethereum", pair="ETH/USDT")
     btc = SimpleNamespace(symbol="BTC", name="Bitcoin", chain="bitcoin", pair="BTC/USDT")
@@ -493,10 +455,10 @@ def test_rapid_coin_switches_save_before_restore(chainlit_mock):
 # 9. Cancel during execution — cancel wins the race
 # ---------------------------------------------------------------------------
 
-def test_cancel_wins_over_execution_error(chainlit_mock):
+
+def test_cancel_wins_over_execution_error(store):
     """If cancel runs while execution is failing, cancelled status is preserved."""
-    actions = _load_actions(chainlit_mock)
-    store = chainlit_mock._store
+    actions = _load_actions()
 
     store["trade_setups"] = {
         "p1": {

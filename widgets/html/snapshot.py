@@ -74,12 +74,10 @@ def render_snapshot_html(snapshot: ContextSnapshot, include_styles: bool = True)
         for item in snapshot.news[:5]:
             title = _esc(item.get("title", "—"))
             sentiment = item.get("sentiment", "neutral")
-            variant = {"positive": "success", "negative": "danger"}.get(
-                sentiment, "neutral"
-            )
+            variant = {"positive": "success", "negative": "danger"}.get(sentiment, "neutral")
             news_html += (
                 f'<div style="display:flex;align-items:center;gap:var(--rx-spacing-sm);'
-                f'padding:var(--rx-spacing-xs) 0;border-bottom:1px solid '
+                f"padding:var(--rx-spacing-xs) 0;border-bottom:1px solid "
                 f'var(--rx-color-border-subtle)">'
                 f'<span style="flex:1;font-size:var(--rx-font-size-sm)">{title}</span>'
                 f"{tag(sentiment, variant)}"
@@ -91,20 +89,13 @@ def render_snapshot_html(snapshot: ContextSnapshot, include_styles: bool = True)
     if snapshot.risk_flags:
         flags_html = ""
         for flag in snapshot.risk_flags:
-            flags_html += (
-                f'<div class="rx-alert rx-alert--warning">'
-                f"⚠ {_esc(flag)}"
-                f"</div>"
-            )
+            flags_html += f'<div class="rx-alert rx-alert--warning">⚠ {_esc(flag)}</div>'
         body += section("Risk Flags", flags_html)
 
     # --- Portfolio & Risk ---
     portfolio = snapshot.portfolio
     if portfolio:
-        port_items = [
-            (key.replace("_", " ").title(), str(val))
-            for key, val in portfolio.items()
-        ]
+        port_items = [(key.replace("_", " ").title(), str(val)) for key, val in portfolio.items()]
         body += section("Portfolio & Risk", kv_grid(port_items, columns=2))
 
     meta = CardMeta(updated_ago="just now")

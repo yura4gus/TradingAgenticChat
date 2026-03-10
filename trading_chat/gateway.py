@@ -26,7 +26,6 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import JSONResponse
 
 from trading_chat.contracts import (
     CommandEnvelope,
@@ -97,7 +96,9 @@ def create_gateway_app(
 
         event = EventEnvelope(
             context_id=cmd.context_id,
-            event_type=EventType.MESSAGE if cmd.command_type == CommandType.MESSAGE else EventType.REQUEST_STATE,
+            event_type=EventType.MESSAGE
+            if cmd.command_type == CommandType.MESSAGE
+            else EventType.REQUEST_STATE,
             payload={
                 "command_id": cmd.command_id,
                 "command_type": cmd.command_type.value,

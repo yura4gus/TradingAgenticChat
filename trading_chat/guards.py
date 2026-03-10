@@ -79,8 +79,7 @@ class Guards:
         existing = self._terminals.get(request_id)
         if existing is not None:
             raise TerminalStateViolation(
-                f"request {request_id!r} already terminal ({existing.value}), "
-                f"cannot set {ts.value}"
+                f"request {request_id!r} already terminal ({existing.value}), cannot set {ts.value}"
             )
         self._terminals[request_id] = ts
 

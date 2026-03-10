@@ -3,64 +3,43 @@
 from __future__ import annotations
 
 import asyncio
-import sys
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from chat.session_adapter import bind_sid, session, unbind_sid
+
 
 @pytest.fixture(autouse=True)
-def _chainlit_mock():
-    """Install a chainlit mock for all tests."""
-    store: dict = {}
-    cl = MagicMock()
-    cl.user_session = MagicMock()
-    cl.user_session.get = MagicMock(side_effect=lambda key, default=None: store.get(key, default))
-    cl.user_session.set = MagicMock(side_effect=lambda key, value: store.__setitem__(key, value))
-    cl._store = store
-
-    def _decorator(_fn=None):
-        def wrap(fn):
-            return fn
-        if callable(_fn):
-            return _fn
-        return wrap
-
-    cl.on_chat_start = _decorator
-    cl.on_chat_end = _decorator
-    cl.on_message = _decorator
-    cl.set_chat_profiles = _decorator
-    cl.action_callback = lambda _name: _decorator
-    cl.ChatProfile = MagicMock
-
-    step_mock = MagicMock()
-    step_mock.__aenter__ = AsyncMock(return_value=step_mock)
-    step_mock.__aexit__ = AsyncMock(return_value=False)
-    cl.Step = MagicMock(return_value=step_mock)
-
-    sys.modules["chainlit"] = cl
-
-    # Clear module caches so setup_manager reimports with mock
-    sys.modules.pop("chat.setup_manager", None)
-    sys.modules.pop("chat.session_state", None)
-    sys.modules.pop("chat.handlers", None)
-
-    yield cl, store
-
-    # Cleanup
-    sys.modules.pop("chat.setup_manager", None)
+def _session_setup():
+    """Bind a session for each test."""
+    adapter = session
+    if hasattr(adapter, "create"):
+        adapter.create("setup-test")
+    bind_sid("setup-test")
+    yield
+    unbind_sid()
+    if hasattr(adapter, "destroy"):
+        adapter.destroy("setup-test")
 
 
 @pytest.fixture()
-def mgr(_chainlit_mock):
-    cl, store = _chainlit_mock
+def store():
+    """Return the backing dict for direct key access."""
+    return session.get_store("setup-test")
+
+
+@pytest.fixture()
+def mgr(store):
     # Ensure session_state backend is mocked
     import chat.session_state as ss
+
     ss._backend = MagicMock()
     ss._backend.save_coin_context = AsyncMock()
     ss._backend.restore_coin_context = AsyncMock(return_value={})
 
     from chat.setup_manager import SetupManager
+
     return SetupManager(), store
 
 
@@ -79,7 +58,12 @@ def test_cancel_active_setup(mgr):
 def test_cancel_is_idempotent(mgr):
     sm, store = mgr
     store["trade_setups"] = {
-        "p1": {"planId": "p1", "asset": "ETH", "status": "cancelled", "executionStatus": "cancelled"}
+        "p1": {
+            "planId": "p1",
+            "asset": "ETH",
+            "status": "cancelled",
+            "executionStatus": "cancelled",
+        }
     }
     result = asyncio.run(sm.cancel_setup("p1", source="test"))
     assert result is False
@@ -103,6 +87,7 @@ def test_cancel_executed_returns_false(mgr):
 
 def test_cancel_clears_pending_plan(mgr):
     from types import SimpleNamespace
+
     sm, store = mgr
     store["trade_setups"] = {
         "p1": {"planId": "p1", "asset": "ETH", "status": "active", "executionStatus": "running"}
@@ -146,9 +131,7 @@ def test_confirm_setup(mgr):
 
 def test_confirm_terminal_returns_false(mgr):
     sm, store = mgr
-    store["trade_setups"] = {
-        "p1": {"planId": "p1", "asset": "ETH", "status": "cancelled"}
-    }
+    store["trade_setups"] = {"p1": {"planId": "p1", "asset": "ETH", "status": "cancelled"}}
     result = asyncio.run(sm.confirm_setup("p1"))
     assert result is False
 
@@ -170,7 +153,12 @@ def test_mark_executed_cancel_wins(mgr):
     """If cancelled concurrently, mark_executed should return False."""
     sm, store = mgr
     store["trade_setups"] = {
-        "p1": {"planId": "p1", "asset": "ETH", "status": "cancelled", "executionStatus": "cancelled"}
+        "p1": {
+            "planId": "p1",
+            "asset": "ETH",
+            "status": "cancelled",
+            "executionStatus": "cancelled",
+        }
     }
     result = asyncio.run(sm.mark_executed("p1", "pos-123"))
     assert result is False
@@ -192,7 +180,12 @@ def test_mark_failed_cancel_wins(mgr):
     """If cancelled concurrently, mark_failed should NOT overwrite status."""
     sm, store = mgr
     store["trade_setups"] = {
-        "p1": {"planId": "p1", "asset": "ETH", "status": "cancelled", "executionStatus": "cancelled"}
+        "p1": {
+            "planId": "p1",
+            "asset": "ETH",
+            "status": "cancelled",
+            "executionStatus": "cancelled",
+        }
     }
     result = asyncio.run(sm.mark_failed("p1"))
     assert result is True

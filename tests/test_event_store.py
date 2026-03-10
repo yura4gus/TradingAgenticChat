@@ -132,6 +132,7 @@ async def test_event_count(store):
 async def test_trimming(store):
     """Events beyond the cap are trimmed, keeping the newest."""
     import trading_chat.event_store as mod
+
     original = mod._MAX_EVENTS_PER_CONTEXT
     try:
         mod._MAX_EVENTS_PER_CONTEXT = 5

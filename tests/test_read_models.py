@@ -25,6 +25,7 @@ def _ev(ctx: str, etype: EventType, payload: dict | None = None, **kw) -> EventE
 
 # --- ContextReadModel ---
 
+
 def test_apply_state_events():
     model = ContextReadModel(context_id="coin:ETH")
     model.apply_event(_ev("coin:ETH", EventType.REQUEST_STATE, {"status": "in_progress"}))
@@ -67,6 +68,7 @@ def test_to_dict():
 
 
 # --- ReadModelStore ---
+
 
 @pytest.mark.asyncio
 async def test_apply_event_creates_model(rm):

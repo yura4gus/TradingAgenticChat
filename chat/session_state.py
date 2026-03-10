@@ -20,12 +20,11 @@ from __future__ import annotations
 import asyncio
 import os
 
-from chat.session_adapter import session
-
 from agents.factory import create_agent
 from agents.position_agent import PositionAgent
 from chat.coin_session import CoinSession
 from chat.database import close_database, get_database
+from chat.session_adapter import session
 from chat.storage import StorageBackend, create_backend
 from credits.manager import CreditManager
 from execution.financial_layer import FinancialLayer

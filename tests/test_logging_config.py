@@ -83,8 +83,13 @@ class TestJSONFormatter:
     def test_includes_extra_fields(self):
         formatter = _JSONFormatter(datefmt="%Y-%m-%dT%H:%M:%S")
         record = logging.LogRecord(
-            name="test", level=logging.INFO, pathname="", lineno=0,
-            msg="event", args=(), exc_info=None,
+            name="test",
+            level=logging.INFO,
+            pathname="",
+            lineno=0,
+            msg="event",
+            args=(),
+            exc_info=None,
         )
         record.event = "test_event"
         record.asset = "BTC"
@@ -98,8 +103,13 @@ class TestJSONFormatter:
         token = bind_trace_id("trace-xyz")
         try:
             record = logging.LogRecord(
-                name="test", level=logging.INFO, pathname="", lineno=0,
-                msg="msg", args=(), exc_info=None,
+                name="test",
+                level=logging.INFO,
+                pathname="",
+                lineno=0,
+                msg="msg",
+                args=(),
+                exc_info=None,
             )
             output = formatter.format(record)
             parsed = json.loads(output)
@@ -114,8 +124,13 @@ class TestTextFormatter:
     def test_format_without_trace_id(self):
         formatter = _TextFormatter(datefmt="%Y-%m-%dT%H:%M:%S")
         record = logging.LogRecord(
-            name="test.module", level=logging.WARNING, pathname="", lineno=0,
-            msg="warn msg", args=(), exc_info=None,
+            name="test.module",
+            level=logging.WARNING,
+            pathname="",
+            lineno=0,
+            msg="warn msg",
+            args=(),
+            exc_info=None,
         )
         output = formatter.format(record)
         assert "[WARNING]" in output
@@ -127,8 +142,13 @@ class TestTextFormatter:
         token = bind_trace_id("tid-abc")
         try:
             record = logging.LogRecord(
-                name="test", level=logging.INFO, pathname="", lineno=0,
-                msg="hello", args=(), exc_info=None,
+                name="test",
+                level=logging.INFO,
+                pathname="",
+                lineno=0,
+                msg="hello",
+                args=(),
+                exc_info=None,
             )
             output = formatter.format(record)
             assert "tid-abc" in output

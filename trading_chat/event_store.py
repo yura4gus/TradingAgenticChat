@@ -21,7 +21,6 @@ import asyncio
 import os
 from abc import ABC, abstractmethod
 from collections import defaultdict
-from typing import Any
 
 from logging_config import get_logger
 from trading_chat.contracts import EventEnvelope, EventType
@@ -113,7 +112,7 @@ class MemoryEventStore(EventStore):
                 None,
             )
             if idx is not None:
-                events = events[idx + 1:]
+                events = events[idx + 1 :]
             else:
                 events = []
 

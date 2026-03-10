@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from trading_chat.contracts import CommandType
 from trading_chat.event_store import MemoryEventStore
 from trading_chat.gateway import create_gateway_app
 from trading_chat.guards import Guards
@@ -29,6 +28,7 @@ def client(deps):
 
 # --- Health ---
 
+
 def test_health(client):
     resp = client.get("/health")
     assert resp.status_code == 200
@@ -39,13 +39,17 @@ def test_health(client):
 
 # --- Commands ---
 
+
 def test_post_command(client):
-    resp = client.post("/commands", json={
-        "context_id": "coin:ETH",
-        "command_type": "message",
-        "payload": {"text": "analyze ETH"},
-        "idempotency_key": "cmd-1",
-    })
+    resp = client.post(
+        "/commands",
+        json={
+            "context_id": "coin:ETH",
+            "command_type": "message",
+            "payload": {"text": "analyze ETH"},
+            "idempotency_key": "cmd-1",
+        },
+    )
     assert resp.status_code == 202
     data = resp.json()
     assert data["status"] == "accepted"
@@ -67,13 +71,17 @@ def test_post_command_duplicate(client):
 
 # --- Actions ---
 
+
 def test_post_action(client):
-    resp = client.post("/actions", json={
-        "context_id": "coin:ETH",
-        "command_type": "action",
-        "payload": {"action_name": "confirm", "request_id": "r-1"},
-        "idempotency_key": "act-1",
-    })
+    resp = client.post(
+        "/actions",
+        json={
+            "context_id": "coin:ETH",
+            "command_type": "action",
+            "payload": {"action_name": "confirm", "request_id": "r-1"},
+            "idempotency_key": "act-1",
+        },
+    )
     assert resp.status_code == 202
     assert resp.json()["status"] == "accepted"
 
@@ -83,36 +91,46 @@ def test_post_action_binding_conflict(client, deps):
     # Pre-bind r-1 to coin:ETH
     guards.bind_request("r-1", "coin:ETH")
 
-    resp = client.post("/actions", json={
-        "context_id": "coin:BTC",
-        "command_type": "action",
-        "payload": {"request_id": "r-1"},
-        "idempotency_key": "act-conflict",
-    })
+    resp = client.post(
+        "/actions",
+        json={
+            "context_id": "coin:BTC",
+            "command_type": "action",
+            "payload": {"request_id": "r-1"},
+            "idempotency_key": "act-conflict",
+        },
+    )
     assert resp.status_code == 409
     assert "already bound" in resp.json()["detail"]
 
 
 # --- Cancel ---
 
+
 def test_post_cancel(client):
-    resp = client.post("/cancel", json={
-        "context_id": "coin:ETH",
-        "command_type": "cancel",
-        "payload": {"request_id": "r-cancel-1"},
-        "idempotency_key": "can-1",
-    })
+    resp = client.post(
+        "/cancel",
+        json={
+            "context_id": "coin:ETH",
+            "command_type": "cancel",
+            "payload": {"request_id": "r-cancel-1"},
+            "idempotency_key": "can-1",
+        },
+    )
     assert resp.status_code == 202
     assert resp.json()["status"] == "cancelled"
 
 
 def test_post_cancel_missing_request_id(client):
-    resp = client.post("/cancel", json={
-        "context_id": "coin:ETH",
-        "command_type": "cancel",
-        "payload": {},
-        "idempotency_key": "can-bad",
-    })
+    resp = client.post(
+        "/cancel",
+        json={
+            "context_id": "coin:ETH",
+            "command_type": "cancel",
+            "payload": {},
+            "idempotency_key": "can-bad",
+        },
+    )
     assert resp.status_code == 400
     assert "request_id required" in resp.json()["detail"]
 
@@ -121,17 +139,21 @@ def test_post_cancel_already_terminal(client, deps):
     store, guards, rm = deps
     guards.mark_terminal("r-done", "done")
 
-    resp = client.post("/cancel", json={
-        "context_id": "coin:ETH",
-        "command_type": "cancel",
-        "payload": {"request_id": "r-done"},
-        "idempotency_key": "can-term",
-    })
+    resp = client.post(
+        "/cancel",
+        json={
+            "context_id": "coin:ETH",
+            "command_type": "cancel",
+            "payload": {"request_id": "r-done"},
+            "idempotency_key": "can-term",
+        },
+    )
     assert resp.status_code == 409
     assert "already terminal" in resp.json()["detail"]
 
 
 # --- Events ---
+
 
 def test_get_events_empty(client):
     resp = client.get("/contexts/coin:ETH/events")
@@ -142,29 +164,36 @@ def test_get_events_empty(client):
 
 
 def test_get_events_after_command(client):
-    client.post("/commands", json={
-        "context_id": "coin:ETH",
-        "command_type": "message",
-        "payload": {"text": "hi"},
-        "idempotency_key": "ev-1",
-    })
+    client.post(
+        "/commands",
+        json={
+            "context_id": "coin:ETH",
+            "command_type": "message",
+            "payload": {"text": "hi"},
+            "idempotency_key": "ev-1",
+        },
+    )
     resp = client.get("/contexts/coin:ETH/events")
     data = resp.json()
     assert data["count"] == 1
 
 
 def test_get_events_with_type_filter(client):
-    client.post("/commands", json={
-        "context_id": "coin:ETH",
-        "command_type": "message",
-        "payload": {"text": "hi"},
-        "idempotency_key": "f-1",
-    })
+    client.post(
+        "/commands",
+        json={
+            "context_id": "coin:ETH",
+            "command_type": "message",
+            "payload": {"text": "hi"},
+            "idempotency_key": "f-1",
+        },
+    )
     resp = client.get("/contexts/coin:ETH/events?event_type=widget")
     assert resp.json()["count"] == 0
 
 
 # --- State ---
+
 
 def test_get_state_empty(client):
     resp = client.get("/contexts/coin:ETH/state")
@@ -175,12 +204,15 @@ def test_get_state_empty(client):
 
 
 def test_get_state_after_events(client):
-    client.post("/commands", json={
-        "context_id": "coin:ETH",
-        "command_type": "message",
-        "payload": {"text": "hello"},
-        "idempotency_key": "st-1",
-    })
+    client.post(
+        "/commands",
+        json={
+            "context_id": "coin:ETH",
+            "command_type": "message",
+            "payload": {"text": "hello"},
+            "idempotency_key": "st-1",
+        },
+    )
     resp = client.get("/contexts/coin:ETH/state")
     data = resp.json()
     assert data["event_count"] >= 1

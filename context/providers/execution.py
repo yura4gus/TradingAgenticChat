@@ -29,7 +29,8 @@ async def fetch_execution_state(
             from integrations.mcp_servers import MCPServerType
 
             result = await mcp._server(MCPServerType.TRADING).call(
-                "get_execution_state", {"user_id": user_id, "asset": asset},
+                "get_execution_state",
+                {"user_id": user_id, "asset": asset},
             )
             if result and isinstance(result, dict):
                 logger.debug("Execution state from MCP for %s/%s", user_id, asset)

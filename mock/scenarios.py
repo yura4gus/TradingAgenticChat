@@ -30,6 +30,7 @@ from dataclasses import dataclass
 
 from models.position import ExecutionStatus, OrderState, Position, PositionStatus
 from models.trade_plan import EntryOrder, OrderSide, TakeProfitLevel, TradePlan
+from trading_chat.config import DEFAULT_ASSET_SYMBOL
 from widgets.html.compare import CompareAsset, CompareData
 from widgets.html.confirm import ConfirmData
 from widgets.html.decision_trace import DecisionTraceData, TraceSignal
@@ -37,8 +38,6 @@ from widgets.html.idea_card import IdeaData
 from widgets.html.orders_status import OrderInfo, OrdersStatusData
 from widgets.html.risk_warning import RiskWarningData
 from widgets.html.trade_receipt import TradeReceiptData
-
-from trading_chat.config import DEFAULT_ASSET_SYMBOL
 
 
 @dataclass
@@ -219,29 +218,49 @@ class MockScenarios:
         # Build per-asset mock data
         _assets = {
             "BTC": CompareAsset(
-                symbol="BTC", price=68000, change_24h_pct=2.4,
-                trend="Ranging (1d)", smart_money_flow="Accumulation (+$120M)",
-                risk_score=28, verdict="Consolidating, strong support",
+                symbol="BTC",
+                price=68000,
+                change_24h_pct=2.4,
+                trend="Ranging (1d)",
+                smart_money_flow="Accumulation (+$120M)",
+                risk_score=28,
+                verdict="Consolidating, strong support",
             ),
             "ETH": CompareAsset(
-                symbol="ETH", price=3250, change_24h_pct=1.8,
-                trend="Uptrend (4h)", smart_money_flow="Accumulation (+$45M)",
-                risk_score=35, verdict="Bullish bias, good entry zone",
+                symbol="ETH",
+                price=3250,
+                change_24h_pct=1.8,
+                trend="Uptrend (4h)",
+                smart_money_flow="Accumulation (+$45M)",
+                risk_score=35,
+                verdict="Bullish bias, good entry zone",
             ),
             "SOL": CompareAsset(
-                symbol="SOL", price=142, change_24h_pct=5.2,
-                trend="Strong uptrend (1d)", smart_money_flow="Heavy buying (+$82M)",
-                risk_score=42, verdict="Momentum play, extended",
+                symbol="SOL",
+                price=142,
+                change_24h_pct=5.2,
+                trend="Strong uptrend (1d)",
+                smart_money_flow="Heavy buying (+$82M)",
+                risk_score=42,
+                verdict="Momentum play, extended",
             ),
             "BNB": CompareAsset(
-                symbol="BNB", price=620, change_24h_pct=-0.8,
-                trend="Sideways (4h)", smart_money_flow="Neutral (+$5M)",
-                risk_score=30, verdict="Low volatility, range-bound",
+                symbol="BNB",
+                price=620,
+                change_24h_pct=-0.8,
+                trend="Sideways (4h)",
+                smart_money_flow="Neutral (+$5M)",
+                risk_score=30,
+                verdict="Low volatility, range-bound",
             ),
             "ARB": CompareAsset(
-                symbol="ARB", price=1.20, change_24h_pct=3.1,
-                trend="Recovery (4h)", smart_money_flow="Light buying (+$8M)",
-                risk_score=55, verdict="Higher risk, L2 narrative play",
+                symbol="ARB",
+                price=1.20,
+                change_24h_pct=3.1,
+                trend="Recovery (4h)",
+                smart_money_flow="Light buying (+$8M)",
+                risk_score=55,
+                verdict="Higher risk, L2 narrative play",
             ),
         }
 
@@ -254,11 +273,7 @@ class MockScenarios:
 
         lower_risk = a if a.risk_score < b.risk_score else b
         higher_mom = b if a.risk_score < b.risk_score else a
-        scalp_pick = (
-            a.symbol
-            if abs(a.change_24h_pct) > abs(b.change_24h_pct)
-            else b.symbol
-        )
+        scalp_pick = a.symbol if abs(a.change_24h_pct) > abs(b.change_24h_pct) else b.symbol
 
         return CompareData(
             asset_a=a,

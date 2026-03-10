@@ -28,7 +28,8 @@ async def fetch_portfolio(
             from integrations.mcp_servers import MCPServerType
 
             result = await mcp._server(MCPServerType.TRADING).call(
-                "get_portfolio", {"user_id": user_id},
+                "get_portfolio",
+                {"user_id": user_id},
             )
             if result and isinstance(result, dict) and "total_value_usd" in result:
                 logger.debug("Portfolio data from MCP for %s", user_id)
