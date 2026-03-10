@@ -57,6 +57,33 @@ from widgets.html import (
 )
 
 logger = get_logger(__name__)
+
+
+def _buffer_state_event(asset_symbol: str, payload: dict) -> None:
+    symbol = (asset_symbol or "").upper()
+    if not symbol:
+        return
+    by_coin = cl.user_session.get("state_events_by_coin", {}) or {}
+    items = list(by_coin.get(symbol, []))
+    items.append(payload)
+    by_coin[symbol] = items[-160:]
+    cl.user_session.set("state_events_by_coin", by_coin)
+
+
+async def send_coin_state_replay(asset_symbol: str) -> int:
+    symbol = (asset_symbol or "").upper()
+    if not symbol:
+        return 0
+    by_coin = cl.user_session.get("state_events_by_coin", {}) or {}
+    events = list(by_coin.get(symbol, []))
+    for ev in events:
+        payload = dict(ev)
+        payload["event"] = str(payload.get("event", "state"))
+        async with cl.Step(name="State", type="tool") as step:
+            step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
+    return len(events)
+
+
 chat_pipeline = ChatPipeline()
 
 # ---------------------------------------------------------------------------
@@ -75,7 +102,48 @@ async def send_widget(html: str, widget_type: str = "", asset: str = ""):
         "Widget rendered",
         extra={"event": "widget_rendered", "widget_type": widget_type, "asset": asset},
     )
-    await cl.Message(content=html).send()
+    elements = []
+    if html:
+        elements.append(
+            cl.CustomElement(
+                name="WidgetCard",
+                props={"html": html, "widgetType": widget_type, "asset": (asset or "").upper()},
+                display="inline",
+            )
+        )
+    # Keep content fallback for clients that rely on inline HTML rendering.
+    await cl.Message(content=html, elements=elements).send()
+
+
+def _guard_request_asset(request_id: str, asset_symbol: str) -> str:
+    """Pin request->asset mapping and prevent cross-session bleed."""
+    rid = (request_id or "").strip()
+    symbol = (asset_symbol or "").upper().strip()
+    if not rid:
+        return symbol
+
+    request_asset_map = cl.user_session.get("request_asset_map", {}) or {}
+    mapped = str(request_asset_map.get(rid, "")).upper().strip()
+
+    if mapped and symbol and mapped != symbol:
+        logger.warning(
+            "Cross-session bleed prevented",
+            extra={
+                "event": "request_asset_guard",
+                "request_id": rid,
+                "mapped_asset": mapped,
+                "incoming_asset": symbol,
+            },
+        )
+        return mapped
+
+    if mapped:
+        return mapped
+
+    if symbol:
+        request_asset_map[rid] = symbol
+        cl.user_session.set("request_asset_map", request_asset_map)
+    return symbol
 
 
 async def send_request_state(
@@ -96,9 +164,7 @@ async def send_request_state(
     if not resolved_symbol:
         active_asset: Asset | None = cl.user_session.get("asset")
         resolved_symbol = active_asset.symbol if active_asset else ""
-    if request_id and resolved_symbol:
-        request_asset_map[request_id] = resolved_symbol
-        cl.user_session.set("request_asset_map", request_asset_map)
+    resolved_symbol = _guard_request_asset(request_id, resolved_symbol)
 
     now_iso = datetime.now(timezone.utc).isoformat()
     prev_request_state = cl.user_session.get("request_state") or {}
@@ -136,6 +202,7 @@ async def send_request_state(
         "requestId": request_id,
         "assetSymbol": resolved_symbol,
     }
+    _buffer_state_event(resolved_symbol, payload)
     async with cl.Step(name="State", type="tool") as step:
         step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
 
@@ -354,6 +421,8 @@ async def send_process_state(
     if not request_id:
         return
 
+    asset_symbol = _guard_request_asset(request_id, asset_symbol)
+
     traces = cl.user_session.get("process_trace_map", {}) or {}
     trace = traces.get(request_id, {"stages": [], "requestKind": request_kind})
     stages = [str(s) for s in trace.get("stages", []) if str(s)]
@@ -428,6 +497,7 @@ async def send_process_state(
         "widgetAssemblyStates": widget_states,
         "finalCompletion": final_completion,
     }
+    _buffer_state_event(asset_symbol, payload)
     async with cl.Step(name="State", type="tool") as step:
         step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
 
@@ -465,6 +535,7 @@ async def send_flow_state(
             logger.debug("Failed to persist flow state for %s", resolved_symbol)
 
     async with cl.Step(name="State", type="tool") as step:
+        _buffer_state_event(resolved_symbol, payload)
         step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
 
 
@@ -554,6 +625,7 @@ async def send_pipeline_summary(
                 logger.debug("Failed to persist pipeline summary for %s", symbol)
 
     async with cl.Step(name="State", type="tool") as step:
+        _buffer_state_event(symbol, payload)
         step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
 
 
@@ -571,6 +643,8 @@ def _request_meta(params: dict | None, fallback_kind: str) -> tuple[str, str]:
 
 async def send_credits_state(profile: UserProfile) -> None:
     """Emit credits state for static frontend counter."""
+    active_asset: Asset | None = cl.user_session.get("asset")
+    resolved_symbol = active_asset.symbol if active_asset else ""
     limit = credit_manager.get_daily_limit(profile)
     command_costs = {
         "dashboard": 0,
@@ -592,6 +666,7 @@ async def send_credits_state(profile: UserProfile) -> None:
         "commandCosts": command_costs,
     }
     async with cl.Step(name="State", type="tool") as step:
+        _buffer_state_event(resolved_symbol, payload)
         step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
 
 
@@ -616,6 +691,9 @@ async def send_setup_state(asset_symbol: str = "") -> None:
         resolved_symbol = active_asset.symbol if active_asset else ""
     compact = []
     for setup in setups.values():
+        setup_asset = str(setup.get("asset", "")).upper()
+        if resolved_symbol and setup_asset and setup_asset != resolved_symbol:
+            continue
         plan_data = setup.get("planData") or {}
         entries = plan_data.get("entries") or []
         take_profits = plan_data.get("take_profits") or []
@@ -646,6 +724,16 @@ async def send_setup_state(asset_symbol: str = "") -> None:
         "assetSymbol": resolved_symbol,
         "setups": compact,
     }
+
+    by_coin = cl.user_session.get("setup_states_by_coin", {}) or {}
+    if resolved_symbol:
+        by_coin[resolved_symbol] = payload
+        cl.user_session.set("setup_states_by_coin", by_coin)
+        try:
+            await save_coin_context(resolved_symbol)
+        except Exception:
+            logger.debug("Failed to persist setup state for %s", resolved_symbol)
+
     async with cl.Step(name="State", type="tool") as step:
         step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
 

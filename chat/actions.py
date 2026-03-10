@@ -32,6 +32,7 @@ from chat.handlers import (
     send_flow_state,
     send_pipeline_summary,
     send_profile_state,
+    send_coin_state_replay,
     send_request_state,
     send_setup_state,
     send_widget,
@@ -106,10 +107,11 @@ async def on_set_asset_context(action: cl.Action):
 
     init_session_services(KNOWN_ASSETS[symbol])
     await restore_coin_context(symbol)
+    replayed = await send_coin_state_replay(symbol)
 
     by_coin_requests = cl.user_session.get("request_states_by_coin", {}) or {}
     restored_request = by_coin_requests.get(symbol) or cl.user_session.get("request_state") or {}
-    if restored_request:
+    if restored_request and replayed == 0:
         stage = str(restored_request.get("stage", "Collecting context"))
         status = str(restored_request.get("status", "in_progress"))
         progress = int(restored_request.get("progress", 0) or 0)
@@ -154,10 +156,11 @@ async def on_set_asset_context(action: cl.Action):
         await send_profile_state(profile)
         await send_credits_state(profile)
     await send_asset_state(KNOWN_ASSETS[symbol])
-    await send_setup_state(symbol)
+    if replayed == 0:
+        await send_setup_state(symbol)
 
     pipeline_summary = cl.user_session.get("pipeline_summary") or {}
-    if pipeline_summary:
+    if pipeline_summary and replayed == 0:
         await send_pipeline_summary(
             run_id=str(pipeline_summary.get("runId", "")) or uuid.uuid4().hex[:12],
             scenario=str(pipeline_summary.get("scenario", "request")),
@@ -170,7 +173,7 @@ async def on_set_asset_context(action: cl.Action):
         )
 
     flow_state = cl.user_session.get("flow_state") or {}
-    if flow_state:
+    if flow_state and replayed == 0:
         await send_flow_state(
             flow=str(flow_state.get("flow", "conversation")),
             status=str(flow_state.get("status", "active")),
@@ -665,10 +668,30 @@ async def on_cancel_plan(action: cl.Action):
 
     setups: dict = cl.user_session.get("trade_setups", {})
     if plan_id in setups:
+        if setups[plan_id].get("status") in {"cancelled", "expired"}:
+            asset_symbol = setups.get(plan_id, {}).get("asset") or ""
+            await send_setup_state(asset_symbol)
+            await send_request_state(
+                "Setup cancelled",
+                status="done",
+                progress=100,
+                request_kind="modify_setup",
+                request_id=request_id,
+                asset_symbol=asset_symbol,
+            )
+            return
         if setups[plan_id].get("status") == "executed":
             await cl.Message(
                 content=("Setup already executed. Use **Close Setup** to stop tracking this idea.")
             ).send()
+            await send_request_state(
+                "Setup update blocked",
+                status="done",
+                progress=100,
+                request_kind="modify_setup",
+                request_id=request_id,
+                asset_symbol=setups.get(plan_id, {}).get("asset") or "",
+            )
             return
         setups[plan_id]["status"] = "cancelled"
         setups[plan_id]["executionStatus"] = "cancelled"
@@ -686,7 +709,7 @@ async def on_cancel_plan(action: cl.Action):
     )
     await cl.Message(content="Trade plan cancelled.").send()
     await send_request_state(
-        "Setup updated",
+        "Setup cancelled",
         status="done",
         progress=100,
         request_kind="modify_setup",
@@ -713,6 +736,18 @@ async def on_close_setup(action: cl.Action):
 
     setup = setups[plan_id]
     prev_status = setup.get("status", "draft")
+    if prev_status in {"expired", "cancelled"}:
+        asset_symbol = setup.get("asset", "")
+        await send_setup_state(asset_symbol)
+        await send_request_state(
+            "Setup closed",
+            status="done",
+            progress=100,
+            request_kind="modify_setup",
+            request_id=request_id,
+            asset_symbol=asset_symbol,
+        )
+        return
     setup["status"] = "expired"
     setup["executionStatus"] = setup.get("executionStatus") or "closed"
     setup["updatedAt"] = datetime.now(timezone.utc).isoformat()
