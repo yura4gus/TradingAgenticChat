@@ -379,20 +379,20 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     };
 
     const processRequestIds = new Set<string>();
+    // Pre-scan: map each requestId to its known asset (first non-empty asset wins)
+    const requestIdAssetMap = new Map<string, string>();
     for (let idx = 0; idx < stateEvents.length; idx += 1) {
       const ev = stateEvents[idx];
       if (ev.event === "process_state") {
         const requestId = String(ev.requestId || "");
         if (requestId) processRequestIds.add(requestId);
       }
-    }
-
-    const processRequestIds = new Set<string>();
-    for (let idx = 0; idx < stateEvents.length; idx += 1) {
-      const ev = stateEvents[idx];
-      if (ev.event === "process_state") {
-        const requestId = String(ev.requestId || "");
-        if (requestId) processRequestIds.add(requestId);
+      if (ev.event === "request_state" || ev.event === "process_state") {
+        const rid = String(ev.requestId || "");
+        const asset = String(ev.assetSymbol || "").toUpperCase();
+        if (rid && asset && !requestIdAssetMap.has(rid)) {
+          requestIdAssetMap.set(rid, asset);
+        }
       }
     }
 
@@ -401,6 +401,12 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       if (ev.event !== "request_state" && ev.event !== "process_state") continue;
       const evAsset = String(ev.assetSymbol || "").toUpperCase();
       if (active && evAsset && evAsset !== active) continue;
+      // If this event has no asset but there's an active token, check whether
+      // the requestId was previously associated with a different coin — skip it.
+      if (active && !evAsset) {
+        const knownAsset = requestIdAssetMap.get(String(ev.requestId || ""));
+        if (knownAsset && knownAsset !== active) continue;
+      }
       const requestId = String(ev.requestId || `request-${idx}`);
       const requestKind = String(ev.requestKind || "request");
       if (requestKind === "routing") continue;
@@ -495,6 +501,12 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       setIsContextSwitching(false);
     }
   }, [activeToken, isContextSwitching, serverAssetLabel]);
+
+  useEffect(() => {
+    if (!isContextSwitching) return;
+    const timeout = setTimeout(() => setIsContextSwitching(false), 10000);
+    return () => clearTimeout(timeout);
+  }, [isContextSwitching]);
 
   const activeRequestTrace = useMemo(() => {
     if (requestCards.length === 0) return null;
@@ -719,7 +731,10 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
         const active = (activeToken || "").toUpperCase();
         const sameAsset = !active || !evAsset || evAsset === active;
         if (sameAsset && String(ev.status || "") === "done") {
-          setPendingRequest(null);
+          const evTime = Date.parse(String(ev.createdAt || ""));
+          if (!pendingRequest || (evTime && evTime >= pendingRequest.startedAt)) {
+            setPendingRequest(null);
+          }
         }
       }
       if (ev.event === "asset_state") {
@@ -753,7 +768,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     if (latestAssetLabel) {
       setServerAssetLabel(latestAssetLabel);
     }
-  }, [stateEvents, activeToken]);
+  }, [stateEvents, activeToken, pendingRequest]);
 
   useEffect(() => {
     if (!pendingRequest) return;
@@ -857,6 +872,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   const handleTokenSelect = useCallback(
     (symbol: string) => {
       if (symbol === chatProfile) return;
+      switchCountRef.current++;
 
       // Save current session to sidebar history
       saveCurrentSession();
@@ -1591,60 +1607,6 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
                   {action.label}
                 </button>
               ))}
-            </div>
-          )}
-
-          {setupState.open.length > 0 && (
-            <div className="rx-setup-tracker">
-              <div className="rx-setup-tracker__head">Active Setups</div>
-              <div className="rx-setup-tracker__list">
-                {setupState.open.map((setup, idx) => {
-                  const planId = typeof setup.planId === "string" && setup.planId ? setup.planId : `setup-${idx}`;
-                  const sideLabel = typeof setup.side === "string" ? setup.side.toUpperCase() : "--";
-                  const positionId = typeof setup.positionId === "string" ? setup.positionId : "";
-                  return (
-                  <div key={`setup-${planId}`} className="rx-setup-tracker__item">
-                    <div className="rx-setup-tracker__top">
-                      <span className="rx-setup-tracker__id">{planId.slice(0, 8)}</span>
-                      <span className={`rx-setup-tracker__status rx-setup-tracker__status--${setup.status}`}>{setup.status}</span>
-                    </div>
-                    <div className="rx-setup-tracker__meta">
-                      {setup.asset} {sideLabel}
-                      {setup.timeframe ? ` • ${setup.timeframe}` : ""}
-                      {setup.executionStatus ? ` • exec:${setup.executionStatus}` : ""}
-                      {positionId ? ` • pos:${positionId.slice(0, 8)}` : ""}
-                    </div>
-                    <div className="rx-setup-tracker__stats">
-                      <span>E {fmtPrice(setup.entry)}</span>
-                      <span>TP {fmtPrice(setup.target)}</span>
-                      <span>SL {fmtPrice(setup.stop)}</span>
-                      <span>Risk {fmtPct(setup.riskPct)}</span>
-                      <span>R/R {typeof setup.expectedRr === "number" ? setup.expectedRr.toFixed(2) : "--"}</span>
-                    </div>
-                    <div className="rx-setup-tracker__actions">
-                      {setup.status === "draft" && (
-                        <>
-                          <button className="rx-quick-actions__btn" onClick={() => runSetupAction("confirm_execute", `Execute ${setup.asset}`, planId)} disabled={commandsBusy}>Execute</button>
-                          <button className="rx-quick-actions__btn" onClick={() => runSetupAction("show_trace", `Trace ${setup.asset}`, planId)} disabled={commandsBusy}>Trace</button>
-                          <button className="rx-quick-actions__btn" onClick={() => runSetupAction("cancel_plan", `Cancel ${setup.asset}`, planId)} disabled={commandsBusy}>Cancel</button>
-                        </>
-                      )}
-                      {(setup.status === "active" || setup.status === "confirmed") && (
-                        <>
-                          <button className="rx-quick-actions__btn" onClick={() => runSetupAction("show_trace", `Trace ${setup.asset}`, planId)} disabled={commandsBusy}>Trace</button>
-                          <button className="rx-quick-actions__btn" onClick={() => runSetupAction("cancel_plan", `Cancel ${setup.asset}`, planId)} disabled={commandsBusy}>Cancel</button>
-                        </>
-                      )}
-                      {setup.status === "executed" && (
-                        <>
-                          <button className="rx-quick-actions__btn" onClick={() => runSetupAction("show_trace", `Trace ${setup.asset}`, planId)} disabled={commandsBusy}>Trace</button>
-                          <button className="rx-quick-actions__btn" onClick={() => runSetupAction("close_setup", `Close Setup ${setup.asset}`, planId)} disabled={commandsBusy}>Close Setup</button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                );})}
-              </div>
             </div>
           )}
 

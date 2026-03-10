@@ -473,6 +473,7 @@ async def on_confirm_execute(action: cl.Action):
         setups[plan_id]["confirmed"] = True
         setups[plan_id]["confirmedAt"] = now_iso
         setups[plan_id]["updatedAt"] = now_iso
+        setups[plan_id]["_setup_version"] = setups[plan_id].get("_setup_version", 0) + 1
         cl.user_session.set("trade_setups", setups)
         await send_setup_state()
         await send_flow_state(
@@ -505,9 +506,13 @@ async def on_confirm_execute(action: cl.Action):
     except Exception as exc:
         setups = cl.user_session.get("trade_setups", {})
         if plan_id in setups:
-            setups[plan_id]["status"] = "confirmed"
+            # Cancel wins the race: don't overwrite if status was set to
+            # "cancelled" by a concurrent on_cancel_plan call.
+            if setups[plan_id].get("status") != "cancelled":
+                setups[plan_id]["status"] = "confirmed"
             setups[plan_id]["executionStatus"] = "failed"
             setups[plan_id]["updatedAt"] = datetime.now(timezone.utc).isoformat()
+            setups[plan_id]["_setup_version"] = setups[plan_id].get("_setup_version", 0) + 1
             cl.user_session.set("trade_setups", setups)
         await save_coin_context(plan.asset)
         await send_setup_state(plan.asset)
@@ -544,6 +549,7 @@ async def on_confirm_execute(action: cl.Action):
         setups[plan.plan_id]["executedAt"] = datetime.now(timezone.utc).isoformat()
         setups[plan.plan_id]["positionId"] = position.position_id
         setups[plan.plan_id]["updatedAt"] = datetime.now(timezone.utc).isoformat()
+        setups[plan.plan_id]["_setup_version"] = setups[plan.plan_id].get("_setup_version", 0) + 1
         cl.user_session.set("trade_setups", setups)
     await save_coin_context(plan.asset)
     await send_setup_state(plan.asset)
@@ -655,6 +661,13 @@ async def on_show_risk_warning(action: cl.Action):
 @cl.action_callback("cancel_plan")
 async def on_cancel_plan(action: cl.Action):
     plan_id = action.payload.get("value", "")
+
+    # Idempotent guard: if already cancelled, return early without re-emitting state.
+    setups_check: dict = cl.user_session.get("trade_setups", {})
+    if plan_id in setups_check and setups_check[plan_id].get("status") == "cancelled":
+        await cl.Message(content="Setup already cancelled.").send()
+        return
+
     request_id = uuid.uuid4().hex[:10]
     await send_request_state(
         "Updating setup state",
@@ -696,6 +709,7 @@ async def on_cancel_plan(action: cl.Action):
         setups[plan_id]["status"] = "cancelled"
         setups[plan_id]["executionStatus"] = "cancelled"
         setups[plan_id]["updatedAt"] = datetime.now(timezone.utc).isoformat()
+        setups[plan_id]["_setup_version"] = setups[plan_id].get("_setup_version", 0) + 1
         cl.user_session.set("trade_setups", setups)
 
     asset_symbol = setups.get(plan_id, {}).get("asset") or (current.asset if current else "")
@@ -722,6 +736,13 @@ async def on_cancel_plan(action: cl.Action):
 async def on_close_setup(action: cl.Action):
     """Close setup tracking without closing any live position."""
     plan_id = action.payload.get("value", "")
+
+    # Idempotent guard: if already expired or closed, return early.
+    setups_check: dict = cl.user_session.get("trade_setups", {})
+    if plan_id in setups_check and setups_check[plan_id].get("status") in {"expired", "closed"}:
+        await cl.Message(content="Setup already closed.").send()
+        return
+
     request_id = uuid.uuid4().hex[:10]
     await send_request_state(
         "Updating setup state",
@@ -752,6 +773,7 @@ async def on_close_setup(action: cl.Action):
     setup["executionStatus"] = setup.get("executionStatus") or "closed"
     setup["updatedAt"] = datetime.now(timezone.utc).isoformat()
     setup["closedAt"] = setup["updatedAt"]
+    setup["_setup_version"] = setup.get("_setup_version", 0) + 1
     cl.user_session.set("trade_setups", setups)
 
     asset_symbol = setup.get("asset", "")

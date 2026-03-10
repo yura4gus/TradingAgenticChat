@@ -68,6 +68,7 @@ def ss(_mock_chainlit):
     mod._backend._profiles.clear()
     mod._backend._coin_contexts.clear()
     mod._backend._rate_buckets.clear()
+    mod._coin_locks.clear()
     return mod
 
 
@@ -142,12 +143,14 @@ class TestCoinContextPersistence:
 
     async def test_multiple_coins_isolated(self, ss, session_store):
         # Save ETH context
+        session_store["asset"] = MagicMock(symbol="ETH")
         session_store["positions"] = {"eth-pos": "data"}
         session_store["last_snapshot"] = {"eth": True}
         session_store["pending_plan"] = None
         await ss.save_coin_context("ETH")
 
         # Save BTC context
+        session_store["asset"] = MagicMock(symbol="BTC")
         session_store["positions"] = {"btc-pos": "data"}
         session_store["last_snapshot"] = {"btc": True}
         session_store["pending_plan"] = {"btc-plan": True}
@@ -187,6 +190,7 @@ class TestCoinContextPersistence:
 
     async def test_save_overwrites_previous_context(self, ss, session_store):
         # First save
+        session_store["asset"] = MagicMock(symbol="ETH")
         session_store["positions"] = {"v1": True}
         session_store["last_snapshot"] = None
         session_store["pending_plan"] = None
@@ -202,18 +206,21 @@ class TestCoinContextPersistence:
     async def test_rapid_save_restore_cycle(self, ss, session_store):
         """Simulate rapid tab switching: ETH -> BTC -> SOL -> ETH."""
         # ETH session
+        session_store["asset"] = MagicMock(symbol="ETH")
         session_store["positions"] = {"eth": 1}
         session_store["last_snapshot"] = "snap-eth"
         session_store["pending_plan"] = None
         await ss.save_coin_context("ETH")
 
         # Switch to BTC
+        session_store["asset"] = MagicMock(symbol="BTC")
         session_store["positions"] = {"btc": 2}
         session_store["last_snapshot"] = "snap-btc"
         session_store["pending_plan"] = None
         await ss.save_coin_context("BTC")
 
         # Switch to SOL
+        session_store["asset"] = MagicMock(symbol="SOL")
         session_store["positions"] = {"sol": 3}
         session_store["last_snapshot"] = "snap-sol"
         session_store["pending_plan"] = None
@@ -236,6 +243,7 @@ class TestCoinContextPersistence:
 
     async def test_context_keys_are_complete(self, ss, session_store):
         """Verify coin context includes core legacy and extended keys."""
+        session_store["asset"] = MagicMock(symbol="X")
         session_store["positions"] = {"p": 1}
         session_store["last_snapshot"] = "snap"
         session_store["pending_plan"] = "plan"
@@ -254,6 +262,7 @@ class TestCoinContextPersistence:
         }.issubset(keys)
 
     async def test_save_restore_includes_state_events_and_setup_state(self, ss, session_store):
+        session_store["asset"] = MagicMock(symbol="ETH")
         session_store["trade_setups"] = {"p1": {"planId": "p1", "asset": "ETH", "status": "draft"}}
         session_store["setup_states_by_coin"] = {
             "ETH": {"event": "setup_state", "assetSymbol": "ETH", "setups": [{"planId": "p1"}]}

@@ -63,11 +63,21 @@ def _buffer_state_event(asset_symbol: str, payload: dict) -> None:
     symbol = (asset_symbol or "").upper()
     if not symbol:
         return
-    by_coin = cl.user_session.get("state_events_by_coin", {}) or {}
-    items = list(by_coin.get(symbol, []))
-    items.append(payload)
-    by_coin[symbol] = items[-160:]
-    cl.user_session.set("state_events_by_coin", by_coin)
+    try:
+        by_coin = cl.user_session.get("state_events_by_coin") or {}
+        # Use setdefault to reduce read-modify-write race window:
+        # if another coroutine inserted the key between our get and set,
+        # we append to the existing list rather than replacing it.
+        if not isinstance(by_coin, dict):
+            by_coin = {}
+        items = by_coin.setdefault(symbol, [])
+        items.append(payload)
+        # Trim in-place to cap memory
+        if len(items) > 160:
+            by_coin[symbol] = items[-160:]
+        cl.user_session.set("state_events_by_coin", by_coin)
+    except Exception:
+        logger.debug("Failed to buffer state event for %s", symbol)
 
 
 async def send_coin_state_replay(asset_symbol: str) -> int:
@@ -227,7 +237,9 @@ async def send_request_state(
 
     resolved_mode = mode or ("expanded" if request_kind in _EXPANDED_KINDS else "compact")
 
-    if resolved_symbol:
+    # Only persist coin context on terminal status changes to avoid
+    # expensive save_coin_context calls on every progress update.
+    if resolved_symbol and status in ("done", "stopped"):
         try:
             await save_coin_context(resolved_symbol)
         except Exception:
@@ -1787,6 +1799,7 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile, params: dict | N
         "createdAt": now_iso,
         "updatedAt": now_iso,
         "planData": plan.model_dump(mode="json"),
+        "_setup_version": 1,
     }
     cl.user_session.set("trade_setups", setups)
     await save_coin_context(asset.symbol)
@@ -2607,6 +2620,7 @@ async def handle_pre_trade(asset: Asset, profile: UserProfile, params: dict):
         "createdAt": now_iso,
         "updatedAt": now_iso,
         "planData": trade_plan.model_dump(mode="json"),
+        "_setup_version": 1,
     }
     cl.user_session.set("trade_setups", setups)
     await save_coin_context(asset.symbol)
