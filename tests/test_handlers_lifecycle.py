@@ -99,8 +99,7 @@ async def test_coin_state_replay_skips_in_progress(
     )
 
     with (
-        patch("chat.handlers.session", mock_session),
-        patch("chat.handlers.bus", mock_bus),
+        patch("chat.handlers.hydration.bus", mock_bus),
         patch(
             "chat.session_state.get_coin_session",
             return_value=cs,
@@ -141,8 +140,7 @@ async def test_coin_state_replay_tags_hydration(
     )
 
     with (
-        patch("chat.handlers.session", mock_session),
-        patch("chat.handlers.bus", mock_bus),
+        patch("chat.handlers.hydration.bus", mock_bus),
         patch(
             "chat.session_state.get_coin_session",
             return_value=cs,
@@ -166,8 +164,7 @@ async def test_coin_state_replay_empty_session(
     cs = coin_sessions["BTC"]
 
     with (
-        patch("chat.handlers.session", mock_session),
-        patch("chat.handlers.bus", mock_bus),
+        patch("chat.handlers.hydration.bus", mock_bus),
         patch(
             "chat.session_state.get_coin_session",
             return_value=cs,
@@ -297,8 +294,8 @@ async def test_full_hydration_replays_widgets_and_states(
     )
 
     with (
-        patch("chat.handlers.session", mock_session),
-        patch("chat.handlers.bus", mock_bus),
+        patch("chat.handlers.hydration.bus", mock_bus),
+        patch("chat.handlers.state_emitters.session", mock_session),
         patch("chat.session_state.get_coin_session", return_value=cs),
     ):
         from chat.handlers import send_full_hydration
