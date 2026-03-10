@@ -12,8 +12,8 @@ import React from "react";
 // ─── Options ──────────────────────────────────────────────────────
 
 export interface MountOptions {
-  /** Chainlit backend URL (defaults to current origin). */
-  chainlitUrl?: string;
+  /** Backend URL (defaults to current origin). */
+  serverUrl?: string;
   /** CSS custom property overrides applied to widget container (not :root). */
   theme?: Record<string, string>;
   /** Container height (default "600px"). */
@@ -61,7 +61,7 @@ export interface DrawerOptions extends MountOptions {
 
 /**
  * Self-contained React chat widget.
- * Each instance gets its own RecoilRoot + ChainlitAPI client.
+ * Each instance gets its own RecoilRoot + API client.
  *
  * @example
  * import { RateXAIChat } from '@ratexai/chat-widget';
@@ -70,7 +70,7 @@ export interface DrawerOptions extends MountOptions {
  * function App() {
  *   return (
  *     <RateXAIChat
- *       chainlitUrl="https://api.example.com"
+ *       serverUrl="https://api.example.com"
  *       onReady={() => console.log('Widget ready')}
  *     />
  *   );
@@ -97,7 +97,7 @@ export declare function RateXAIChat(props: MountOptions): React.JSX.Element;
  * import '@ratexai/chat-widget/style.css';
  *
  * <RateXAIChatDrawer
- *   chainlitUrl="https://chat.ratexai.io"
+ *   serverUrl="https://chat.ratexai.io"
  *   position="right"
  *   width="400px"
  *   onOpen={() => analytics.track('chat_opened')}
@@ -121,7 +121,7 @@ export declare function RateXAIChatDrawer(
  * import '@ratexai/chat-widget/style.css';
  *
  * const destroy = mount('#chat', {
- *   chainlitUrl: 'https://api.example.com',
+ *   serverUrl: 'https://api.example.com',
  *   onReady: () => console.log('ready'),
  * });
  *
@@ -146,7 +146,7 @@ export declare function unmount(selector?: string | HTMLElement): void;
  * The <ratexai-chat> custom element class.
  *
  * Attributes:
- *   server-url — Chainlit backend URL
+ *   server-url — Backend URL
  *   height     — CSS height value (default "600px")
  *
  * Events:

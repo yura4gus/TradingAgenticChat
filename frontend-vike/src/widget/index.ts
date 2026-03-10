@@ -6,17 +6,17 @@
  * 1. React component (full-page):
  *    import { RateXAIChat } from '@ratexai/chat-widget';
  *    import '@ratexai/chat-widget/style.css';
- *    <RateXAIChat chainlitUrl="https://api.example.com" />
+ *    <RateXAIChat serverUrl="https://api.example.com" />
  *
  * 2. React drawer (floating sidebar, à la Intercom):
  *    import { RateXAIChatDrawer } from '@ratexai/chat-widget';
  *    import '@ratexai/chat-widget/style.css';
- *    <RateXAIChatDrawer chainlitUrl="https://..." position="right" />
+ *    <RateXAIChatDrawer serverUrl="https://..." position="right" />
  *
  * 3. Vanilla JS (mount/unmount):
  *    import { mount } from '@ratexai/chat-widget';
  *    import '@ratexai/chat-widget/style.css';
- *    const destroy = mount('#chat', { chainlitUrl: 'https://...' });
+ *    const destroy = mount('#chat', { serverUrl: 'https://...' });
  *
  * 4. Web Component:
  *    import { register } from '@ratexai/chat-widget';

@@ -1,4 +1,4 @@
-"""Chainlit action callbacks — extracted from app.py.
+"""Action callbacks — extracted from app.py.
 
 All @cl.action_callback handlers live here: confirm/cancel plans,
 position management, quick actions, dashboard, setup generation, etc.

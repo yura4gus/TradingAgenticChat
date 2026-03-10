@@ -1,4 +1,4 @@
-"""FastAPI v2 gateway — runs alongside Chainlit during the migration.
+"""FastAPI v2 gateway for trading chat REST endpoints.
 
 Endpoints:
   - ``POST /api/v2/commands``          — accept a CommandEnvelope
@@ -84,8 +84,7 @@ def create_gateway_app(
         """Accept a command envelope.
 
         Validates idempotency, context binding, and terminal state.
-        In Phase 1, commands are recorded but not yet dispatched
-        (Chainlit still handles execution).
+        In Phase 1, commands are recorded but not yet dispatched.
         """
         # Idempotency check
         if not _guards.check_idempotency(cmd.idempotency_key):

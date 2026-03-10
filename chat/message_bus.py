@@ -1,7 +1,7 @@
 """Message bus abstraction — Socket.IO-based message delivery.
 
 Phase 4: ``SocketIOMessageBus`` emits events via python-socketio,
-matching the protocol expected by ``@chainlit/react-client``.
+matching the protocol expected by the React frontend client.
 
 Usage::
 

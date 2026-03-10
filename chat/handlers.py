@@ -1,7 +1,7 @@
 """Template & widget handlers — all _handle_* functions extracted from app.py.
 
 Each handler takes (asset, profile, params) and renders the appropriate
-HTML widget via Chainlit CustomElement.
+HTML widget via message bus.
 """
 
 from __future__ import annotations

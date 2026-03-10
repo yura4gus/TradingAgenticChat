@@ -139,6 +139,53 @@ async def project_settings():
     }
 
 
+# Action callback endpoint (used by @chainlit/react-client for button clicks)
+@app.post("/project/action")
+async def handle_action(request):
+    from starlette.requests import Request
+
+    req: Request = request
+    data = await req.json()
+    action_data = data.get("action", {})
+    action_name = action_data.get("name", "")
+    action_payload = action_data.get("payload", {})
+    client_session_id = data.get("sessionId", "")
+
+    # Resolve client sessionId → Socket.IO sid
+    sid = _client_session_map.get(client_session_id, client_session_id)
+
+    from chat.action_registry import registry
+
+    if sid:
+        bind_sid(sid)
+        try:
+            trace_id = session.get("trace_id") or uuid.uuid4().hex[:12]
+            bind_trace_id(trace_id)
+            await sio.emit("task_start", to=sid)
+            await registry.dispatch(action_name, action_payload)
+            await sio.emit("task_end", to=sid)
+        except KeyError:
+            logger.warning("No handler for action: %s", action_name)
+        except Exception:
+            logger.exception("Error handling action %s", action_name)
+            await sio.emit("task_end", to=sid)
+        finally:
+            unbind_sid()
+
+    return {"ok": True}
+
+
+# Stub endpoints for @chainlit/react-client compatibility
+@app.get("/user")
+async def get_user():
+    return None
+
+
+@app.post("/project/threads")
+async def get_threads():
+    return {"data": [], "pageInfo": {"hasNextPage": False}}
+
+
 # ---------------------------------------------------------------------------
 # Socket.IO server
 # ---------------------------------------------------------------------------
@@ -246,6 +293,10 @@ async def _send_help_message() -> None:
 # ---------------------------------------------------------------------------
 
 
+# Map client-side sessionId (UUID) → Socket.IO sid
+_client_session_map: dict[str, str] = {}
+
+
 @sio.on("connect")
 async def on_connect(sid, environ, auth=None):
     """Client connected — initialize session."""
@@ -269,6 +320,11 @@ async def on_connect(sid, environ, auth=None):
         user_env = json.loads(user_env_str) if isinstance(user_env_str, str) else {}
     except Exception:
         user_env = {}
+
+    # Map client sessionId → sio sid
+    client_session_id = auth.get("sessionId", "")
+    if client_session_id:
+        _client_session_map[client_session_id] = sid
 
     # Create session store
     adapter = session
@@ -356,6 +412,10 @@ async def on_disconnect(sid):
             logger.exception("Error during session cleanup")
     finally:
         unbind_sid()
+        # Remove client sessionId mapping
+        for client_id, mapped_sid in list(_client_session_map.items()):
+            if mapped_sid == sid:
+                _client_session_map.pop(client_id, None)
         adapter = session
         if hasattr(adapter, "destroy"):
             adapter.destroy(sid)

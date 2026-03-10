@@ -1,7 +1,7 @@
 """Frontend widget rendering tests.
 
 These tests verify that widget HTML output is correctly rendered for
-display in the Chainlit frontend. Key concerns:
+display in the frontend. Key concerns:
 
 1. No double-escaped HTML entities (&amp;#x, &amp;amp;, &amp;lt;)
 2. Unicode emoji characters render directly (not as HTML entity codes)
@@ -109,7 +109,7 @@ def assert_no_double_escaping(html: str, widget_name: str = ""):
     matches = DOUBLE_ESCAPED_RE.findall(html)
     assert not matches, (
         f"Double-escaped entities found in {widget_name}: {matches}\n"
-        f"This means Chainlit will display raw entity codes instead of symbols."
+        f"This means the frontend will display raw entity codes instead of symbols."
     )
 
 

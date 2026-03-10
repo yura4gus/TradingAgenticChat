@@ -2,7 +2,6 @@
 
 Phase 4: ``InMemorySessionAdapter`` uses a thread-local-like SID binding
 to route ``get()``/``set()`` calls to the correct per-connection dict.
-No Chainlit dependency.
 
 Usage::
 

@@ -1,4 +1,4 @@
-"""Action registry — direct handler dispatch without Chainlit decorators.
+"""Action registry — direct handler dispatch.
 
 Phase 4: ``DirectActionRegistry`` stores handlers in a plain dict
 and dispatches them when the server receives an action event.
@@ -41,7 +41,7 @@ class ActionRegistry(ABC):
 
 
 class DirectActionRegistry(ActionRegistry):
-    """Direct handler dispatch — no Chainlit dependency."""
+    """Direct handler dispatch."""
 
     def __init__(self) -> None:
         self._handlers: dict[str, ActionHandler] = {}

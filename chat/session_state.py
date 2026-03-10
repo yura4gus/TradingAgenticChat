@@ -11,7 +11,7 @@ PostgreSQL persistence is layered on top via ``chat.database``:
 
 The public API (``update_profile``, ``save_coin_context``, etc.) remains
 synchronous-looking but internally awaits the async storage backend.
-Chainlit's ``@cl.on_message`` and ``@cl.on_chat_start`` handlers are
+The ``@on_message`` and ``@on_chat_start`` handlers are
 already async, so this is transparent.
 """
 
@@ -98,7 +98,7 @@ def _get_coin_lock(symbol: str) -> asyncio.Lock:
 class _LegacyRateLimiter:
     """Sync-compatible rate limiter wrapper.
 
-    In async context (Chainlit handlers), use ``rate_limit_allowed()`` instead.
+    In async context (event handlers), use ``rate_limit_allowed()`` instead.
     This shim exists only for backward-compatible smoke tests.
     """
 
@@ -120,12 +120,12 @@ rate_limiter = _LegacyRateLimiter()
 
 
 # ---------------------------------------------------------------------------
-# Helpers to derive user_id from the current Chainlit session
+# Helpers to derive user_id from the current session
 # ---------------------------------------------------------------------------
 
 
 def _get_user_id() -> str:
-    """Return a stable user_id for the current Chainlit session."""
+    """Return a stable user_id for the current session."""
     try:
         uid = session.get("user_id")
         if uid:
@@ -139,7 +139,7 @@ def _get_user_id() -> str:
 
 
 # ---------------------------------------------------------------------------
-# Public API — async functions for Chainlit handlers
+# Public API — async functions for event handlers
 # ---------------------------------------------------------------------------
 
 
@@ -169,7 +169,7 @@ def get_active_coin_session() -> CoinSession:
     """Return the CoinSession for the currently active asset.
 
     Falls back to creating a session for ``DEFAULT_ASSET_SYMBOL`` if no
-    asset is set in the Chainlit session.
+    asset is set in the session.
     """
     asset: Asset | None = session.get("asset")
     symbol = asset.symbol if asset else DEFAULT_ASSET_SYMBOL
@@ -296,9 +296,9 @@ async def update_profile(profile: UserProfile) -> None:
 async def get_global_profile() -> UserProfile | None:
     """Return the current user's profile (or None if not onboarded).
 
-    Checks in order: Chainlit session → storage backend → PostgreSQL.
+    Checks in order: session → storage backend → PostgreSQL.
     """
-    # 1. Check Chainlit session (fastest)
+    # 1. Check session (fastest)
     try:
         profile = session.get("profile")
         if profile:

@@ -9,7 +9,7 @@
  *   import '@ratexai/chat-widget/style.css';
  *
  *   <RateXAIChatDrawer
- *     chainlitUrl="https://chat.ratexai.io"
+ *     serverUrl="https://chat.ratexai.io"
  *     position="right"
  *     width="400px"
  *   />
@@ -62,7 +62,7 @@ export function RateXAIChatDrawer({
   fabBottom = "24px",
   fabSide = "24px",
   // MountOptions pass-through
-  chainlitUrl,
+  serverUrl,
   theme,
   className,
   compact: _compact, // ignored — drawer always uses compact
@@ -163,7 +163,7 @@ export function RateXAIChatDrawer({
         <div className="rx-drawer__body">
           {mounted && (
             <RateXAIChatWidget
-              chainlitUrl={chainlitUrl}
+              serverUrl={serverUrl}
               theme={theme}
               className={className}
               compact={true}

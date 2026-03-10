@@ -1,4 +1,4 @@
-"""Smart Chat Onboarding — 5-screen Chainlit interactive flow.
+"""Smart Chat Onboarding — 5-screen interactive flow.
 
 Screen 1: Hook (value prop)
 Screen 2: Risk profile (conservative / balanced / aggressive)

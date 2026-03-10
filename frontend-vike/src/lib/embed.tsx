@@ -6,7 +6,7 @@
  *   - mount() / unmount()  — Imperative API for non-React hosts
  *
  * Supports multiple independent instances on the same page.
- * Each instance gets its own RecoilRoot + ChainlitAPI client.
+ * Each instance gets its own RecoilRoot + API client.
  *
  * ──────────────────────────────────────────────────────────────────────
  * Usage (script tag):
@@ -18,7 +18,7 @@
  *   <script src="@ratexai/chat-widget/ratexai-chat.umd.js"></script>
  *   <script>
  *     RateXAIChat.mount('#ratexai-chat', {
- *       chainlitUrl: 'https://api.ratexai.com',
+ *       serverUrl: 'https://api.ratexai.com',
  *       theme: { '--rx-color-primary': '#ff6600' },
  *     });
  *   </script>
@@ -29,7 +29,7 @@
  *   import { RateXAIChat } from '@ratexai/chat-widget';
  *   import '@ratexai/chat-widget/style.css';
  *
- *   <RateXAIChat chainlitUrl="..." onReady={() => console.log('ready')} />
+ *   <RateXAIChat serverUrl="..." onReady={() => console.log('ready')} />
  *
  * ──────────────────────────────────────────────────────────────────────
  */
@@ -50,8 +50,8 @@ import "@/styles/onboarding.scss";
 // ─── Types ────────────────────────────────────────────────────────────────
 
 export interface MountOptions {
-  /** Chainlit backend URL (defaults to current origin). */
-  chainlitUrl?: string;
+  /** Backend URL (defaults to current origin). */
+  serverUrl?: string;
   /** CSS custom property overrides — applied to the widget container, not :root. */
   theme?: Record<string, string>;
   /** Container height (defaults to "600px"). */
@@ -74,11 +74,11 @@ export interface MountOptions {
 
 /**
  * Self-contained chat widget.
- * Each instance creates its own RecoilRoot + ChainlitAPI (no singletons).
+ * Each instance creates its own RecoilRoot + API client (no singletons).
  * Theme overrides are scoped to this instance's container, not :root.
  */
 export function RateXAIChatWidget({
-  chainlitUrl,
+  serverUrl: serverUrlProp,
   theme,
   height = "600px",
   className,
@@ -89,7 +89,7 @@ export function RateXAIChatWidget({
   onNavigate,
 }: MountOptions) {
   const serverUrl =
-    chainlitUrl ||
+    serverUrlProp ||
     (typeof window !== "undefined" ? window.location.origin : "");
   const containerRef = useRef<HTMLDivElement>(null);
   const readyFired = useRef(false);

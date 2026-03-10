@@ -1,7 +1,7 @@
 """Event and command envelope contracts for the v2 API.
 
 These Pydantic models define the wire format for all communication between
-frontend and backend after the Chainlit decommission:
+frontend and backend:
 
 - ``EventEnvelope`` — backend → frontend (state changes, messages, widgets)
 - ``CommandEnvelope`` — frontend → backend (user messages, actions, cancel)
