@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+# Default asset when no explicit selection exists.
+# Must match frontend constant in frontend-vike/src/lib/constants.ts.
+DEFAULT_ASSET_SYMBOL = "BTC"
+
 
 @dataclass
 class TradingChatConfig:

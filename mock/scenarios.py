@@ -38,12 +38,14 @@ from widgets.html.orders_status import OrderInfo, OrdersStatusData
 from widgets.html.risk_warning import RiskWarningData
 from widgets.html.trade_receipt import TradeReceiptData
 
+from trading_chat.config import DEFAULT_ASSET_SYMBOL
+
 
 @dataclass
 class MockScenarios:
     """Factory for mock data across all use cases."""
 
-    asset: str = "ETH"
+    asset: str = DEFAULT_ASSET_SYMBOL
 
     def trade_plan(self) -> TradePlan:
         """Generate a realistic trade plan for the asset."""

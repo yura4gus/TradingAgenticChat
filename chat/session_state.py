@@ -24,6 +24,7 @@ import chainlit as cl
 
 from agents.factory import create_agent
 from agents.position_agent import PositionAgent
+from chat.coin_session import CoinSession
 from chat.database import close_database, get_database
 from chat.storage import StorageBackend, create_backend
 from credits.manager import CreditManager
@@ -49,6 +50,9 @@ KNOWN_ASSETS: dict[str, Asset] = {
     "SOL": Asset(symbol="SOL", name="Solana", chain="solana", pair="SOL/USDT"),
     "ARB": Asset(symbol="ARB", name="Arbitrum", chain="ethereum", pair="ARB/USDT"),
 }
+
+# Re-export from config so other modules can import from here
+from trading_chat.config import DEFAULT_ASSET_SYMBOL  # noqa: E402, F401
 
 # ---------------------------------------------------------------------------
 # Singletons (stateless, safe to share across users)
@@ -149,8 +153,98 @@ async def rate_limit_allowed(user_id: str) -> bool:
     return await _backend.rate_limit_check(user_id, _RATE_LIMIT_MAX, _RATE_LIMIT_WINDOW)
 
 
+def get_coin_session(symbol: str) -> CoinSession:
+    """Return the CoinSession for *symbol*, creating it lazily if needed.
+
+    All CoinSessions are stored in ``cl.user_session["coin_sessions"]``.
+    """
+    symbol = symbol.upper()
+    sessions: dict[str, CoinSession] = cl.user_session.get("coin_sessions") or {}
+    if symbol not in sessions:
+        sessions[symbol] = CoinSession(symbol=symbol)
+        cl.user_session.set("coin_sessions", sessions)
+    return sessions[symbol]
+
+
+def get_active_coin_session() -> CoinSession:
+    """Return the CoinSession for the currently active asset.
+
+    Falls back to creating a session for ``DEFAULT_ASSET_SYMBOL`` if no
+    asset is set in the Chainlit session.
+    """
+    asset: Asset | None = cl.user_session.get("asset")
+    symbol = asset.symbol if asset else DEFAULT_ASSET_SYMBOL
+    return get_coin_session(symbol)
+
+
+def _sync_coin_session_to_flat(cs: CoinSession) -> None:
+    """Sync CoinSession fields into flat cl.user_session keys.
+
+    This backward-compatibility shim keeps existing handler code working
+    while we incrementally migrate callers to use CoinSession directly.
+    """
+    cl.user_session.set("positions", cs.positions)
+    cl.user_session.set("last_snapshot", cs.last_snapshot)
+    cl.user_session.set("pending_plan", cs.pending_plan)
+    cl.user_session.set("trade_setups", cs.trade_setups)
+    cl.user_session.set("request_state", cs.request_state)
+    cl.user_session.set("flow_state", cs.flow_state)
+    cl.user_session.set("pipeline_summary", cs.pipeline_summary)
+
+    # Keep legacy by_coin dicts in sync for any code that still reads them
+    _sync_by_coin_dict("request_states_by_coin", cs.symbol, cs.request_state)
+    _sync_by_coin_dict("flow_states_by_coin", cs.symbol, cs.flow_state)
+    _sync_by_coin_dict("setup_states_by_coin", cs.symbol, cs.setup_state)
+    _sync_by_coin_dict("state_events_by_coin", cs.symbol, cs.state_events)
+    # Pipeline summaries are a list
+    summaries_by_coin = cl.user_session.get("pipeline_summaries_by_coin", {}) or {}
+    summaries_by_coin[cs.symbol] = cs.pipeline_summaries
+    cl.user_session.set("pipeline_summaries_by_coin", summaries_by_coin)
+
+
+def _sync_by_coin_dict(key: str, symbol: str, value: object) -> None:
+    """Helper to update a single by_coin dict entry."""
+    by_coin = cl.user_session.get(key, {}) or {}
+    by_coin[symbol] = value
+    cl.user_session.set(key, by_coin)
+
+
+def _sync_flat_to_coin_session(cs: CoinSession) -> None:
+    """Capture flat cl.user_session keys back into the CoinSession.
+
+    Called before saving, so any state written by legacy code (which still
+    uses flat keys) is captured into the CoinSession object.
+    """
+    active_asset: Asset | None = cl.user_session.get("asset")
+    is_active = bool(active_asset and active_asset.symbol == cs.symbol)
+    if is_active:
+        cs.positions = cl.user_session.get("positions", {}) or {}
+        cs.last_snapshot = cl.user_session.get("last_snapshot")
+        cs.pending_plan = cl.user_session.get("pending_plan")
+        cs.trade_setups = cl.user_session.get("trade_setups", {}) or {}
+
+    # Always sync by_coin state (handlers update these directly)
+    by_coin_keys = {
+        "request_states_by_coin": "request_state",
+        "flow_states_by_coin": "flow_state",
+        "setup_states_by_coin": "setup_state",
+    }
+    for by_coin_key, attr in by_coin_keys.items():
+        by_coin = cl.user_session.get(by_coin_key, {}) or {}
+        if cs.symbol in by_coin:
+            setattr(cs, attr, by_coin[cs.symbol])
+
+    events_by_coin = cl.user_session.get("state_events_by_coin", {}) or {}
+    if cs.symbol in events_by_coin:
+        cs.state_events = events_by_coin[cs.symbol]
+
+    summaries_by_coin = cl.user_session.get("pipeline_summaries_by_coin", {}) or {}
+    if cs.symbol in summaries_by_coin:
+        cs.pipeline_summaries = summaries_by_coin[cs.symbol]
+
+
 async def save_coin_context(symbol: str | None = None) -> None:
-    """Persist current session state for a coin."""
+    """Persist current session state for a coin via CoinSession."""
     if symbol is None:
         asset: Asset | None = cl.user_session.get("asset")
         if not asset:
@@ -158,78 +252,25 @@ async def save_coin_context(symbol: str | None = None) -> None:
         symbol = asset.symbol
 
     async with _get_coin_lock(symbol):
-        # Snapshot ALL session keys atomically before any async operations
-        # to prevent cross-contamination from concurrent mutations.
-        request_states_by_coin = dict(cl.user_session.get("request_states_by_coin", {}) or {})
-        flow_states_by_coin = dict(cl.user_session.get("flow_states_by_coin", {}) or {})
-        pipeline_summaries_by_coin = dict(cl.user_session.get("pipeline_summaries_by_coin", {}) or {})
-        setup_states_by_coin = dict(cl.user_session.get("setup_states_by_coin", {}) or {})
-        state_events_by_coin = dict(cl.user_session.get("state_events_by_coin", {}) or {})
-        active_asset: Asset | None = cl.user_session.get("asset")
-        is_active_symbol = bool(active_asset and active_asset.symbol == symbol)
-        positions = cl.user_session.get("positions", {})
-        last_snapshot = cl.user_session.get("last_snapshot")
-        pending_plan = cl.user_session.get("pending_plan")
-        trade_setups = cl.user_session.get("trade_setups", {})
-
-        if not is_active_symbol:
-            # Important for parallel flows: if another coin is currently active,
-            # do not overwrite this coin's long-lived context with foreign globals.
-            prev_ctx = await _backend.restore_coin_context(_get_user_id(), symbol)
-            positions = prev_ctx.get("positions", {})
-            last_snapshot = prev_ctx.get("last_snapshot")
-            pending_plan = prev_ctx.get("pending_plan")
-            trade_setups = prev_ctx.get("trade_setups", {})
-
-        ctx = {
-            "positions": positions,
-            "last_snapshot": last_snapshot,
-            "pending_plan": pending_plan,
-            "trade_setups": trade_setups,
-            "setup_state": setup_states_by_coin.get(symbol),
-            "request_state": request_states_by_coin.get(symbol),
-            "flow_state": flow_states_by_coin.get(symbol),
-            "pipeline_summaries": pipeline_summaries_by_coin.get(symbol, []),
-            "pipeline_summary": (pipeline_summaries_by_coin.get(symbol, []) or [None])[-1],
-            "state_events": state_events_by_coin.get(symbol, []),
-        }
-        await _backend.save_coin_context(_get_user_id(), symbol, ctx)
+        cs = get_coin_session(symbol)
+        # Pull latest state from flat keys into CoinSession
+        _sync_flat_to_coin_session(cs)
+        await _backend.save_coin_context(_get_user_id(), symbol, cs.to_dict())
 
 
 async def restore_coin_context(symbol: str) -> None:
-    """Restore per-coin state from storage into session."""
+    """Restore per-coin state from storage into session via CoinSession."""
     async with _get_coin_lock(symbol):
         ctx = await _backend.restore_coin_context(_get_user_id(), symbol)
-        cl.user_session.set("positions", ctx.get("positions", {}))
-        cl.user_session.set("last_snapshot", ctx.get("last_snapshot"))
-        cl.user_session.set("pending_plan", ctx.get("pending_plan"))
-        cl.user_session.set("trade_setups", ctx.get("trade_setups", {}))
-        setup_state = ctx.get("setup_state")
-        setup_by_coin = cl.user_session.get("setup_states_by_coin", {}) or {}
-        setup_by_coin[symbol] = setup_state
-        cl.user_session.set("setup_states_by_coin", setup_by_coin)
-        request_state = ctx.get("request_state")
-        cl.user_session.set("request_state", request_state)
-        by_coin = cl.user_session.get("request_states_by_coin", {}) or {}
-        by_coin[symbol] = request_state
-        cl.user_session.set("request_states_by_coin", by_coin)
+        cs = CoinSession.from_dict(symbol, ctx)
 
-        flow_state = ctx.get("flow_state")
-        cl.user_session.set("flow_state", flow_state)
-        flow_by_coin = cl.user_session.get("flow_states_by_coin", {}) or {}
-        flow_by_coin[symbol] = flow_state
-        cl.user_session.set("flow_states_by_coin", flow_by_coin)
+        # Store in the sessions registry
+        sessions: dict[str, CoinSession] = cl.user_session.get("coin_sessions") or {}
+        sessions[symbol] = cs
+        cl.user_session.set("coin_sessions", sessions)
 
-        pipeline_summaries = ctx.get("pipeline_summaries", []) or []
-        cl.user_session.set("pipeline_summary", ctx.get("pipeline_summary"))
-        summaries_by_coin = cl.user_session.get("pipeline_summaries_by_coin", {}) or {}
-        summaries_by_coin[symbol] = pipeline_summaries
-        cl.user_session.set("pipeline_summaries_by_coin", summaries_by_coin)
-
-        state_events = ctx.get("state_events", []) or []
-        events_by_coin = cl.user_session.get("state_events_by_coin", {}) or {}
-        events_by_coin[symbol] = state_events
-        cl.user_session.set("state_events_by_coin", events_by_coin)
+        # Sync to flat keys for backward compatibility
+        _sync_coin_session_to_flat(cs)
 
 
 async def update_profile(profile: UserProfile) -> None:
@@ -349,8 +390,15 @@ def init_session_services(asset: Asset) -> None:
     cl.user_session.set("asset", asset)
     cl.user_session.set("chat_mode", "welcome")
     cl.user_session.set("position_agent", PositionAgent())
+
+    # Initialize coin_sessions registry and active CoinSession
+    if cl.user_session.get("coin_sessions") is None:
+        cl.user_session.set("coin_sessions", {})
+    cs = get_coin_session(asset.symbol)
+    # Sync flat keys from CoinSession for backward compatibility
     if cl.user_session.get("trade_setups") is None:
-        cl.user_session.set("trade_setups", {})
+        cl.user_session.set("trade_setups", cs.trade_setups)
+
     cl.user_session.set(
         "financial_layer",
         FinancialLayer(

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback, useContext, useMemo } from "react";
 import { uuid } from "@/lib/uuid";
 import { truncate } from "@/lib/utils";
+import { DEFAULT_ASSET } from "@/lib/constants";
 import {
   useChatSession,
   useChatMessages,
@@ -210,8 +211,15 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   // Always holds the latest `connect` function (avoids stale closure captures)
   const connectFnRef = useRef(connect);
 
-  // Active token derived from chatProfile
+  // Active token derived from chatProfile, with localStorage persistence
   const activeToken = chatProfile || undefined;
+
+  // Persist last-used token to localStorage
+  useEffect(() => {
+    if (activeToken) {
+      try { localStorage.setItem("ratexai-last-token", activeToken); } catch {}
+    }
+  }, [activeToken]);
 
   // Keep connectFnRef in sync with the latest connect function.
   // Also cancel any pending debounce from the PREVIOUS connect instance
@@ -242,7 +250,14 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   // Merged into one effect so React 18 StrictMode re-mount works correctly:
   // mount → connect, cleanup → disconnect, re-mount → connect again.
   useEffect(() => {
-    connect({ transports: ["websocket"], userEnv: {} });
+    // Restore last-used token from localStorage for initial connection
+    let storedToken: string | undefined;
+    try { storedToken = localStorage.getItem("ratexai-last-token") || undefined; } catch {}
+    const initEnv: Record<string, string> = {};
+    if (storedToken) {
+      initEnv.selected_asset = storedToken;
+    }
+    connect({ transports: ["websocket"], userEnv: initEnv });
     return () => {
       disconnect();
       if (connectTimeoutRef.current) {
@@ -254,7 +269,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
   const pushLocalUserBubble = useCallback((text: string): string => {
     const id = uuid();
-    userMessageAssetRef.current[id] = (activeToken || "ETH").toUpperCase();
+    userMessageAssetRef.current[id] = (activeToken || DEFAULT_ASSET).toUpperCase();
     setMessages((prev: any[]) => [
       ...prev,
       {
@@ -344,7 +359,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     const traces = new Map<string, RequestTraceCard>();
     const active = (activeToken || "").toUpperCase();
     const latestUserPrompt = [...visibleMessages].reverse().find((m) => m.type === "user_message")?.output || "";
-    const assetForHeader = active || "ETH";
+    const assetForHeader = active || DEFAULT_ASSET;
     const userMessages = visibleMessages.filter((m) => m.type === "user_message");
     const userMessageIds = userMessages.map((m) => m.id);
     const userMessageIdSet = new Set(userMessageIds);
@@ -680,7 +695,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
   const restartCommandForRequestKind = useCallback(
     (requestKind: string): string => {
-      const token = (activeToken || "ETH").toUpperCase();
+      const token = (activeToken || DEFAULT_ASSET).toUpperCase();
       const normalized = (requestKind || "").toLowerCase();
       const mapping: Record<string, string> = {
         dashboard: "dashboard",
@@ -823,7 +838,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     if (visibleMessages.length === 0) return;
     const firstUser = visibleMessages.find((m) => m.type === "user_message");
     const lastMsg = [...visibleMessages].reverse().find((m) => m.output?.trim());
-    const asset = chatProfile || "ETH";
+    const asset = chatProfile || DEFAULT_ASSET;
     const session: SavedSession = {
       id: sessionId || `session-${Date.now()}`,
       asset,
@@ -878,7 +893,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       saveCurrentSession();
 
       // Cache current coin's full message state (with eviction limits)
-      const currentCoin = chatProfile || "ETH";
+      const currentCoin = chatProfile || DEFAULT_ASSET;
       const cachedMessages = messages.length > MAX_MESSAGES_PER_COIN
         ? messages.slice(-MAX_MESSAGES_PER_COIN)
         : [...messages];
@@ -975,7 +990,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     ++switchCountRef.current;
     saveCurrentSession();
     // Clear cache for current coin so next visit starts fresh
-    const currentCoin = chatProfile || "ETH";
+    const currentCoin = chatProfile || DEFAULT_ASSET;
     coinCacheRef.current.delete(currentCoin);
     disconnect();
     resetClientState();
@@ -991,7 +1006,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
       if (askUser && askUser.spec.type === "text") {
         const outboundId = uuid();
-        userMessageAssetRef.current[outboundId] = (activeToken || "ETH").toUpperCase();
+        userMessageAssetRef.current[outboundId] = (activeToken || DEFAULT_ASSET).toUpperCase();
         trackOutboundUserMessage(outboundId);
         setPendingRequest({ label: content.trim(), startedAt: Date.now() });
         askUser.callback({
@@ -1006,7 +1021,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
       if (disabled) return;
       const outboundId = uuid();
-      userMessageAssetRef.current[outboundId] = (activeToken || "ETH").toUpperCase();
+      userMessageAssetRef.current[outboundId] = (activeToken || DEFAULT_ASSET).toUpperCase();
       trackOutboundUserMessage(outboundId);
       setPendingRequest({ label: content.trim(), startedAt: Date.now() });
       const message = {
@@ -1025,7 +1040,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
   const runExecutionPreset = useCallback(
     (side: "buy" | "sell", value: string) => {
-      const token = (activeToken || "ETH").toUpperCase();
+      const token = (activeToken || DEFAULT_ASSET).toUpperCase();
       const command = side === "buy" ? `buy ${token} ${value} usd` : `sell ${token} ${value}`;
       handleSend(command);
     },
@@ -1174,7 +1189,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
   const runHotCommand = useCallback(
     (value: string, label?: string) => {
-      const token = (activeToken || "ETH").toUpperCase();
+      const token = (activeToken || DEFAULT_ASSET).toUpperCase();
       const commandMap: Record<string, string> = {
         dashboard: `Build dashboard for ${token} on 4H`,
         "market mood": `Analyze market mood for ${token} on 4H`,
@@ -1199,7 +1214,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   const runSetupAction = useCallback(
     (actionName: string, label: string, planId?: string) => {
       if (!apiClient || !sessionId || !planId) return;
-      const token = (activeToken || "ETH").toUpperCase();
+      const token = (activeToken || DEFAULT_ASSET).toUpperCase();
       const autoPromptMap: Record<string, string> = {
         confirm_execute: `Execute setup for ${token} with risk checks`,
         show_trace: `Explain decision trace for ${token} setup`,
@@ -1564,7 +1579,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
             <WelcomeScreen
               onSuggestion={handleSend}
               onAction={runHotCommand}
-              activeToken={activeToken || "ETH"}
+              activeToken={activeToken || DEFAULT_ASSET}
             />
           )}
 
@@ -1938,7 +1953,7 @@ function deriveTaskHeader(kind: string, stage: string, asset: string, userPrompt
   const timeframeMatch = userPrompt.match(/\b(1m|5m|15m|1h|4h|1d|1w)\b/i);
   const tf = timeframeMatch ? timeframeMatch[1].toUpperCase() : "4H";
   const symbolMatch = userPrompt.match(/\b(BTC|ETH|SOL|BNB|ARB|GOLD)\b/i);
-  const symbol = (symbolMatch?.[1] || asset || "ETH").toUpperCase();
+  const symbol = (symbolMatch?.[1] || asset || DEFAULT_ASSET).toUpperCase();
 
   const map: Record<string, string> = {
     dashboard: `${symbol} dashboard`,

@@ -12,6 +12,7 @@ def render_command_catalog_html(
     *,
     asset: str = "",
     include_styles: bool = True,
+    context_hints: list[str] | None = None,
 ) -> str:
     """Render interactive command catalog widget.
 
@@ -19,6 +20,7 @@ def render_command_catalog_html(
         commands: list of (name, description, cost, command_text)
         asset: active asset symbol for metadata
         include_styles: whether to embed base styles
+        context_hints: optional context-aware hints shown above the table
     """
 
     rows = ""
@@ -35,7 +37,13 @@ def render_command_catalog_html(
             "</tr>"
         )
 
+    hints_html = ""
+    if context_hints:
+        hint_items = "".join(f"<li>{escape(h)}</li>" for h in context_hints)
+        hints_html = f"<ul class='rx-catalog__context-hints'>{hint_items}</ul>"
+
     body = (
+        f"{hints_html}"
         "<div class='rx-catalog__hint'>Pick any command to run immediately.</div>"
         "<table class='rx-table rx-table--compact rx-catalog__table'>"
         "<thead><tr><th>Command</th><th>Cost</th><th>Action</th></tr></thead>"
