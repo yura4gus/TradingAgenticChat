@@ -1,0 +1,149 @@
+import type { FlatMessage, StateEvent } from "@/types/chat";
+
+export function flattenMessages(
+  steps: any[],
+  elements: any[],
+  stateEvents: StateEvent[],
+  userMessageAssetMap: Record<string, string>,
+  activeAsset: string = "",
+): FlatMessage[] {
+  const result: FlatMessage[] = [];
+
+  const widgetHtmlByStepId = new Map<string, string[]>();
+  const widgetAssetByStepId = new Map<string, string>();
+  for (const el of elements) {
+    if (el.type === "custom" && el.name === "WidgetCard" && el.forId) {
+      const html = (el as any).props?.html;
+      const asset = String((el as any).props?.asset || "").toUpperCase();
+      if (html) {
+        const existing = widgetHtmlByStepId.get(el.forId) ?? [];
+        existing.push(String(html));
+        widgetHtmlByStepId.set(el.forId, existing);
+      }
+      if (asset) {
+        widgetAssetByStepId.set(el.forId, asset);
+      }
+    }
+  }
+
+  const fallbackAsset = activeAsset.toUpperCase();
+
+  for (const step of steps) {
+    const output = step.output ?? "";
+    const isStatePayload = typeof output === "string" && output.includes("__RX_STATE__:");
+    const isStateStep = (step.name || "").toLowerCase() === "state";
+    if (isStatePayload || isStateStep) {
+      if (step.steps?.length) {
+        result.push(...flattenMessages(step.steps, elements, stateEvents, userMessageAssetMap, activeAsset));
+      }
+      continue;
+    }
+
+    const hasContent = output.trim().length > 0;
+    const widgetHtmlList = widgetHtmlByStepId.get(step.id) ?? [];
+    const hasWidget = widgetHtmlList.length > 0;
+    const createdAt = step.createdAt ?? new Date().toISOString();
+    const inferredAsset =
+      String(widgetAssetByStepId.get(step.id) || "").toUpperCase()
+      || String(userMessageAssetMap[String(step.id)] || "").toUpperCase()
+      || fallbackAsset;
+
+    if (step.type === "user_message") {
+      result.push({
+        id: step.id,
+        name: step.name || "You",
+        type: step.type,
+        output,
+        createdAt,
+        assetSymbol: inferredAsset,
+        streaming: step.streaming,
+      });
+    } else if ((hasContent || hasWidget) && step.type !== "tool" && step.type !== "llm") {
+      if (hasContent) {
+        result.push({
+          id: step.id,
+          name: step.name || "AI",
+          type: step.type,
+          output,
+          createdAt,
+          assetSymbol: inferredAsset,
+          streaming: step.streaming,
+        });
+      }
+      if (hasWidget) {
+        widgetHtmlList.forEach((widgetHtml, idx) => {
+          result.push({
+            id: `${step.id}:widget:${idx}`,
+            name: step.name || "AI",
+            type: step.type,
+            output: "",
+            createdAt,
+            assetSymbol: inferredAsset,
+            streaming: false,
+            widgetHtml,
+          });
+        });
+      }
+    }
+
+    if (step.steps?.length) {
+      result.push(...flattenMessages(step.steps, elements, stateEvents, userMessageAssetMap, activeAsset));
+    }
+  }
+
+  return result;
+}
+
+export function collectStateEvents(steps: any[]): StateEvent[] {
+  const events: StateEvent[] = [];
+  const seen = new Set<string>();
+
+  const walk = (nodes: any[]) => {
+    for (const node of nodes) {
+      const output = String(node?.output || "");
+      const marker = "__RX_STATE__:";
+      if (output.startsWith(marker)) {
+        try {
+          const payload = JSON.parse(output.slice(marker.length));
+          const ev = payload.event || "";
+          const rid = payload.requestId || "";
+          const stage = payload.stage || "";
+          const status = payload.status || "";
+
+          if ((ev === "request_state" || ev === "process_state") && rid) {
+            const key = `${rid}:${stage}:${status}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+          }
+
+          events.push({
+            ...payload,
+            createdAt: String(node?.createdAt || new Date().toISOString()),
+          });
+        } catch {
+          // ignore malformed state payloads
+        }
+      }
+      if (Array.isArray(node?.steps) && node.steps.length > 0) {
+        walk(node.steps);
+      }
+    }
+  };
+
+  walk(steps || []);
+  return events;
+}
+
+export function formatRelativeTime(value: string): string {
+  const ts = Date.parse(value);
+  if (Number.isNaN(ts)) return "";
+  const deltaSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (deltaSec < 5) return "just now";
+  if (deltaSec < 60) return `${deltaSec}s ago`;
+  const deltaMin = Math.floor(deltaSec / 60);
+  if (deltaMin < 60) return `${deltaMin}m ago`;
+  const deltaHr = Math.floor(deltaMin / 60);
+  if (deltaHr < 24) return `${deltaHr}h ago`;
+  const deltaDay = Math.floor(deltaHr / 24);
+  return `${deltaDay}d ago`;
+}
