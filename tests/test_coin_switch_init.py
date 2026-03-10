@@ -77,37 +77,45 @@ async def test_coin_switch_does_not_emit_assistant_message_and_updates_asset(
     store,
     sample_profile,
 ):
+    # Phase 5: on_set_asset_context lives in chat.actions.navigation,
+    # so patches must target that module's namespace.
     sys.modules.pop("chat.actions", None)
+    sys.modules.pop("chat.actions.navigation", None)
     actions = importlib.import_module("chat.actions")
+    nav = importlib.import_module("chat.actions.navigation")
 
     eth = Asset(symbol="ETH", name="Ethereum", chain="ethereum", pair="ETH/USDT")
     btc = Asset(symbol="BTC", name="Bitcoin", chain="bitcoin", pair="BTC/USDT")
     store["asset"] = eth
     store["profile"] = sample_profile
 
-    actions.KNOWN_ASSETS = {"ETH": eth, "BTC": btc}
-    actions.save_coin_context = AsyncMock()
-    actions.restore_coin_context = AsyncMock()
-    actions.send_coin_state_replay = AsyncMock(return_value=0)
-    actions.send_full_hydration = AsyncMock(return_value=0)
-    actions.send_credits_state = AsyncMock()
-    actions.send_asset_state = AsyncMock()
+    nav.KNOWN_ASSETS = {"ETH": eth, "BTC": btc}
+    nav.save_coin_context = AsyncMock()
+    nav.restore_coin_context = AsyncMock()
+    nav.send_full_hydration = AsyncMock(return_value=0)
+    nav.send_credits_state = AsyncMock()
+    nav.send_asset_state = AsyncMock()
+    nav.send_profile_state = AsyncMock()
+    nav.send_setup_state = AsyncMock()
+    nav.send_pipeline_summary = AsyncMock()
+    nav.send_flow_state = AsyncMock()
+    nav.send_request_state = AsyncMock()
 
     def _init_session_services(asset: Asset) -> None:
         store["asset"] = asset
 
-    actions.init_session_services = _init_session_services
+    nav.init_session_services = _init_session_services
 
     action = MagicMock()
     action.payload = {"value": "BTC"}
 
-    await actions.on_set_asset_context(action)
+    await nav.on_set_asset_context(action)
 
     assert store["asset"].symbol == "BTC"
-    actions.save_coin_context.assert_awaited_once_with("ETH")
-    actions.restore_coin_context.assert_awaited_once_with("BTC")
-    actions.send_full_hydration.assert_awaited_once_with("BTC")
-    actions.send_asset_state.assert_awaited_once()
+    nav.save_coin_context.assert_awaited_once_with("ETH")
+    nav.restore_coin_context.assert_awaited_once_with("BTC")
+    nav.send_full_hydration.assert_awaited_once_with("BTC")
+    nav.send_asset_state.assert_awaited_once()
 
 
 @pytest.mark.asyncio

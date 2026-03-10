@@ -6,6 +6,8 @@ Phase 3: The monolithic ``chat/handlers.py`` has been split into:
   - ``hydration.py``      — send_coin_state_replay, send_full_hydration
   - ``domain.py``         — all handle_* functions, TEMPLATE_HANDLERS
 
+Phase 6: Added ``RequestLifecycle`` state machine and ``WidgetOutput`` contract.
+
 All existing ``from chat.handlers import X`` imports continue to work.
 """
 

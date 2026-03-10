@@ -1,0 +1,321 @@
+// Hot commands / quick actions bar + execution rail + setup tracker + pipeline summary
+// Phase 5: Extracted from chat.scss
+
+@use 'sass:color';
+@use 'colors' as *;
+@use 'vars' as *;
+@use 'text-size' as *;
+@use 'mixins' as *;
+
+// ─── Action buttons (AskActionMessage) ──────────────────────────────
+
+.rx-chat__actions {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-sm;
+  padding: $space-sm 0 $space-md;
+}
+
+.rx-chat__action-btn {
+  border: none;
+  border-radius: $radius;
+  background: rgba($base-weak, 0.08);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px $space-lg;
+  color: $base-weak;
+  @include text-m-medium;
+  font-family: $font-family;
+
+  transition: background $duration-fast, opacity $duration-fast, color $duration-fast;
+
+  &:hover {
+    background: var(--rx-hover-bg);
+  }
+
+  &:active {
+    transform: scale(0.97);
+  }
+}
+
+.rx-chat__actions--inline {
+  padding: $space-sm 0 0;
+}
+
+// ─── Sticky Quick Actions bar ───────────────────────────────────────
+
+.rx-quick-actions {
+  flex-shrink: 0;
+  display: flex;
+  padding: $space-xs var(--rx-chat-gutter);
+  background: $base-strong;
+  position: relative;
+  z-index: 4;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  margin-top: 0;
+
+  &::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+  }
+
+  &__items {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 6px;
+    min-width: max-content;
+  }
+
+  &__items--state {
+    align-items: center;
+    margin-bottom: 2px;
+  }
+
+  &__items--single-row {
+    align-items: center;
+  }
+
+  &__chip {
+    @include text-xs-regular;
+    color: $accent-text;
+    background: rgba($accent-primary, 0.12);
+    border-radius: $radius-pill;
+    padding: 2px 8px;
+    font-family: $font-mono;
+  }
+
+  &__btn {
+    border: none;
+    background: rgba($base-weak, 0.08);
+    border-radius: $radius;
+    padding: 5px 11px;
+    color: $base-weak;
+    @include text-xs-regular;
+    font-family: $font-family;
+    white-space: nowrap;
+    text-transform: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: background $duration-fast, color $duration-fast, opacity $duration-fast;
+
+    &:hover:not(:disabled) {
+      background: var(--rx-hover-bg);
+    }
+
+    &:active { transform: scale(0.98); }
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      transform: none;
+    }
+  }
+
+}
+
+.rx-execution-rail {
+  flex-shrink: 0;
+  padding: 2px var(--rx-chat-gutter) 6px;
+  background: $base-strong;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+
+  &__side {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  &__side::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+  }
+
+  &__side--sell { justify-content: flex-start; }
+  &__side--buy { justify-content: flex-end; }
+
+  &__axis {
+    border: none;
+    border-radius: $radius;
+    padding: 4px 8px;
+    @include text-xs-regular;
+    font-weight: 700;
+    cursor: default;
+    opacity: 1;
+    flex-shrink: 0;
+  }
+
+  &__axis--sell {
+    background: rgba($critic-strong, 0.2);
+    color: $critic-strong;
+  }
+
+  &__axis--buy {
+    background: rgba($success-strong, 0.2);
+    color: $success-strong;
+  }
+
+  &__btn {
+    border: none;
+    border-radius: $radius;
+    padding: 3px 7px;
+    @include text-xs-regular;
+    cursor: pointer;
+    flex-shrink: 0;
+    line-height: 1.1;
+  }
+
+  &__btn--sell {
+    background: rgba($critic-strong, 0.15);
+    color: $critic-strong;
+  }
+
+  &__btn--buy {
+    background: rgba($success-strong, 0.16);
+    color: $success-strong;
+  }
+}
+
+.rx-setup-tracker {
+  padding: 2px 0 6px;
+  margin-top: 2px;
+  background: transparent;
+
+  &__head {
+    @include text-xs-regular;
+    color: $faint-strong-up;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 4px;
+  }
+
+  &__list {
+    display: grid;
+    gap: 6px;
+  }
+
+  &__item {
+    background: rgba($base-weak, 0.04);
+    border-radius: $radius;
+    padding: 6px 8px;
+  }
+
+  &__top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 2px;
+  }
+
+  &__id {
+    @include text-xs-regular;
+    font-family: $font-mono;
+    color: $faint-strong-up;
+  }
+
+  &__status {
+    @include text-xs-regular;
+    border-radius: $radius-pill;
+    padding: 1px 8px;
+    text-transform: lowercase;
+    background: rgba($faint-strong-up, 0.16);
+    color: $base-weak;
+  }
+
+  &__status--draft { background: rgba($warning-strong, 0.16); color: $warning-strong; }
+  &__status--active { background: rgba($accent-primary, 0.18); color: $accent-primary; }
+  &__status--confirmed { background: rgba($accent-primary, 0.18); color: $accent-primary; }
+  &__status--executed { background: rgba($success-strong, 0.18); color: $success-strong; }
+  &__status--cancelled { background: rgba($critic-strong, 0.18); color: $critic-strong; }
+  &__status--expired { background: rgba($faint-strong-up, 0.16); color: $faint-strong-up; }
+
+  &__meta {
+    @include text-xs-regular;
+    color: $faint-strong-up;
+    margin-bottom: 2px;
+  }
+
+  &__stats {
+    @include text-xs-regular;
+    color: $base-weak;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    font-family: $font-mono;
+  }
+
+  &__actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 5px;
+    flex-wrap: wrap;
+  }
+}
+
+.rx-pipeline-summary {
+  flex-shrink: 0;
+  padding: 0 var(--rx-chat-gutter) 6px;
+  background: $base-strong;
+
+  &__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 2px;
+  }
+
+  &__title {
+    @include text-xs-regular;
+    color: $faint-strong-up;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  &__status {
+    @include text-xs-regular;
+    border-radius: $radius-pill;
+    padding: 1px 8px;
+    text-transform: lowercase;
+    background: rgba($faint-strong-up, 0.14);
+    color: $faint-strong-up;
+  }
+
+  &__status--completed { background: rgba($success-strong, 0.16); color: $success-strong; }
+  &__status--failed { background: rgba($critic-strong, 0.18); color: $critic-strong; }
+
+  &__meta,
+  &__stats {
+    @include text-xs-regular;
+    color: $faint-strong-up;
+  }
+
+  &__stats {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-family: $font-mono;
+  }
+
+  &__error {
+    @include text-xs-regular;
+    color: $critic-strong;
+    margin-top: 2px;
+  }
+}

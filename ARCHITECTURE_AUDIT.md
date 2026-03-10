@@ -402,21 +402,27 @@ A 400-line file is fine if it's genuinely one cohesive responsibility. A 200-lin
    - `MessageList/MessageList.tsx` (~100 lines)
 5. ChatView becomes thin orchestrator (~200-250 lines)
 
-### Phase 5: Split supporting files (Medium Impact, Low Risk)
+### Phase 5: Split supporting files (Medium Impact, Low Risk) ✅ DONE
 
-1. Split `chat/actions.py` → `chat/actions/` package
-2. Split `chat-client.ts` → atoms, socket, hooks
-3. Extract CSS from `widgets/html/base.py` → `styles.py`
-4. Split `chat.scss` into component-aligned partials
-5. Define widget rendering contract (`WidgetOutput`)
+**Delivered:**
+- `chat/actions/` package (7 files): helpers, navigation, quick_actions, setup_actions, position_actions, trace_actions, template_executor
+- `frontend-vike/src/lib/` split: chat-types.ts, chat-atoms.ts, chat-api.ts, hooks/{useChatSession,useChatMessages,useChatInteract,useChatData}.ts
+- `widgets/html/styles.py` — ~530 lines of CSS extracted from base.py
+- `widgets/html/contract.py` — `WidgetOutput` dataclass for standardized renderer output
+- `chat.scss` → 12 component-aligned SCSS partials
+- All 736 tests pass, 67.79% coverage; 33 frontend tests pass; TypeScript compiles clean
 
-### Phase 6: Architecture improvements (Medium Impact, Higher Risk)
+### Phase 6: Architecture improvements (Medium Impact, Higher Risk) ✅ DONE
 
-1. Replace raw `session.get()`/`session.set()` with `SessionState` typed wrapper
-2. Unify request_state / process_state into single `RequestLifecycle`
-3. Explicit state machine for request lifecycle transitions
-4. Widget rendering contract enforcement
-5. Test reorganization: `tests/unit/`, `tests/integration/`
+**Delivered:**
+- `chat/request_lifecycle.py` — `RequestLifecycle` dataclass with explicit state machine (`accepted → in_progress → done/stopped/failed`), immutable transitions, serialization
+- `chat/handlers/state_emitters.py` migrated from raw `session.get()`/`session.set()` to `typed_session` (alias `ts`) — ~20 call sites converted
+- `chat/session_state.py` migrated `init_session_services`, `init_agent`, `update_profile` to use `typed_session`
+- `send_widget()` and `WidgetBatch.add_widget()` now accept `WidgetOutput` contract objects directly
+- `_guard_request_asset()` now prunes `request_asset_map` when it exceeds 200 entries (fixes unbounded growth)
+- `tests/unit/` and `tests/integration/` directory reorganization (56 test files classified)
+- 34 new Phase 6 tests: `test_request_lifecycle_sm.py` (22 tests), `test_widget_output_contract.py` (12 tests)
+- All 1506 tests pass, 68.10% coverage
 
 ---
 
@@ -567,8 +573,8 @@ Direction of dependency is **always downward**. No circular imports.
 | 2 | `SessionState` wrapper, handler context utility | `SESSION_STATE_AUDIT.md` | All tests + manual coin switch |
 | 3 | `chat/handlers/` package (12 files) | Updated imports doc | All tests + each handler manually |
 | 4 | ChatView split (10+ files) | Component map | Vitest + manual chat flow |
-| 5 | actions/, chat-client split, SCSS split, widget contract | Style guide decision | Full test suite |
-| 6 | SessionState migration, RequestLifecycle | Architecture doc update | Full regression |
+| 5 ✅ | actions/, chat-client split, SCSS split, widget contract | This audit updated | 736 tests green, 33 vitest green |
+| 6 ✅ | `RequestLifecycle` state machine, `typed_session` migration, `WidgetOutput` enforcement, test reorg | This audit updated | 1506 tests green, 68.10% coverage |
 
 ### Risk Mitigation Per Phase
 

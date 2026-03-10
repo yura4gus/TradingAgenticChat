@@ -273,9 +273,14 @@ async def restore_coin_context(symbol: str) -> None:
 
 
 async def update_profile(profile: UserProfile) -> None:
-    """Update profile in session, storage backend, and PostgreSQL."""
+    """Update profile in session, storage backend, and PostgreSQL.
+
+    Phase 6: Uses ``typed_session`` for session write.
+    """
+    from chat.typed_session import typed_session as ts
+
     user_id = _get_user_id()
-    session.set("profile", profile)
+    ts.profile = profile
     await _backend.set_profile(user_id, profile)
 
     # Persist to PostgreSQL (if configured)
@@ -383,34 +388,41 @@ def _attach_llm_research(llm: LLMProvider) -> None:
 
 
 def init_session_services(asset: Asset) -> None:
-    """Initialize session-scoped services (LLM, agents, financial layer)."""
+    """Initialize session-scoped services (LLM, agents, financial layer).
+
+    Phase 6: Uses ``typed_session`` for all session writes.
+    """
+    from chat.typed_session import typed_session as ts
+
     llm = create_llm()
-    session.set("llm", llm)
-    session.set("asset", asset)
-    session.set("chat_mode", "welcome")
-    session.set("position_agent", PositionAgent())
+    ts.llm = llm
+    ts.asset = asset
+    ts.chat_mode = "welcome"
+    ts.position_agent = PositionAgent()
 
     # Initialize coin_sessions registry and active CoinSession
-    if session.get("coin_sessions") is None:
-        session.set("coin_sessions", {})
+    if not ts.coin_sessions:
+        ts.coin_sessions = {}
     cs = get_coin_session(asset.symbol)
     # Sync flat keys from CoinSession for backward compatibility
-    if session.get("trade_setups") is None:
-        session.set("trade_setups", cs.trade_setups)
+    if not ts.trade_setups:
+        ts.trade_setups = cs.trade_setups
 
-    session.set(
-        "financial_layer",
-        FinancialLayer(
-            base_url=os.environ.get("FINANCIAL_LAYER_URL", ""),
-            api_key=os.environ.get("FINANCIAL_LAYER_API_KEY", ""),
-        ),
+    ts.financial_layer = FinancialLayer(
+        base_url=os.environ.get("FINANCIAL_LAYER_URL", ""),
+        api_key=os.environ.get("FINANCIAL_LAYER_API_KEY", ""),
     )
     # Attach LLM research to MCP (once, on first real LLM session)
     _attach_llm_research(llm)
 
 
 def init_agent(profile: UserProfile) -> None:
-    """Create persona-based agent from profile and store in session."""
-    llm = session.get("llm")
+    """Create persona-based agent from profile and store in session.
+
+    Phase 6: Uses ``typed_session``.
+    """
+    from chat.typed_session import typed_session as ts
+
+    llm = ts.llm
     agent = create_agent(profile, llm=llm)
-    session.set("trade_agent", agent)
+    ts.trade_agent = agent
