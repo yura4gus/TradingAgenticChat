@@ -3,26 +3,24 @@
 from __future__ import annotations
 
 import time
-import uuid
-from datetime import datetime, timezone
 
+from activities.llm_summary import fetch_with_llm_fallback, generate_summary_if_available
+from activities.trade_setup import build_confirm_data, store_trade_setup
+from activities.widget_assembly import finalize_pipeline_run, handle_pipeline_error
 from agents.base import BaseAgent
 from chat.handlers.hydration import chat_pipeline
 from chat.handlers.state_emitters import (
+    WidgetBatch,
     _request_meta,
-    _widget_completeness,
     send_flow_state,
-    send_pipeline_summary,
     send_request_state,
     send_setup_state,
     send_widget,
-    WidgetBatch,
 )
 from chat.message_bus import bus
 from runtime.session.adapter import session
 from chat.session_state import mcp, save_coin_context
 from chat.widget_contracts import validate_widget_payload
-from context.snapshot import build_snapshot
 from logging_config import get_logger
 from mock.scenarios import MockScenarios
 from models.asset import Asset
@@ -34,6 +32,7 @@ from widgets.html import (
     render_setup_card_html,
     render_snapshot_html,
 )
+from workflows.trade_plan_workflow import run_trade_plan
 
 logger = get_logger(__name__)
 
@@ -80,137 +79,11 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile, params: dict | N
         request_kind=request_kind,
         request_id=request_id,
     )
-    snapshot = session.get("last_snapshot")
-    if not snapshot or snapshot.asset != asset.symbol:
-        await send_request_state(
-            "Building context snapshot",
-            progress=25,
-            request_kind=request_kind,
-            request_id=request_id,
-        )
-        await bus.send_step_output("Context Snapshot", f"Pulling snapshot for {asset.symbol}...")
-        snapshot = await build_snapshot(
-            asset=asset.symbol,
-            user_id=profile.user_id,
-            timeframes=profile.analysis_config.default_timeframes,
-            mcp=mcp,
-        )
-        session.set("last_snapshot", snapshot)
-        await save_coin_context(asset.symbol)
 
-    trade_agent: BaseAgent = session.get("trade_agent")
-
-    try:
-        await send_request_state(
-            "Running AI trade analysis",
-            progress=55,
-            request_kind=request_kind,
-            request_id=request_id,
-        )
-        await bus.send_step_output(
-            trade_agent.persona_name, f"{trade_agent.persona_name} analyzing snapshot..."
-        )
-        plan = await trade_agent.generate_plan(snapshot, profile)
-    except RuntimeError as exc:
-        await bus.send_message(f"**Agent error:** {exc}")
-        return
-    except Exception as exc:
-        await bus.send_message(
-            f"**Agent error:** Failed to generate trade plan — {type(exc).__name__}: {exc}"
-        )
+    result = await run_trade_plan(asset, profile, request_id, request_kind)
+    if not result.success:
         return
 
-    session.set("pending_plan", plan)
-    setups: dict = session.get("trade_setups", {})
-    now_iso = datetime.now(timezone.utc).isoformat()
-    first_entry = plan.entries[0].price if plan.entries else None
-    first_tp = plan.take_profits[0].price if plan.take_profits else None
-    setups[plan.plan_id] = {
-        "planId": plan.plan_id,
-        "asset": plan.asset,
-        "status": "draft",
-        "side": plan.side,
-        "timeframe": plan.timeframe,
-        "entry": first_entry,
-        "target": first_tp,
-        "stop": plan.stop_loss,
-        "riskPct": plan.allocation_pct,
-        "expectedRr": plan.expected_rr,
-        "executionStatus": "pending",
-        "confirmed": False,
-        "executed": False,
-        "createdAt": now_iso,
-        "updatedAt": now_iso,
-        "planData": plan.model_dump(mode="json"),
-        "_setup_version": 1,
-    }
-    session.set("trade_setups", setups)
-    await save_coin_context(asset.symbol)
-    await send_request_state(
-        "Preparing setup widgets",
-        progress=85,
-        request_kind=request_kind,
-        request_id=request_id,
-    )
-
-    # Build setup + confirm progressively from plan data (no mock).
-    setup_html = render_setup_card_html(plan, profile)
-    from widgets.html.confirm import ConfirmData
-
-    avg_entry = plan.avg_entry_price()
-    confirm_data = ConfirmData(
-        asset=plan.asset,
-        side=plan.side.value,
-        entry_price=round(avg_entry, 2),
-        stop_loss=plan.stop_loss,
-        take_profits=[{"price": tp.price, "label": tp.label} for tp in plan.take_profits],
-        allocation_pct=plan.allocation_pct,
-        allocation_usd=round(profile.credits_balance * plan.allocation_pct / 100, 2),
-        risk_reward=plan.expected_rr,
-        plan_id=plan.plan_id,
-    )
-    confirm_html = render_confirm_html(confirm_data)
-
-    actions = [
-        {
-            "name": "confirm_execute",
-            "label": "Confirm & Execute",
-            "payload": {"value": plan.plan_id},
-            "tooltip": "Send this plan to the financial layer for execution",
-        },
-        {
-            "name": "show_trace",
-            "label": "Show Decision Trace",
-            "payload": {"value": plan.plan_id},
-            "tooltip": "See why the agent chose this setup",
-        },
-        {
-            "name": "cancel_plan",
-            "label": "Cancel",
-            "payload": {"value": plan.plan_id},
-            "tooltip": "Discard this plan",
-        },
-    ]
-
-    await send_request_state(
-        "Building setup card",
-        progress=78,
-        request_kind=request_kind,
-        request_id=request_id,
-    )
-    await send_widget(setup_html, "SETUP", asset.symbol)
-
-    await send_request_state(
-        "Building confirmation card",
-        progress=90,
-        request_kind=request_kind,
-        request_id=request_id,
-    )
-    await send_widget(confirm_html, "CONFIRM", asset.symbol)
-    await bus.ask_action(
-        "**Ready for execution.** Review the setup above, then confirm or cancel.",
-        actions,
-    )
     await send_request_state(
         "Trade setup ready",
         status="done",
@@ -218,7 +91,6 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile, params: dict | N
         request_kind=request_kind,
         request_id=request_id,
     )
-    await send_setup_state(asset.symbol)
 
 
 async def handle_trade_ideas(asset: Asset, profile: UserProfile = None, params: dict = None):
@@ -232,8 +104,6 @@ async def handle_trade_ideas(asset: Asset, profile: UserProfile = None, params: 
         request_id=request_id,
     )
 
-    idea = None
-    # Try LLM research
     if mcp.has_llm_research:
         await send_request_state(
             "AI generating trade ideas",
@@ -241,34 +111,24 @@ async def handle_trade_ideas(asset: Asset, profile: UserProfile = None, params: 
             request_kind=request_kind,
             request_id=request_id,
         )
-        from llm.research import WIDGET_SCHEMAS
-        from widgets.html.idea_card import IdeaData
 
-        data = await mcp._llm_research.generate_widget_data(
-            "IDEA_CARD",
-            symbol,
-            WIDGET_SCHEMAS["IDEA_CARD"],
-            f"Generate a realistic trade idea for {symbol} based on current market conditions.",
-        )
-        if data:
-            try:
-                idea = IdeaData(**data)
-            except Exception:
-                pass
+    from widgets.html.idea_card import IdeaData
 
-    # Fallback to mock
-    if idea is None:
-        mock = MockScenarios(asset=symbol)
-        idea = mock.idea_data()
+    idea = await fetch_with_llm_fallback(
+        mcp,
+        "IDEA_CARD",
+        symbol,
+        "IDEA_CARD",
+        f"Generate a realistic trade idea for {symbol} based on current market conditions.",
+        IdeaData,
+        lambda: MockScenarios(asset=symbol).idea_data(),
+    )
 
     html = render_idea_card_html(idea)
     batch = WidgetBatch()
     batch.add_widget(html, "IDEA_CARD", symbol)
 
-    # Generate LLM summary if available
-    summary = ""
-    if mcp.has_llm_research:
-        summary = await mcp.generate_summary("IDEA_CARD", symbol, idea.__dict__)
+    summary = await generate_summary_if_available(mcp, "IDEA_CARD", symbol, idea.__dict__) or ""
     batch.add_note(summary or "Like this idea? Generate a full setup with risk management.")
 
     await batch.send(
@@ -321,53 +181,21 @@ async def handle_pre_trade(asset: Asset, profile: UserProfile, params: dict):
             profile=profile,
         )
     except Exception as exc:
-        await send_pipeline_summary(
-            run_id=uuid.uuid4().hex[:12],
-            scenario="pre_trade",
-            asset_symbol=asset.symbol,
-            status="failed",
-            error=type(exc).__name__,
-        )
-        await bus.send_message(f"Pre-trade pipeline failed: {type(exc).__name__}")
+        await handle_pipeline_error("pre_trade", asset.symbol, exc)
         return
 
     snapshot = run.widget_payloads.get("SNAPSHOT")
-    trade_plan = run.widget_payloads.get("SETUP")
-    if snapshot is None or trade_plan is None:
+    trade_plan_data = run.widget_payloads.get("SETUP")
+    if snapshot is None or trade_plan_data is None:
         await bus.send_message("Pre-trade pipeline failed to produce required outputs.")
         return
 
     snapshot = validate_widget_payload("SNAPSHOT", snapshot)
-    trade_plan = validate_widget_payload("SETUP", trade_plan)
+    trade_plan_data = validate_widget_payload("SETUP", trade_plan_data)
 
     session.set("last_snapshot", snapshot)
-    session.set("pending_plan", trade_plan)
-
-    setups: dict = session.get("trade_setups", {})
-    now_iso = datetime.now(timezone.utc).isoformat()
-    first_entry = trade_plan.entries[0].price if trade_plan.entries else None
-    first_tp = trade_plan.take_profits[0].price if trade_plan.take_profits else None
-    setups[trade_plan.plan_id] = {
-        "planId": trade_plan.plan_id,
-        "asset": trade_plan.asset,
-        "status": "draft",
-        "side": trade_plan.side,
-        "timeframe": trade_plan.timeframe,
-        "entry": first_entry,
-        "target": first_tp,
-        "stop": trade_plan.stop_loss,
-        "riskPct": trade_plan.allocation_pct,
-        "expectedRr": trade_plan.expected_rr,
-        "executionStatus": "pending",
-        "confirmed": False,
-        "executed": False,
-        "createdAt": now_iso,
-        "updatedAt": now_iso,
-        "planData": trade_plan.model_dump(mode="json"),
-        "_setup_version": 1,
-    }
-    session.set("trade_setups", setups)
-    await save_coin_context(asset.symbol)
+    session.set("pending_plan", trade_plan_data)
+    await store_trade_setup(trade_plan_data, asset.symbol)
 
     await send_request_state(
         stage_by_widget.get("SNAPSHOT", "Building context snapshot"),
@@ -385,7 +213,7 @@ async def handle_pre_trade(asset: Asset, profile: UserProfile, params: dict):
         request_id=request_id,
         asset_symbol=asset.symbol,
     )
-    await send_widget(render_setup_card_html(trade_plan, profile), "SETUP", asset.symbol)
+    await send_widget(render_setup_card_html(trade_plan_data, profile), "SETUP", asset.symbol)
 
     await send_request_state(
         stage_by_widget.get("CONFIRM", "Building confirmation card"),
@@ -394,20 +222,8 @@ async def handle_pre_trade(asset: Asset, profile: UserProfile, params: dict):
         request_id=request_id,
         asset_symbol=asset.symbol,
     )
-    from widgets.html.confirm import ConfirmData as _ConfirmData
 
-    _avg_entry = trade_plan.avg_entry_price()
-    confirm_data = _ConfirmData(
-        asset=trade_plan.asset,
-        side=trade_plan.side.value if hasattr(trade_plan.side, "value") else trade_plan.side,
-        entry_price=round(_avg_entry, 2),
-        stop_loss=trade_plan.stop_loss,
-        take_profits=[{"price": tp.price, "label": tp.label} for tp in trade_plan.take_profits],
-        allocation_pct=trade_plan.allocation_pct,
-        allocation_usd=round(profile.credits_balance * trade_plan.allocation_pct / 100, 2),
-        risk_reward=trade_plan.expected_rr,
-        plan_id=trade_plan.plan_id,
-    )
+    confirm_data = build_confirm_data(trade_plan_data, profile)
     confirm_data = validate_widget_payload("CONFIRM", confirm_data)
     await send_widget(render_confirm_html(confirm_data), "CONFIRM", asset.symbol)
 
@@ -415,19 +231,19 @@ async def handle_pre_trade(asset: Asset, profile: UserProfile, params: dict):
         {
             "name": "confirm_execute",
             "label": "Confirm & Execute",
-            "payload": {"value": trade_plan.plan_id},
+            "payload": {"value": trade_plan_data.plan_id},
             "tooltip": "Send this plan to the financial layer for execution",
         },
         {
             "name": "show_trace",
             "label": "Show Decision Trace",
-            "payload": {"value": trade_plan.plan_id},
+            "payload": {"value": trade_plan_data.plan_id},
             "tooltip": "See why the agent chose this setup",
         },
         {
             "name": "cancel_plan",
             "label": "Cancel",
-            "payload": {"value": trade_plan.plan_id},
+            "payload": {"value": trade_plan_data.plan_id},
             "tooltip": "Discard this plan",
         },
     ]
@@ -437,28 +253,10 @@ async def handle_pre_trade(asset: Asset, profile: UserProfile, params: dict):
     )
 
     assembly_ms = int((time.perf_counter() - t_asm) * 1000)
-    logger.info(
-        "Pipeline stage metric",
-        extra={
-            "event": "pipeline_stage_metric",
-            "scenario": "pre_trade",
-            "pipeline_run_id": run.run_id,
-            "stage": "widget_assembly",
-            "latency_ms": assembly_ms,
-        },
+    summary_payloads = {"CONFIRM": confirm_data}
+    await finalize_pipeline_run(
+        run, "pre_trade", asset.symbol, assembly_ms, extra_payloads=summary_payloads
     )
-    run.stage_metrics_ms["widget_assembly"] = assembly_ms
-    summary_payloads = dict(run.widget_payloads)
-    summary_payloads["CONFIRM"] = confirm_data
-    await send_pipeline_summary(
-        run_id=run.run_id,
-        scenario="pre_trade",
-        asset_symbol=asset.symbol,
-        status="completed",
-        stage_metrics_ms=run.stage_metrics_ms,
-        widget_completeness=_widget_completeness(summary_payloads),
-    )
-    await save_coin_context(asset.symbol)
 
     await send_request_state(
         "Pre-trade ready",

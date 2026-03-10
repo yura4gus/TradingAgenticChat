@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from activities.llm_summary import fetch_with_llm_fallback, generate_and_send_summary
 from chat.handlers.state_emitters import (
     _request_meta,
     send_flow_state,
@@ -9,10 +10,8 @@ from chat.handlers.state_emitters import (
     send_widget,
 )
 from chat.message_bus import bus
-from runtime.session.adapter import session
 from chat.session_state import mcp
 from chat.widget_contracts import validate_widget_payload
-from logging_config import get_logger
 from mock.scenarios import MockScenarios
 from models.asset import Asset
 from models.user_profile import UserProfile
@@ -20,10 +19,7 @@ from widgets.html import (
     render_decision_trace_html,
     render_levels_html,
     render_orders_status_html,
-    render_position_status_html,
 )
-
-logger = get_logger(__name__)
 
 
 async def handle_orders_status(asset, profile: UserProfile = None, params: dict = None):
@@ -43,8 +39,6 @@ async def handle_orders_status(asset, profile: UserProfile = None, params: dict 
         request_id=request_id,
     )
 
-    orders = None
-    # Try LLM research
     if mcp.has_llm_research:
         await send_request_state(
             "AI checking orders",
@@ -52,45 +46,39 @@ async def handle_orders_status(asset, profile: UserProfile = None, params: dict 
             request_kind=request_kind,
             request_id=request_id,
         )
-        from llm.research import WIDGET_SCHEMAS
-        from widgets.html.orders_status import OrderInfo, OrdersStatusData
 
-        raw = await mcp._llm_research.generate_widget_data(
-            "ORDERS_STATUS",
-            symbol,
-            WIDGET_SCHEMAS["ORDERS_STATUS"],
-            f"Generate realistic order status data for {symbol}.",
+    from widgets.html.orders_status import OrderInfo, OrdersStatusData
+
+    def _raw_to_orders(raw):
+        order_list = [OrderInfo(**o) for o in raw.get("orders", [])]
+        return OrdersStatusData(
+            asset=raw.get("asset", symbol),
+            orders=order_list,
+            total_pending=raw.get("total_pending", 0),
+            total_filled=raw.get("total_filled", 0),
+            avg_fill_price=raw.get("avg_fill_price", 0),
         )
-        if raw:
-            try:
-                order_list = [OrderInfo(**o) for o in raw.get("orders", [])]
-                orders = OrdersStatusData(
-                    asset=raw.get("asset", symbol),
-                    orders=order_list,
-                    total_pending=raw.get("total_pending", 0),
-                    total_filled=raw.get("total_filled", 0),
-                    avg_fill_price=raw.get("avg_fill_price", 0),
-                )
-            except Exception:
-                pass
 
-    # Fallback to mock
-    if orders is None:
-        mock = MockScenarios(asset=symbol)
-        orders = mock.orders_status()
+    orders = await fetch_with_llm_fallback(
+        mcp,
+        "ORDERS_STATUS",
+        symbol,
+        "ORDERS_STATUS",
+        f"Generate realistic order status data for {symbol}.",
+        None,
+        lambda: MockScenarios(asset=symbol).orders_status(),
+        raw_to_model=_raw_to_orders,
+    )
 
     html = render_orders_status_html(orders)
     await send_widget(html, "ORDERS_STATUS", symbol)
 
-    # LLM summary
-    if mcp.has_llm_research:
-        summary = await mcp.generate_summary(
-            "ORDERS_STATUS",
-            symbol,
-            orders.__dict__ if hasattr(orders, "__dict__") else {},
-        )
-        if summary:
-            await bus.send_message(summary)
+    await generate_and_send_summary(
+        mcp,
+        "ORDERS_STATUS",
+        symbol,
+        orders.__dict__ if hasattr(orders, "__dict__") else {},
+    )
 
     await send_request_state(
         "Analysis ready",
@@ -112,8 +100,6 @@ async def handle_decision_trace(asset, profile: UserProfile = None, params: dict
         request_id=request_id,
     )
 
-    trace = None
-    # Try LLM research
     if mcp.has_llm_research:
         await send_request_state(
             "AI building decision trace",
@@ -121,45 +107,38 @@ async def handle_decision_trace(asset, profile: UserProfile = None, params: dict
             request_kind=request_kind,
             request_id=request_id,
         )
-        from llm.research import WIDGET_SCHEMAS
-        from widgets.html.decision_trace import DecisionTraceData, TraceSignal
 
-        raw = await mcp._llm_research.generate_widget_data(
-            "DECISION_TRACE",
-            symbol,
-            WIDGET_SCHEMAS["DECISION_TRACE"],
-            f"Generate a realistic decision audit trace for {symbol}. "
-            "Show what signals an AI trading agent would use to make a decision.",
+    from widgets.html.decision_trace import DecisionTraceData, TraceSignal
+
+    def _raw_to_trace(raw):
+        signals = [TraceSignal(**s) for s in raw.get("signals", [])]
+        return DecisionTraceData(
+            asset=raw.get("asset", symbol),
+            decision=raw.get("decision", "HOLD"),
+            confidence=raw.get("confidence", 50),
+            signals=signals,
+            critical_factors=raw.get("critical_factors", []),
+            risk_flags=raw.get("risk_flags", []),
+            plan_id=raw.get("plan_id", ""),
         )
-        if raw:
-            try:
-                signals = [TraceSignal(**s) for s in raw.get("signals", [])]
-                trace = DecisionTraceData(
-                    asset=raw.get("asset", symbol),
-                    decision=raw.get("decision", "HOLD"),
-                    confidence=raw.get("confidence", 50),
-                    signals=signals,
-                    critical_factors=raw.get("critical_factors", []),
-                    risk_flags=raw.get("risk_flags", []),
-                    plan_id=raw.get("plan_id", ""),
-                )
-            except Exception:
-                pass
 
-    # Fallback to mock
-    if trace is None:
-        mock = MockScenarios(asset=symbol)
-        trace = mock.decision_trace()
+    trace = await fetch_with_llm_fallback(
+        mcp,
+        "DECISION_TRACE",
+        symbol,
+        "DECISION_TRACE",
+        f"Generate a realistic decision audit trace for {symbol}. "
+        "Show what signals an AI trading agent would use to make a decision.",
+        None,
+        lambda: MockScenarios(asset=symbol).decision_trace(),
+        raw_to_model=_raw_to_trace,
+    )
 
     trace = validate_widget_payload("DECISION_TRACE", trace)
     html = render_decision_trace_html(trace)
     await send_widget(html, "DECISION_TRACE", symbol)
 
-    # Generate LLM summary
-    if mcp.has_llm_research:
-        summary = await mcp.generate_summary("DECISION_TRACE", symbol, trace.__dict__)
-        if summary:
-            await bus.send_message(summary)
+    await generate_and_send_summary(mcp, "DECISION_TRACE", symbol, trace.__dict__)
 
     await send_request_state(
         "Analysis ready",

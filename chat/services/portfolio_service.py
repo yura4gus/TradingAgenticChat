@@ -3,32 +3,27 @@
 from __future__ import annotations
 
 import time
-import uuid
 
+from activities.llm_summary import generate_and_send_summary, generate_summary_if_available
+from activities.risk_data import fetch_risk_warning
+from activities.widget_assembly import finalize_pipeline_run, handle_pipeline_error
 from chat.handlers.constants import STAGE_LABELS
 from chat.handlers.hydration import chat_pipeline
 from chat.handlers.state_emitters import (
     WidgetBatch,
     _request_meta,
-    _widget_completeness,
-    _widget_sources,
-    send_pipeline_summary,
     send_request_state,
     send_widget,
 )
 from chat.message_bus import bus
-from chat.session_state import mcp, save_coin_context
+from chat.session_state import mcp
 from chat.widget_contracts import validate_widget_payload
-from logging_config import get_logger
-from mock.scenarios import MockScenarios
 from models.asset import Asset
 from models.user_profile import UserProfile
 from widgets.html import (
     render_portfolio_analysis_html,
     render_risk_warning_html,
 )
-
-logger = get_logger(__name__)
 
 
 async def handle_portfolio_analysis(asset: Asset, profile: UserProfile, params: dict):
@@ -63,11 +58,11 @@ async def handle_portfolio_analysis(asset: Asset, profile: UserProfile, params: 
     )
     batch.add_widget(html, "PORTFOLIO_ANALYSIS")
 
-    # LLM summary
-    if mcp.has_llm_research:
-        summary = await mcp.generate_summary("PORTFOLIO_ANALYSIS", "PORTFOLIO", card.model_dump())
-        if summary:
-            batch.add_note(summary)
+    summary = await generate_summary_if_available(
+        mcp, "PORTFOLIO_ANALYSIS", "PORTFOLIO", card.model_dump()
+    )
+    if summary:
+        batch.add_note(summary)
 
     actions: list[dict] = []
     if card.rebalance_suggestions:
@@ -129,8 +124,6 @@ async def handle_risk_warning(asset, profile: UserProfile = None, params: dict =
         request_id=request_id,
     )
 
-    warning = None
-    # Try LLM research
     if mcp.has_llm_research:
         await send_request_state(
             "AI analyzing risk",
@@ -138,35 +131,13 @@ async def handle_risk_warning(asset, profile: UserProfile = None, params: dict =
             request_kind=request_kind,
             request_id=request_id,
         )
-        from llm.research import WIDGET_SCHEMAS
-        from widgets.html.risk_warning import RiskWarningData
 
-        raw = await mcp._llm_research.generate_widget_data(
-            "RISK_WARNING",
-            symbol,
-            WIDGET_SCHEMAS["RISK_WARNING"],
-            f"Generate realistic risk warnings for {symbol} based on current market conditions.",
-        )
-        if raw:
-            try:
-                warning = RiskWarningData(**raw)
-            except Exception:
-                pass
-
-    # Fallback to mock
-    if warning is None:
-        mock = MockScenarios(asset=symbol)
-        warning = mock.risk_warning()
-
+    warning = await fetch_risk_warning(mcp, symbol)
     warning = validate_widget_payload("RISK_WARNING", warning)
     html = render_risk_warning_html(warning)
     await send_widget(html, "RISK_WARNING", symbol)
 
-    # Generate LLM summary
-    if mcp.has_llm_research:
-        summary = await mcp.generate_summary("RISK_WARNING", symbol, warning.__dict__)
-        if summary:
-            await bus.send_message(summary)
+    await generate_and_send_summary(mcp, "RISK_WARNING", symbol, warning.__dict__)
 
     await send_request_state(
         "Analysis ready",
@@ -192,18 +163,10 @@ async def handle_risk_overview(asset: Asset, profile: UserProfile, params: dict)
             user_id=profile.user_id,
         )
     except Exception as exc:
-        await send_pipeline_summary(
-            run_id=uuid.uuid4().hex[:12],
-            scenario="risk_overview",
-            asset_symbol=asset.symbol,
-            status="failed",
-            error=type(exc).__name__,
-        )
-        await bus.send_message(f"Risk overview pipeline failed: {type(exc).__name__}")
+        await handle_pipeline_error("risk_overview", asset.symbol, exc)
         return
 
     card = run.widget_payloads.get("PORTFOLIO_ANALYSIS")
-    warning = None
 
     if card is not None:
         card = validate_widget_payload("PORTFOLIO_ANALYSIS", card)
@@ -236,50 +199,16 @@ async def handle_risk_overview(asset: Asset, profile: UserProfile, params: dict)
         request_id=request_id,
         asset_symbol=asset.symbol,
     )
-    # Try LLM research for risk warning
-    if mcp.has_llm_research:
-        from llm.research import WIDGET_SCHEMAS
-        from widgets.html.risk_warning import RiskWarningData
 
-        raw = await mcp._llm_research.generate_widget_data(
-            "RISK_WARNING",
-            asset.symbol,
-            WIDGET_SCHEMAS["RISK_WARNING"],
-            f"Generate realistic risk warnings for {asset.symbol}"
-            " based on current market conditions.",
-        )
-        if raw:
-            try:
-                warning = RiskWarningData(**raw)
-            except Exception:
-                pass
-    # Fallback to mock
-    if warning is None:
-        warning = MockScenarios(asset=asset.symbol).risk_warning()
+    warning = await fetch_risk_warning(mcp, asset.symbol)
     warning = validate_widget_payload("RISK_WARNING", warning)
     await send_widget(render_risk_warning_html(warning), "RISK_WARNING", asset.symbol)
 
     assembly_ms = int((time.perf_counter() - t_asm) * 1000)
-    logger.info(
-        "Pipeline stage metric",
-        extra={
-            "event": "pipeline_stage_metric",
-            "scenario": "risk_overview",
-            "pipeline_run_id": run.run_id,
-            "stage": "widget_assembly",
-            "latency_ms": assembly_ms,
-        },
+    await finalize_pipeline_run(
+        run,
+        "risk_overview",
+        asset.symbol,
+        assembly_ms,
+        extra_payloads={"RISK_WARNING": warning},
     )
-    run.stage_metrics_ms["widget_assembly"] = assembly_ms
-    summary_payloads = dict(run.widget_payloads)
-    summary_payloads["RISK_WARNING"] = warning
-    await send_pipeline_summary(
-        run_id=run.run_id,
-        scenario="risk_overview",
-        asset_symbol=asset.symbol,
-        status="completed",
-        stage_metrics_ms=run.stage_metrics_ms,
-        widget_completeness=_widget_completeness(summary_payloads),
-        widget_sources=_widget_sources(summary_payloads),
-    )
-    await save_coin_context(asset.symbol)
