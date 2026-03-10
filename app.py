@@ -139,7 +139,7 @@ async def project_settings():
     }
 
 
-# Action callback endpoint (used by @chainlit/react-client for button clicks)
+# Action callback endpoint (used by the React frontend for button clicks)
 @app.post("/project/action")
 async def handle_action(request):
     from starlette.requests import Request
@@ -175,7 +175,7 @@ async def handle_action(request):
     return {"ok": True}
 
 
-# Stub endpoints for @chainlit/react-client compatibility
+# Stub endpoints for frontend compatibility
 @app.get("/user")
 async def get_user():
     return None

@@ -12,7 +12,7 @@ import "@/styles/onboarding.scss";
  * Application entry point.
  *
  * Renders the chat UI inside #root.
- * ChatProvider sets up RecoilRoot + ChainlitContext so the whole
+ * ChatProvider sets up RecoilRoot + ChatContext so the whole
  * tree can use useChatSession / useChatMessages / useChatInteract.
  */
 ReactDOM.createRoot(document.getElementById("root")!).render(

@@ -24,7 +24,7 @@ export default defineConfig(({ mode }) => {
               if (id.includes("react-markdown") || id.includes("remark-") || id.includes("rehype-")) {
                 return "markdown";
               }
-              if (id.includes("@chainlit/react-client") || id.includes("recoil")) {
+              if (id.includes("socket.io-client") || id.includes("socket.io-parser") || id.includes("engine.io-client") || id.includes("recoil")) {
                 return "chat-client";
               }
               if (id.includes("highlight.js") || id.includes("lowlight") || id.includes("hast-util")) {

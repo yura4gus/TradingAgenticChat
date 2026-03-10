@@ -37,7 +37,7 @@
 import React, { useEffect, useRef } from "react";
 import ReactDOM from "react-dom/client";
 import { RecoilRoot } from "recoil";
-import { ChainlitAPI, ChainlitContext } from "@chainlit/react-client";
+import { ChatAPI, ChatContext } from "@/lib/chat-client";
 import { ChatView } from "@/components/ChatView";
 
 // Import styles (extracted to style.css by Vite build)
@@ -96,7 +96,7 @@ export function RateXAIChatWidget({
 
   // Per-instance API client — never shared across instances.
   const apiClient = React.useMemo(
-    () => new ChainlitAPI(serverUrl, "webapp"),
+    () => new ChatAPI(serverUrl, "webapp"),
     [serverUrl],
   );
 
@@ -155,11 +155,11 @@ export function RateXAIChatWidget({
 
   return (
     <RecoilRoot>
-      <ChainlitContext.Provider value={apiClient}>
+      <ChatContext.Provider value={apiClient}>
         <div ref={containerRef} className={classes} style={{ height }}>
           <ChatView compact={compact} />
         </div>
-      </ChainlitContext.Provider>
+      </ChatContext.Provider>
     </RecoilRoot>
   );
 }

@@ -57,7 +57,7 @@ class MessageBus(ABC):
 
 
 class SocketIOMessageBus(MessageBus):
-    """Emits Socket.IO events matching @chainlit/react-client protocol."""
+    """Emits Socket.IO events matching the React frontend chat client protocol."""
 
     def __init__(self) -> None:
         self._sio: Any = None  # set by server.py after sio is created
