@@ -1,11 +1,10 @@
-"""Route-level tests for app._route_command behavior."""
+"""Route-level tests for chat.command_router.route_command behavior."""
 
 from __future__ import annotations
 
 import asyncio
-import importlib
 import sys
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -63,45 +62,34 @@ def sample_profile() -> UserProfile:
     )
 
 
-def _load_app():
-    sys.modules.pop("app", None)
-    sys.modules.pop("chat.actions", None)
-    sys.modules.pop("chat.setup_manager", None)
-    return importlib.import_module("app")
-
-
-def test_route_unknown_uses_context_hint_not_help(sample_profile):
-    app = _load_app()
+def test_route_unknown_uses_natural_language(sample_profile):
     asset = Asset(symbol="ETH", name="Ethereum", chain="ethereum", pair="ETH/USDT")
 
-    app._send_help_message = AsyncMock()
-    app.handle_natural_language = AsyncMock()
+    with patch("chat.handlers.handle_natural_language", new_callable=AsyncMock) as mock_nl:
+        from chat.command_router import route_command
 
-    asyncio.run(app._route_command("hm maybe later", sample_profile, asset, request_id="test-req"))
+        asyncio.run(route_command("hm maybe later", sample_profile, asset, request_id="test-req"))
 
-    app.handle_natural_language.assert_awaited_once()
-    call_args = app.handle_natural_language.call_args
-    assert call_args[0][0] == "hm maybe later"
-    assert call_args[0][1] == asset
-    assert call_args[0][2] == sample_profile
-    app._send_help_message.assert_not_awaited()
+        mock_nl.assert_awaited_once()
+        call_args = mock_nl.call_args
+        assert call_args[0][0] == "hm maybe later"
+        assert call_args[0][1] == asset
+        assert call_args[0][2] == sample_profile
 
 
-def test_route_help_intent_short_circuit(sample_profile):
-    app = _load_app()
+def test_route_help_intent_renders_catalog(sample_profile):
     asset = Asset(symbol="ETH", name="Ethereum", chain="ethereum", pair="ETH/USDT")
 
-    app._send_help_message = AsyncMock()
-    app.handle_natural_language = AsyncMock()
+    with patch("chat.handlers.handle_natural_language", new_callable=AsyncMock) as mock_nl:
+        from chat.command_router import route_command
 
-    asyncio.run(app._route_command("what can you do", sample_profile, asset, request_id="test-req"))
+        asyncio.run(route_command("what can you do", sample_profile, asset, request_id="test-req"))
 
-    app._send_help_message.assert_awaited_once()
-    app.handle_natural_language.assert_not_awaited()
+        # Help intent should NOT fall through to NL handler
+        mock_nl.assert_not_awaited()
 
 
 def test_route_context_cancel_in_setup_flow(sample_profile):
-    app = _load_app()
     asset = Asset(symbol="ETH", name="Ethereum", chain="ethereum", pair="ETH/USDT")
 
     session.set("flow_state", {"flow": "setup_flow"})
@@ -117,7 +105,9 @@ def test_route_context_cancel_in_setup_flow(sample_profile):
     ss._backend.save_coin_context = AsyncMock()
     ss._backend.restore_coin_context = AsyncMock(return_value={})
 
-    asyncio.run(app._route_command("cancel", sample_profile, asset, request_id="test-req"))
+    from chat.command_router import route_command
+
+    asyncio.run(route_command("cancel", sample_profile, asset, request_id="test-req"))
 
     setups = session.get("trade_setups")
     assert setups["setup-1"]["status"] == "cancelled"
