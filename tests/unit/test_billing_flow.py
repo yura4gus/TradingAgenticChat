@@ -12,7 +12,7 @@ import pytest
 if sys.version_info < (3, 11):
     pytest.skip("billing flow tests require Python 3.11+", allow_module_level=True)
 
-from chat.session_adapter import bind_sid, session, unbind_sid
+from runtime.session.adapter import bind_sid, session, unbind_sid
 from models.user_profile import (
     AnalysisConfig,
     RiskConfig,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import timezone
 
-from trading_chat.contracts import (
+from runtime.contracts import (
     CommandEnvelope,
     CommandType,
     EventEnvelope,

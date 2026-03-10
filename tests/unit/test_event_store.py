@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from trading_chat.contracts import EventEnvelope, EventType
-from trading_chat.event_store import MemoryEventStore, get_event_store, reset_event_store
+from runtime.contracts import EventEnvelope, EventType
+from runtime.events.event_store import MemoryEventStore, get_event_store, reset_event_store
 
 
 @pytest.fixture()

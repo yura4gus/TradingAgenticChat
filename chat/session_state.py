@@ -22,9 +22,9 @@ import os
 
 from agents.factory import create_agent
 from agents.position_agent import PositionAgent
-from chat.coin_session import CoinSession
+from runtime.session.models import CoinSession
 from chat.database import close_database, get_database
-from chat.session_adapter import session
+from runtime.session.adapter import session
 from chat.storage import StorageBackend, create_backend
 from credits.manager import CreditManager
 from execution.financial_layer import FinancialLayer
@@ -277,7 +277,7 @@ async def update_profile(profile: UserProfile) -> None:
 
     Phase 6: Uses ``typed_session`` for session write.
     """
-    from chat.typed_session import typed_session as ts
+    from runtime.session.bindings import typed_session as ts
 
     user_id = _get_user_id()
     ts.profile = profile
@@ -392,7 +392,7 @@ def init_session_services(asset: Asset) -> None:
 
     Phase 6: Uses ``typed_session`` for all session writes.
     """
-    from chat.typed_session import typed_session as ts
+    from runtime.session.bindings import typed_session as ts
 
     llm = create_llm()
     ts.llm = llm
@@ -421,7 +421,7 @@ def init_agent(profile: UserProfile) -> None:
 
     Phase 6: Uses ``typed_session``.
     """
-    from chat.typed_session import typed_session as ts
+    from runtime.session.bindings import typed_session as ts
 
     llm = ts.llm
     agent = create_agent(profile, llm=llm)

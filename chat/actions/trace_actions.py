@@ -5,7 +5,7 @@ from __future__ import annotations
 from chat.action_registry import registry
 from chat.handlers import send_widget
 from chat.message_bus import bus
-from chat.session_adapter import session
+from runtime.session.adapter import session
 from chat.widget_contracts import validate_widget_payload
 from mock.scenarios import MockScenarios
 from models.asset import Asset

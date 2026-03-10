@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from chat.coin_session import CoinSession
+from runtime.session.models import CoinSession
 
 
 class MockSession:

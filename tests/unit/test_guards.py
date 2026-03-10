@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from trading_chat.guards import (
+from runtime.guards import (
     ContextBindingViolation,
     Guards,
     TerminalStateViolation,

@@ -8,7 +8,7 @@ from chat.action_registry import registry
 from chat.actions.template_executor import _execute_template
 from chat.billing import run_billed
 from chat.handlers import handle_trade_plan
-from chat.session_adapter import session
+from runtime.session.adapter import session
 from chat.session_state import template_registry
 from logging_config import get_logger
 from models.asset import Asset

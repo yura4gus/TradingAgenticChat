@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from chat.session_adapter import bind_sid, session, unbind_sid
+from runtime.session.adapter import bind_sid, session, unbind_sid
 
 
 @pytest.fixture(autouse=True)

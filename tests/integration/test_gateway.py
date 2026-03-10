@@ -5,10 +5,10 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from trading_chat.event_store import MemoryEventStore
-from trading_chat.gateway import create_gateway_app
-from trading_chat.guards import Guards
-from trading_chat.read_models import ReadModelStore
+from runtime.events.event_store import MemoryEventStore
+from runtime.events.gateway import create_gateway_app
+from runtime.guards import Guards
+from runtime.events.read_models import ReadModelStore
 
 
 @pytest.fixture()

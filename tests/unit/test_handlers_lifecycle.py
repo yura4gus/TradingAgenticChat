@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from chat.coin_session import CoinSession
+from runtime.session.models import CoinSession
 
 # ---------------------------------------------------------------------------
 # Mock session adapter — in-memory dict
