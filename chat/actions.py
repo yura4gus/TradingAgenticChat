@@ -32,6 +32,7 @@ from chat.handlers import (
     send_flow_state,
     send_pipeline_summary,
     send_profile_state,
+    send_coin_state_replay,
     send_request_state,
     send_setup_state,
     send_widget,
@@ -66,6 +67,15 @@ from widgets.html import (
 logger = get_logger(__name__)
 
 
+def _action_request_meta(kind: str, asset_symbol: str = "") -> tuple[str, dict[str, str]]:
+    request_id = uuid.uuid4().hex[:10]
+    return request_id, {
+        "__request_id": request_id,
+        "__request_kind": kind,
+        "__asset_symbol": asset_symbol.upper(),
+    }
+
+
 def _log_action_intent(command: str, route: str, handler: str, source: str = "hot_command") -> None:
     logger.info(
         "Intent decision",
@@ -97,14 +107,26 @@ async def on_set_asset_context(action: cl.Action):
 
     init_session_services(KNOWN_ASSETS[symbol])
     await restore_coin_context(symbol)
+    replayed = await send_coin_state_replay(symbol)
 
-    restored_request = cl.user_session.get("request_state") or {}
-    if restored_request:
+    by_coin_requests = cl.user_session.get("request_states_by_coin", {}) or {}
+    restored_request = by_coin_requests.get(symbol) or cl.user_session.get("request_state") or {}
+    if restored_request and replayed == 0:
         stage = str(restored_request.get("stage", "Collecting context"))
         status = str(restored_request.get("status", "in_progress"))
         progress = int(restored_request.get("progress", 0) or 0)
         request_kind = str(restored_request.get("requestKind", "request"))
         request_id = str(restored_request.get("requestId", ""))
+
+        # If we have a newer in-memory trace for this request, prefer its status.
+        traces = cl.user_session.get("process_trace_map", {}) or {}
+        trace = traces.get(request_id, {}) if request_id else {}
+        trace_status = str(trace.get("status", "")).strip()
+        trace_progress = int(trace.get("progress", 0) or 0)
+        if trace_status:
+            status = trace_status
+        if trace_progress > progress:
+            progress = trace_progress
 
         # Prevent dead loading after context switch: if stale in-progress state
         # is restored and no completion arrived, mark as stopped.
@@ -113,7 +135,7 @@ async def on_set_asset_context(action: cl.Action):
             try:
                 dt = datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
                 age = (datetime.now(timezone.utc) - dt).total_seconds()
-                if age > 45:
+                if age > 75:
                     status = "stopped"
                     stage = "Execution paused — restart to continue"
                     progress = max(progress, 90)
@@ -134,10 +156,11 @@ async def on_set_asset_context(action: cl.Action):
         await send_profile_state(profile)
         await send_credits_state(profile)
     await send_asset_state(KNOWN_ASSETS[symbol])
-    await send_setup_state(symbol)
+    if replayed == 0:
+        await send_setup_state(symbol)
 
     pipeline_summary = cl.user_session.get("pipeline_summary") or {}
-    if pipeline_summary:
+    if pipeline_summary and replayed == 0:
         await send_pipeline_summary(
             run_id=str(pipeline_summary.get("runId", "")) or uuid.uuid4().hex[:12],
             scenario=str(pipeline_summary.get("scenario", "request")),
@@ -150,7 +173,7 @@ async def on_set_asset_context(action: cl.Action):
         )
 
     flow_state = cl.user_session.get("flow_state") or {}
-    if flow_state:
+    if flow_state and replayed == 0:
         await send_flow_state(
             flow=str(flow_state.get("flow", "conversation")),
             status=str(flow_state.get("status", "active")),
@@ -168,132 +191,145 @@ async def on_hot_command(action: cl.Action):
         await cl.Message(content="Session not ready. Please refresh.").send()
         return
 
-    route_request_id = uuid.uuid4().hex[:10]
-    await send_request_state(
-        "Routing action",
-        progress=8,
-        request_kind="routing",
-        request_id=route_request_id,
-        asset_symbol=asset.symbol,
-    )
-
     command = str(action.payload.get("value", "")).strip().lower()
 
-    try:
-        if command == "dashboard":
-            _log_action_intent(command, "dashboard", "handle_dashboard")
-            await handle_dashboard(asset, profile)
-            return
-        if command == "market mood":
-            _log_action_intent(command, "sentiment", "_execute_template")
-            template = template_registry.get("sentiment")
-            if template:
-                await _execute_template(template, {}, asset, profile)
-            return
-        if command == "feed":
-            _log_action_intent(command, "feed", "handle_global_feed")
-            await handle_global_feed()
-            return
-        if command == "today's alpha":
-            _log_action_intent(command, "daily_alpha", "_execute_template")
-            template = template_registry.get("daily_alpha")
-            if template:
-                await _execute_template(template, {}, asset, profile)
-            return
-        if command == "ideas":
-            _log_action_intent(command, "ideas", "handle_trade_ideas")
-            await handle_trade_ideas(asset)
-            return
-        if command == "plan":
-            _log_action_intent(command, "trade_plan", "handle_trade_plan")
-            await run_billed(
-                profile,
-                "trade_plan",
-                source="hot_command",
-                command=command,
-                request_id=route_request_id,
-                idempotency_key=f"hot:{route_request_id}:plan",
-                operation=lambda: handle_trade_plan(asset, profile),
-            )
-            return
-        if command == "analyze":
-            _log_action_intent(command, "analyze", "handle_btc_analysis")
-            await run_billed(
-                profile,
-                "analyze",
-                source="hot_command",
-                command=command,
-                request_id=route_request_id,
-                idempotency_key=f"hot:{route_request_id}:analyze",
-                operation=lambda: handle_btc_analysis(asset, profile, {}),
-            )
-            return
-        if command == "snapshot":
-            _log_action_intent(command, "snapshot", "handle_analyze")
-            await run_billed(
-                profile,
-                "analyze",
-                source="hot_command",
-                command=command,
-                request_id=route_request_id,
-                idempotency_key=f"hot:{route_request_id}:snapshot",
-                operation=lambda: handle_analyze(asset, profile),
-            )
-            return
-        if command == "compare":
-            _log_action_intent(command, "compare", "handle_compare")
-            await handle_compare(asset)
-            return
-        if command == "is token safe":
-            _log_action_intent(command, "token_safety", "handle_token_safety")
-            await handle_token_safety(asset, profile, {"token": asset.symbol})
-            return
-        if command == "show whales":
-            _log_action_intent(command, "whale_tracker", "_execute_template")
-            template = template_registry.get("whale_tracker")
-            if template:
-                await _execute_template(template, {}, asset, profile)
-            return
-        if command == "risk":
-            _log_action_intent(command, "risk", "handle_risk_warning")
-            await handle_risk_warning(asset)
-            return
-        if command == "audit":
-            _log_action_intent(command, "audit", "handle_decision_trace")
-            await handle_decision_trace(asset)
-            return
-        if command == "orders":
-            _log_action_intent(command, "orders", "handle_orders_status")
-            await handle_orders_status(asset)
-            return
-        if command == "status":
-            _log_action_intent(command, "status", "handle_status")
-            await handle_status()
-            return
-        if command == "model":
-            _log_action_intent(command, "model", "handle_model_info")
-            await handle_model_info()
-            return
-        if command == "reset profile":
-            _log_action_intent(command, "reset_profile", "run_onboarding")
-            profile = await run_onboarding()
-            await update_profile(profile)
-            await send_profile_state(profile)
-            await send_credits_state(profile)
-            profile_html = render_profile_update_html(profile)
-            await send_widget(profile_html, "PROFILE_UPDATE")
-            return
-
-        _log_action_intent(command, "unknown", "on_hot_command")
-    finally:
+    if command == "dashboard":
+        request_id, params = _action_request_meta("dashboard", asset.symbol)
+        _log_action_intent(command, "dashboard", "handle_dashboard")
+        await handle_dashboard(asset, profile, params)
+        return
+    if command == "market mood":
+        request_id, params = _action_request_meta("sentiment", asset.symbol)
+        _log_action_intent(command, "sentiment", "_execute_template")
+        template = template_registry.get("sentiment")
+        if template:
+            await _execute_template(template, params, asset, profile)
+        return
+    if command == "feed":
+        request_id, params = _action_request_meta("feed", asset.symbol)
+        _log_action_intent(command, "feed", "handle_global_feed")
+        await handle_global_feed(params)
+        return
+    if command == "today's alpha":
+        request_id, params = _action_request_meta("trade_setup", asset.symbol)
+        _log_action_intent(command, "daily_alpha", "_execute_template")
+        template = template_registry.get("daily_alpha")
+        if template:
+            await _execute_template(template, params, asset, profile)
+        return
+    if command == "ideas":
+        request_id, params = _action_request_meta("trade_ideas", asset.symbol)
+        _log_action_intent(command, "ideas", "handle_trade_ideas")
+        await handle_trade_ideas(asset, profile, params)
+        return
+    if command == "plan":
+        request_id, params = _action_request_meta("trade_setup", asset.symbol)
+        _log_action_intent(command, "trade_plan", "handle_trade_plan")
+        await run_billed(
+            profile,
+            "trade_plan",
+            source="hot_command",
+            command=command,
+            request_id=request_id,
+            idempotency_key=f"hot:{request_id}:plan",
+            operation=lambda: handle_trade_plan(asset, profile, params),
+        )
+        return
+    if command == "analyze":
+        request_id, params = _action_request_meta("analyze", asset.symbol)
+        _log_action_intent(command, "analyze", "handle_btc_analysis")
+        await run_billed(
+            profile,
+            "analyze",
+            source="hot_command",
+            command=command,
+            request_id=request_id,
+            idempotency_key=f"hot:{request_id}:analyze",
+            operation=lambda: handle_btc_analysis(asset, profile, params),
+        )
+        return
+    if command == "snapshot":
+        request_id, params = _action_request_meta("analyze", asset.symbol)
+        _log_action_intent(command, "snapshot", "handle_analyze")
+        await run_billed(
+            profile,
+            "analyze",
+            source="hot_command",
+            command=command,
+            request_id=request_id,
+            idempotency_key=f"hot:{request_id}:snapshot",
+            operation=lambda: handle_analyze(asset, profile, params),
+        )
+        return
+    if command == "compare":
+        request_id, params = _action_request_meta("compare", asset.symbol)
+        _log_action_intent(command, "compare", "handle_compare")
+        await handle_compare(asset, profile, params)
+        return
+    if command == "is token safe":
+        request_id, params = _action_request_meta("token_safety", asset.symbol)
+        _log_action_intent(command, "token_safety", "handle_token_safety")
+        await handle_token_safety(asset, profile, {**params, "token": asset.symbol})
+        return
+    if command == "show whales":
+        request_id, params = _action_request_meta("whale_tracker", asset.symbol)
+        _log_action_intent(command, "whale_tracker", "_execute_template")
+        template = template_registry.get("whale_tracker")
+        if template:
+            await _execute_template(template, params, asset, profile)
+        return
+    if command == "risk":
+        request_id, params = _action_request_meta("risk", asset.symbol)
+        _log_action_intent(command, "risk", "handle_risk_warning")
+        await handle_risk_warning(asset, profile, params)
+        return
+    if command == "audit":
+        request_id, params = _action_request_meta("audit", asset.symbol)
+        _log_action_intent(command, "audit", "handle_decision_trace")
+        await handle_decision_trace(asset, profile, params)
+        return
+    if command == "orders":
+        request_id, params = _action_request_meta("orders", asset.symbol)
+        _log_action_intent(command, "orders", "handle_orders_status")
+        await handle_orders_status(asset, profile, params)
+        return
+    if command == "status":
+        request_id, params = _action_request_meta("status", asset.symbol)
+        _log_action_intent(command, "status", "handle_status")
+        await handle_status(params)
+        return
+    if command == "model":
+        request_id, params = _action_request_meta("model", asset.symbol)
+        _log_action_intent(command, "model", "handle_model_info")
+        await handle_model_info(params)
+        return
+    if command == "reset profile":
+        request_id, params = _action_request_meta("profiling", asset.symbol)
+        _log_action_intent(command, "reset_profile", "run_onboarding")
         await send_request_state(
-            "Action routed",
-            status="done",
-            progress=100,
-            request_kind="routing",
-            request_id=route_request_id,
+            "Preparing profile",
+            progress=35,
+            request_kind="profiling",
+            request_id=request_id,
             asset_symbol=asset.symbol,
         )
+        profile = await run_onboarding()
+        await update_profile(profile)
+        await send_profile_state(profile)
+        await send_credits_state(profile)
+        profile_html = render_profile_update_html(profile)
+        await send_widget(profile_html, "PROFILE_UPDATE")
+        await send_request_state(
+            "Done",
+            status="done",
+            progress=100,
+            request_kind="profiling",
+            request_id=request_id,
+            asset_symbol=asset.symbol,
+        )
+        return
+
+    _log_action_intent(command, "unknown", "on_hot_command")
 
 
 @cl.action_callback("show_dashboard")
@@ -302,7 +338,8 @@ async def on_show_dashboard(action: cl.Action):
     profile: UserProfile = cl.user_session.get("profile")
     asset: Asset = cl.user_session.get("asset")
     if profile and asset:
-        await handle_dashboard(asset, profile)
+        _request_id, params = _action_request_meta("dashboard", asset.symbol)
+        await handle_dashboard(asset, profile, params)
 
 
 async def _handle_quick_action(action: cl.Action):
@@ -313,13 +350,6 @@ async def _handle_quick_action(action: cl.Action):
         return
 
     route_request_id = uuid.uuid4().hex[:10]
-    await send_request_state(
-        "Routing action",
-        progress=8,
-        request_kind="routing",
-        request_id=route_request_id,
-        asset_symbol=asset.symbol,
-    )
 
     action_value = action.payload.get("value", "")
     logger.info(
@@ -327,31 +357,31 @@ async def _handle_quick_action(action: cl.Action):
         extra={"event": "action_callback", "action": action_value},
     )
 
-    try:
-        if action.name == "qa_daily_alpha":
-            await run_billed(
-                profile,
-                "trade_plan",
-                source="quick_action",
-                command="daily_alpha",
-                request_id=route_request_id,
-                idempotency_key=f"quick:{route_request_id}:daily_alpha",
-                operation=lambda: handle_trade_plan(asset, profile),
-            )
-            return
-
-        template = template_registry.get(action_value)
-        if template:
-            await _execute_template(template, {}, asset, profile)
-    finally:
-        await send_request_state(
-            "Action routed",
-            status="done",
-            progress=100,
-            request_kind="routing",
+    if action.name == "qa_daily_alpha":
+        params = {
+            "__request_id": route_request_id,
+            "__request_kind": "trade_setup",
+            "__asset_symbol": asset.symbol,
+        }
+        await run_billed(
+            profile,
+            "trade_plan",
+            source="quick_action",
+            command="daily_alpha",
             request_id=route_request_id,
-            asset_symbol=asset.symbol,
+            idempotency_key=f"quick:{route_request_id}:daily_alpha",
+            operation=lambda: handle_trade_plan(asset, profile, params),
         )
+        return
+
+    template = template_registry.get(action_value)
+    if template:
+        params = {
+            "__request_id": route_request_id,
+            "__request_kind": template.name,
+            "__asset_symbol": asset.symbol,
+        }
+        await _execute_template(template, params, asset, profile)
 
 
 # Register all quick action variants (each has a unique name for frontend dedup)
@@ -638,10 +668,30 @@ async def on_cancel_plan(action: cl.Action):
 
     setups: dict = cl.user_session.get("trade_setups", {})
     if plan_id in setups:
+        if setups[plan_id].get("status") in {"cancelled", "expired"}:
+            asset_symbol = setups.get(plan_id, {}).get("asset") or ""
+            await send_setup_state(asset_symbol)
+            await send_request_state(
+                "Setup cancelled",
+                status="done",
+                progress=100,
+                request_kind="modify_setup",
+                request_id=request_id,
+                asset_symbol=asset_symbol,
+            )
+            return
         if setups[plan_id].get("status") == "executed":
             await cl.Message(
                 content=("Setup already executed. Use **Close Setup** to stop tracking this idea.")
             ).send()
+            await send_request_state(
+                "Setup update blocked",
+                status="done",
+                progress=100,
+                request_kind="modify_setup",
+                request_id=request_id,
+                asset_symbol=setups.get(plan_id, {}).get("asset") or "",
+            )
             return
         setups[plan_id]["status"] = "cancelled"
         setups[plan_id]["executionStatus"] = "cancelled"
@@ -659,7 +709,7 @@ async def on_cancel_plan(action: cl.Action):
     )
     await cl.Message(content="Trade plan cancelled.").send()
     await send_request_state(
-        "Setup updated",
+        "Setup cancelled",
         status="done",
         progress=100,
         request_kind="modify_setup",
@@ -686,6 +736,18 @@ async def on_close_setup(action: cl.Action):
 
     setup = setups[plan_id]
     prev_status = setup.get("status", "draft")
+    if prev_status in {"expired", "cancelled"}:
+        asset_symbol = setup.get("asset", "")
+        await send_setup_state(asset_symbol)
+        await send_request_state(
+            "Setup closed",
+            status="done",
+            progress=100,
+            request_kind="modify_setup",
+            request_id=request_id,
+            asset_symbol=asset_symbol,
+        )
+        return
     setup["status"] = "expired"
     setup["executionStatus"] = setup.get("executionStatus") or "closed"
     setup["updatedAt"] = datetime.now(timezone.utc).isoformat()
@@ -730,6 +792,7 @@ async def on_generate_setup(action: cl.Action):
     if not profile or not asset:
         return
     request_id = uuid.uuid4().hex[:10]
+    params = {"__request_id": request_id, "__request_kind": "trade_setup"}
     await run_billed(
         profile,
         "trade_plan",
@@ -737,7 +800,7 @@ async def on_generate_setup(action: cl.Action):
         command="generate_setup",
         request_id=request_id,
         idempotency_key=f"generate_setup:{request_id}:{asset.symbol}",
-        operation=lambda: handle_trade_plan(asset, profile),
+        operation=lambda: handle_trade_plan(asset, profile, params),
     )
 
 
@@ -748,7 +811,8 @@ async def on_apply_setup(action: cl.Action):
     asset_symbol = action.payload.get("value", "")
     asset = KNOWN_ASSETS.get(asset_symbol)
     if asset and profile:
-        await handle_trade_plan(asset, profile)
+        _request_id, params = _action_request_meta("trade_setup", asset.symbol)
+        await handle_trade_plan(asset, profile, params)
 
 
 # ---------------------------------------------------------------------------

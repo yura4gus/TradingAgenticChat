@@ -320,25 +320,24 @@ async def on_message(message: cl.Message):
         extra={"event": "message_received", "asset": asset.symbol, "user_id": user_id},
     )
 
-    route_request_id = uuid.uuid4().hex[:10]
-    await send_request_state(
-        "Routing request",
-        progress=8,
-        request_kind="routing",
-        request_id=route_request_id,
-        asset_symbol=asset.symbol,
-    )
-
     # Hard guard: help/commands queries must return instantly and never run analysis.
     if is_help_query(text):
         _log_intent_decision(text, "help", "_send_help_message", "on_message_guard")
+        request_id = uuid.uuid4().hex[:10]
+        await send_request_state(
+            "Request accepted",
+            progress=20,
+            request_kind="help",
+            request_id=request_id,
+            asset_symbol=asset.symbol,
+        )
         await _send_help_message()
         await send_request_state(
-            "Request routed",
+            "Done",
             status="done",
             progress=100,
-            request_kind="routing",
-            request_id=route_request_id,
+            request_kind="help",
+            request_id=request_id,
             asset_symbol=asset.symbol,
         )
         return
@@ -346,33 +345,62 @@ async def on_message(message: cl.Message):
     parts = [p.strip() for p in re.split(r"[;|\n]+", text_lower) if p.strip()]
     if len(parts) > 1:
         for part in parts:
-            await _route_command(part, profile, asset)
-        await send_request_state(
-            "Request routed",
-            status="done",
-            progress=100,
-            request_kind="routing",
-            request_id=route_request_id,
-            asset_symbol=asset.symbol,
-        )
+            await _route_command(part, profile, asset, request_id=uuid.uuid4().hex[:10])
         return
 
-    await _route_command(text_lower, profile, asset)
-    await send_request_state(
-        "Request routed",
-        status="done",
-        progress=100,
-        request_kind="routing",
-        request_id=route_request_id,
-        asset_symbol=asset.symbol,
-    )
+    await _route_command(text_lower, profile, asset, request_id=uuid.uuid4().hex[:10])
 
 
-async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) -> None:
+def _route_kind(explicit_intent: str | None, context_intent: str | None) -> str:
+    if explicit_intent:
+        mapping = {
+            "market_mood": "sentiment",
+            "daily_alpha": "trade_setup",
+            "trade_plan": "trade_setup",
+            "settings": "follow_up",
+            "reset_profile": "follow_up",
+            "credits": "follow_up",
+            "help": "follow_up",
+        }
+        return mapping.get(explicit_intent, explicit_intent)
+    if context_intent:
+        mapping = {
+            "orders_cancel_all": "orders",
+            "setup_modify": "modify_setup",
+            "setup_cancel": "modify_setup",
+            "setup_confirm": "execution",
+            "setup_close": "modify_setup",
+            "execution_state": "status",
+        }
+        return mapping.get(context_intent, "follow_up")
+    return "follow_up"
+
+
+async def _route_command(
+    text_lower: str,
+    profile: UserProfile,
+    asset: Asset,
+    *,
+    request_id: str,
+) -> None:
     """Route a single command/intent string to handlers."""
     explicit_intent = resolve_explicit_intent(text_lower)
     flow_state = cl.user_session.get("flow_state") or {}
     context_intent = resolve_context_intent(text_lower, flow_state)
+    request_kind = _route_kind(explicit_intent, context_intent)
+    request_meta = {
+        "__request_id": request_id,
+        "__request_kind": request_kind,
+        "__asset_symbol": asset.symbol,
+    }
+
+    await send_request_state(
+        "Request accepted",
+        progress=12,
+        request_kind=request_kind,
+        request_id=request_id,
+        asset_symbol=asset.symbol,
+    )
 
     if explicit_intent == "help":
         _log_intent_decision(text_lower, "help", "_send_help_message", "explicit")
@@ -384,6 +412,14 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
             command=text_lower,
         )
         await _send_help_message()
+        await send_request_state(
+            "Done",
+            status="done",
+            progress=100,
+            request_kind=request_kind,
+            request_id=request_id,
+            asset_symbol=asset.symbol,
+        )
         return
 
     # --- Command routing ---
@@ -396,7 +432,7 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
             source="on_message",
             command=text_lower,
         )
-        await handle_dashboard(asset, profile)
+        await handle_dashboard(asset, profile, request_meta)
         return
 
     if explicit_intent == "analyze":
@@ -406,7 +442,7 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
             "analyze",
             source="on_message",
             command=text_lower,
-            operation=lambda: handle_btc_analysis(asset, profile, {}),
+            operation=lambda: handle_btc_analysis(asset, profile, request_meta),
         )
         return
 
@@ -417,7 +453,7 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
             "analyze",
             source="on_message",
             command=text_lower,
-            operation=lambda: handle_analyze(asset, profile),
+            operation=lambda: handle_analyze(asset, profile, request_meta),
         )
         return
 
@@ -428,7 +464,7 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
             "trade_plan",
             source="on_message",
             command=text_lower,
-            operation=lambda: handle_trade_plan(asset, profile),
+            operation=lambda: handle_trade_plan(asset, profile, request_meta),
         )
         return
 
@@ -441,7 +477,7 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
             source="on_message",
             command=text_lower,
         )
-        await handle_status()
+        await handle_status(request_meta)
         return
 
     if explicit_intent == "orders":
@@ -453,7 +489,7 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
             source="on_message",
             command=text_lower,
         )
-        await handle_orders_status(asset)
+        await handle_orders_status(asset, params=request_meta)
         return
 
     if explicit_intent == "settings":
@@ -467,6 +503,14 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
         )
         html = render_profile_update_html(profile)
         await send_widget(html, "PROFILE_UPDATE")
+        await send_request_state(
+            "Done",
+            status="done",
+            progress=100,
+            request_kind=request_kind,
+            request_id=request_id,
+            asset_symbol=asset.symbol,
+        )
         return
 
     if explicit_intent == "reset_profile":
@@ -485,6 +529,14 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
         init_agent(profile)
         profile_html = render_profile_update_html(profile)
         await send_widget(profile_html, "PROFILE_UPDATE")
+        await send_request_state(
+            "Done",
+            status="done",
+            progress=100,
+            request_kind=request_kind,
+            request_id=request_id,
+            asset_symbol=asset.symbol,
+        )
         return
 
     if explicit_intent == "feed":
@@ -496,7 +548,7 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
             source="on_message",
             command=text_lower,
         )
-        await handle_global_feed()
+        await handle_global_feed(request_meta)
         return
 
     if explicit_intent == "credits":
@@ -510,6 +562,14 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
         )
         status = credit_manager.render_credits_status(profile)
         await cl.Message(content=f"**Credits:** {status}").send()
+        await send_request_state(
+            "Done",
+            status="done",
+            progress=100,
+            request_kind=request_kind,
+            request_id=request_id,
+            asset_symbol=asset.symbol,
+        )
         return
 
     if explicit_intent == "ideas":
@@ -521,7 +581,7 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
             source="on_message",
             command=text_lower,
         )
-        await handle_trade_ideas(asset)
+        await handle_trade_ideas(asset, profile, request_meta)
         return
 
     if explicit_intent == "compare":
@@ -533,7 +593,7 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
             source="on_message",
             command=text_lower,
         )
-        await handle_compare(asset)
+        await handle_compare(asset, profile, request_meta)
         return
 
     if explicit_intent == "risk":
@@ -545,7 +605,7 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
             source="on_message",
             command=text_lower,
         )
-        await handle_risk_warning(asset)
+        await handle_risk_warning(asset, profile, request_meta)
         return
 
     if explicit_intent == "audit":
@@ -557,7 +617,7 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
             source="on_message",
             command=text_lower,
         )
-        await handle_decision_trace(asset)
+        await handle_decision_trace(asset, profile, request_meta)
         return
 
     if explicit_intent == "model":
@@ -569,7 +629,7 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
             source="on_message",
             command=text_lower,
         )
-        await handle_model_info()
+        await handle_model_info(request_meta)
         return
 
     if explicit_intent == "market_mood":
@@ -579,7 +639,7 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
             "sentiment",
             source="on_message",
             command=text_lower,
-            operation=lambda: handle_sentiment(asset, profile, {}),
+            operation=lambda: handle_sentiment(asset, profile, request_meta),
         )
         return
 
@@ -590,7 +650,7 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
             "WHALE_TRACKER",
             source="on_message",
             command=text_lower,
-            operation=lambda: handle_whale_tracker(asset, profile, {}),
+            operation=lambda: handle_whale_tracker(asset, profile, request_meta),
         )
         return
 
@@ -601,26 +661,28 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
             "SETUP",
             source="on_message",
             command=text_lower,
-            operation=lambda: handle_daily_alpha(asset, profile, {}),
+            operation=lambda: handle_daily_alpha(asset, profile, request_meta),
         )
         return
 
     if explicit_intent == "token_safety":
         _log_intent_decision(text_lower, "token_safety", "handle_token_safety", "explicit")
         target = _asset_from_text(text_lower, asset)
+        token_meta = {**request_meta, "__asset_symbol": target.symbol}
         await run_billed(
             profile,
             "TOKEN_ONCHAIN",
             source="on_message",
             command=text_lower,
-            operation=lambda: handle_token_safety(target, profile, {}),
+            operation=lambda: handle_token_safety(target, profile, token_meta),
         )
         return
 
     if context_intent == "orders":
         target = _asset_from_text(text_lower, asset)
+        request_meta = {**request_meta, "__asset_symbol": target.symbol}
         _log_intent_decision(text_lower, "orders", "handle_orders_status", "context")
-        await handle_orders_status(target)
+        await handle_orders_status(target, params=request_meta)
         return
 
     if context_intent == "orders_cancel_all":
@@ -638,18 +700,35 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
         await cl.Message(
             content=f"Cancelled tracking for {removed} active order(s) on {target.symbol}."
         ).send()
+        await send_request_state(
+            "Done",
+            status="done",
+            progress=100,
+            request_kind=request_kind,
+            request_id=request_id,
+            asset_symbol=target.symbol,
+        )
         return
 
     if context_intent == "setup_modify":
         target = _asset_from_text(text_lower, asset)
+        modify_meta = {**request_meta, "__asset_symbol": target.symbol}
         _log_intent_decision(text_lower, "setup_modify", "handle_decision_trace", "context")
-        await handle_decision_trace(target)
+        await handle_decision_trace(target, profile, modify_meta)
         await cl.Message(
             content=(
                 "Modify flow detected. Review trace above and use"
                 " setup actions (Confirm / Cancel / Close Setup)."
             )
         ).send()
+        await send_request_state(
+            "Done",
+            status="done",
+            progress=100,
+            request_kind=request_kind,
+            request_id=request_id,
+            asset_symbol=target.symbol,
+        )
         return
 
     if context_intent == "setup_cancel":
@@ -664,6 +743,14 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
             await cl.Message(content=f"Setup `{latest_id}` cancelled.").send()
         else:
             await cl.Message(content="No active setup to cancel.").send()
+        await send_request_state(
+            "Done",
+            status="done",
+            progress=100,
+            request_kind=request_kind,
+            request_id=request_id,
+            asset_symbol=asset.symbol,
+        )
         return
 
     if context_intent == "setup_confirm":
@@ -688,6 +775,14 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
             ).send()
         else:
             await cl.Message(content="No setup is awaiting confirmation.").send()
+        await send_request_state(
+            "Done",
+            status="done",
+            progress=100,
+            request_kind=request_kind,
+            request_id=request_id,
+            asset_symbol=asset.symbol,
+        )
         return
 
     if context_intent == "setup_close":
@@ -704,11 +799,19 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
             ).send()
         else:
             await cl.Message(content="No setup to close.").send()
+        await send_request_state(
+            "Done",
+            status="done",
+            progress=100,
+            request_kind=request_kind,
+            request_id=request_id,
+            asset_symbol=asset.symbol,
+        )
         return
 
     if context_intent == "execution_state":
         _log_intent_decision(text_lower, "execution_state", "handle_status", "context")
-        await handle_status()
+        await handle_status(request_meta)
         return
 
     # --- Template matching ---
@@ -728,6 +831,7 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
             if token in KNOWN_ASSETS:
                 asset = KNOWN_ASSETS[token]
 
+        params = {**params, **request_meta}
         await execute_template(template, params, asset, profile)
         return
 
@@ -740,4 +844,4 @@ async def _route_command(text_lower: str, profile: UserProfile, asset: Asset) ->
         source="on_message",
         command=text_lower,
     )
-    await handle_natural_language(text_lower, asset, profile)
+    await handle_natural_language(text_lower, asset, profile, request_meta)

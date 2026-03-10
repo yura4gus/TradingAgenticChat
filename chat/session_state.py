@@ -147,15 +147,37 @@ async def save_coin_context(symbol: str | None = None) -> None:
     request_states_by_coin = cl.user_session.get("request_states_by_coin", {}) or {}
     flow_states_by_coin = cl.user_session.get("flow_states_by_coin", {}) or {}
     pipeline_summaries_by_coin = cl.user_session.get("pipeline_summaries_by_coin", {}) or {}
+    setup_states_by_coin = cl.user_session.get("setup_states_by_coin", {}) or {}
+    state_events_by_coin = cl.user_session.get("state_events_by_coin", {}) or {}
+
+    active_asset: Asset | None = cl.user_session.get("asset")
+    is_active_symbol = bool(active_asset and active_asset.symbol == symbol)
+    prev_ctx = await _backend.restore_coin_context(_get_user_id(), symbol)
+
+    if is_active_symbol:
+        positions = cl.user_session.get("positions", {})
+        last_snapshot = cl.user_session.get("last_snapshot")
+        pending_plan = cl.user_session.get("pending_plan")
+        trade_setups = cl.user_session.get("trade_setups", {})
+    else:
+        # Important for parallel flows: if another coin is currently active,
+        # do not overwrite this coin's long-lived context with foreign globals.
+        positions = prev_ctx.get("positions", {})
+        last_snapshot = prev_ctx.get("last_snapshot")
+        pending_plan = prev_ctx.get("pending_plan")
+        trade_setups = prev_ctx.get("trade_setups", {})
+
     ctx = {
-        "positions": cl.user_session.get("positions", {}),
-        "last_snapshot": cl.user_session.get("last_snapshot"),
-        "pending_plan": cl.user_session.get("pending_plan"),
-        "trade_setups": cl.user_session.get("trade_setups", {}),
+        "positions": positions,
+        "last_snapshot": last_snapshot,
+        "pending_plan": pending_plan,
+        "trade_setups": trade_setups,
+        "setup_state": setup_states_by_coin.get(symbol),
         "request_state": request_states_by_coin.get(symbol),
         "flow_state": flow_states_by_coin.get(symbol),
         "pipeline_summaries": pipeline_summaries_by_coin.get(symbol, []),
         "pipeline_summary": (pipeline_summaries_by_coin.get(symbol, []) or [None])[-1],
+        "state_events": state_events_by_coin.get(symbol, []),
     }
     await _backend.save_coin_context(_get_user_id(), symbol, ctx)
 
@@ -167,6 +189,10 @@ async def restore_coin_context(symbol: str) -> None:
     cl.user_session.set("last_snapshot", ctx.get("last_snapshot"))
     cl.user_session.set("pending_plan", ctx.get("pending_plan"))
     cl.user_session.set("trade_setups", ctx.get("trade_setups", {}))
+    setup_state = ctx.get("setup_state")
+    setup_by_coin = cl.user_session.get("setup_states_by_coin", {}) or {}
+    setup_by_coin[symbol] = setup_state
+    cl.user_session.set("setup_states_by_coin", setup_by_coin)
     request_state = ctx.get("request_state")
     cl.user_session.set("request_state", request_state)
     by_coin = cl.user_session.get("request_states_by_coin", {}) or {}
@@ -184,6 +210,11 @@ async def restore_coin_context(symbol: str) -> None:
     summaries_by_coin = cl.user_session.get("pipeline_summaries_by_coin", {}) or {}
     summaries_by_coin[symbol] = pipeline_summaries
     cl.user_session.set("pipeline_summaries_by_coin", summaries_by_coin)
+
+    state_events = ctx.get("state_events", []) or []
+    events_by_coin = cl.user_session.get("state_events_by_coin", {}) or {}
+    events_by_coin[symbol] = state_events
+    cl.user_session.set("state_events_by_coin", events_by_coin)
 
 
 async def update_profile(profile: UserProfile) -> None:
@@ -289,6 +320,7 @@ def _attach_llm_research(llm: LLMProvider) -> None:
         return
     try:
         from llm.research import LLMResearchProvider
+
         mcp.attach_llm_research(LLMResearchProvider(llm))
         _llm_research_attached = True
     except Exception as exc:
