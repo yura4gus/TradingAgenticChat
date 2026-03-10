@@ -54,8 +54,11 @@ def render_command_catalog_html(
     card = WidgetCard(
         widget_type="COMMAND_CATALOG",
         header=CardHeader(
-            icon="🧭", title="Command Catalog",
-            badge="Interactive", badge_variant="info", asset="",
+            icon="🧭",
+            title="Command Catalog",
+            badge="Interactive",
+            badge_variant="info",
+            asset="",
         ),
         body_html=body,
         asset=asset,

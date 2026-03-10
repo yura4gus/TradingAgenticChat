@@ -53,8 +53,8 @@ def render_flow_pressure_html(card: FlowPressureCard, include_styles: bool = Tru
         net_sign = "+" if f.net_flow >= 0 else ""
         table += (
             f"<tr>"
-            f"<td class=\"rx-cell--mono\">{_esc(f.timeframe)}</td>"
-            f"<td class=\"rx-cell--split\">"
+            f'<td class="rx-cell--mono">{_esc(f.timeframe)}</td>'
+            f'<td class="rx-cell--split">'
             f"{split_bar(f.buy_pct, f.sell_pct, f'{f.buy_pct:.0f}%', f'{f.sell_pct:.0f}%')}"
             f"</td>"
             f'<td class="rx-cell--num" style="color:{net_color}">'

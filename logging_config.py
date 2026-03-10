@@ -32,7 +32,8 @@ import sys
 # ---------------------------------------------------------------------------
 
 _trace_id_var: contextvars.ContextVar[str] = contextvars.ContextVar(
-    "trace_id", default="-",
+    "trace_id",
+    default="-",
 )
 
 
@@ -72,10 +73,27 @@ class _JSONFormatter(logging.Formatter):
         # Merge any extra fields the caller passed via `extra={...}`
         # Exclude stdlib internal keys to avoid noise.
         _STDLIB_KEYS = {
-            "name", "msg", "args", "levelname", "levelno", "pathname",
-            "filename", "module", "exc_info", "exc_text", "stack_info",
-            "lineno", "funcName", "created", "msecs", "relativeCreated",
-            "thread", "threadName", "processName", "process", "message",
+            "name",
+            "msg",
+            "args",
+            "levelname",
+            "levelno",
+            "pathname",
+            "filename",
+            "module",
+            "exc_info",
+            "exc_text",
+            "stack_info",
+            "lineno",
+            "funcName",
+            "created",
+            "msecs",
+            "relativeCreated",
+            "thread",
+            "threadName",
+            "processName",
+            "process",
+            "message",
             "taskName",
         }
         for key, value in record.__dict__.items():
@@ -102,9 +120,7 @@ class _TextFormatter(logging.Formatter):
         trace_id = _trace_id_var.get()
         if trace_id != "-":
             record.trace_id = trace_id
-            self._fmt = (
-                "%(asctime)s [%(levelname)s] %(name)s [%(trace_id)s]: %(message)s"
-            )
+            self._fmt = "%(asctime)s [%(levelname)s] %(name)s [%(trace_id)s]: %(message)s"
         else:
             self._fmt = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
         self._style._fmt = self._fmt

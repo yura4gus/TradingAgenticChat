@@ -25,7 +25,7 @@ export default defineConfig(({ mode }) => {
                 return "markdown";
               }
               if (id.includes("@chainlit/react-client") || id.includes("recoil")) {
-                return "chainlit";
+                return "chat-client";
               }
               if (id.includes("highlight.js") || id.includes("lowlight") || id.includes("hast-util")) {
                 return "syntax";
@@ -61,7 +61,7 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5175,
       proxy: {
-        // Forward Chainlit WS & REST to the Python backend (dev only)
+        // Forward WS & REST to the Python backend (dev only)
         "/ws": { target: "http://localhost:8000", ws: true },
         "/api": { target: "http://localhost:8000" },
         "/project": { target: "http://localhost:8000" },

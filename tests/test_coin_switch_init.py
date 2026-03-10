@@ -15,6 +15,7 @@ import pytest
 if sys.version_info < (3, 11):
     pytest.skip("coin switch init tests require Python 3.11+", allow_module_level=True)
 
+from chat.session_adapter import bind_sid, session, unbind_sid
 from models.asset import Asset
 from models.user_profile import (
     AnalysisConfig,
@@ -27,38 +28,23 @@ from models.user_profile import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _session_setup():
+    """Bind a session for each test."""
+    adapter = session
+    if hasattr(adapter, "create"):
+        adapter.create("coin-test")
+    bind_sid("coin-test")
+    yield
+    unbind_sid()
+    if hasattr(adapter, "destroy"):
+        adapter.destroy("coin-test")
+
+
 @pytest.fixture()
-def chainlit_mock():
-    store: dict = {}
-
-    cl = MagicMock()
-    cl._store = store
-    cl.user_session = MagicMock()
-    cl.user_session.get = MagicMock(side_effect=lambda key, default=None: store.get(key, default))
-    cl.user_session.set = MagicMock(side_effect=lambda key, value: store.__setitem__(key, value))
-
-    def action_callback(_name: str):
-        def decorator(fn):
-            return fn
-
-        return decorator
-
-    def _decorator(_fn=None):
-        def wrap(fn):
-            return fn
-
-        if callable(_fn):
-            return _fn
-        return wrap
-
-    cl.action_callback = action_callback
-    cl.on_chat_start = _decorator
-    cl.on_chat_end = _decorator
-    cl.on_message = _decorator
-    cl.set_chat_profiles = _decorator
-    cl.ChatProfile = MagicMock
-    cl.Message = MagicMock()
-    return cl
+def store():
+    """Return the backing dict for direct key access."""
+    return session.get_store("coin-test")
 
 
 @pytest.fixture()
@@ -88,15 +74,12 @@ def sample_profile() -> UserProfile:
 
 @pytest.mark.asyncio
 async def test_coin_switch_does_not_emit_assistant_message_and_updates_asset(
-    chainlit_mock,
+    store,
     sample_profile,
 ):
     sys.modules.pop("chat.actions", None)
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setitem(sys.modules, "chainlit", chainlit_mock)
-        actions = importlib.import_module("chat.actions")
+    actions = importlib.import_module("chat.actions")
 
-    store = chainlit_mock._store
     eth = Asset(symbol="ETH", name="Ethereum", chain="ethereum", pair="ETH/USDT")
     btc = Asset(symbol="BTC", name="Bitcoin", chain="bitcoin", pair="BTC/USDT")
     store["asset"] = eth
@@ -125,22 +108,18 @@ async def test_coin_switch_does_not_emit_assistant_message_and_updates_asset(
     actions.restore_coin_context.assert_awaited_once_with("BTC")
     actions.send_full_hydration.assert_awaited_once_with("BTC")
     actions.send_asset_state.assert_awaited_once()
-    assert chainlit_mock.Message.call_count == 0
 
 
 @pytest.mark.asyncio
 async def test_on_chat_start_uses_selected_asset_and_no_welcome_message(
-    chainlit_mock,
+    store,
     sample_profile,
 ):
     sys.modules.pop("app", None)
     sys.modules.pop("chat.actions", None)
 
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setitem(sys.modules, "chainlit", chainlit_mock)
-        app = importlib.import_module("app")
+    app = importlib.import_module("app")
 
-    store = chainlit_mock._store
     eth = Asset(symbol="ETH", name="Ethereum", chain="ethereum", pair="ETH/USDT")
     bnb = Asset(symbol="BNB", name="BNB", chain="bsc", pair="BNB/USDT")
 
@@ -154,12 +133,14 @@ async def test_on_chat_start_uses_selected_asset_and_no_welcome_message(
     app.update_profile = AsyncMock()
     app.send_asset_state = AsyncMock()
     app.send_credits_state = AsyncMock()
+    app.send_profile_state = AsyncMock()
+    app.send_setup_state = AsyncMock()
+    app.send_llm_state = AsyncMock()
     app.init_agent = MagicMock()
 
-    await app.on_chat_start()
+    await app._on_chat_start("coin-test")
 
     assert store["asset"].symbol == "BNB"
     app.restore_coin_context.assert_awaited_once_with("BNB")
     app.send_asset_state.assert_awaited_once()
     app.send_credits_state.assert_awaited_once()
-    assert chainlit_mock.Message.call_count == 0

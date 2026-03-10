@@ -46,9 +46,9 @@ def render_whale_tracker_html(card: WhaleTrackerCard, include_styles: bool = Tru
     flow_html = (
         '<table class="rx-table rx-table--compact rx-table--whale-flow">'
         "<tbody>"
-        f'<tr><td>Inflow 24h</td>'
+        f"<tr><td>Inflow 24h</td>"
         f'<td class="rx-cell--num rx-num--success">+{format_usd(card.inflow_24h)}</td></tr>'
-        f'<tr><td>Outflow 24h</td>'
+        f"<tr><td>Outflow 24h</td>"
         f'<td class="rx-cell--num rx-num--danger">-{format_usd(abs(card.outflow_24h))}</td></tr>'
         f'<tr><td>Net Flow</td><td class="rx-cell--num {net_cls}">{sign}{format_usd(net)}</td></tr>'
         "</tbody></table>"

@@ -145,6 +145,6 @@ def _escape_attr(text: str) -> str:
 def _escape_text(text: str) -> str:
     """Escape text for display inside HTML elements.
 
-    Minimal escaping — Chainlit handles entity encoding.
+    Minimal escaping — the frontend handles entity encoding.
     """
     return str(text).replace("<", "&lt;")

@@ -35,7 +35,10 @@ class TestRetryWithBackoff:
             return "ok"
 
         result = await retry_with_backoff(
-            flaky, max_retries=3, base_delay=0.01, max_delay=0.05,
+            flaky,
+            max_retries=3,
+            base_delay=0.01,
+            max_delay=0.05,
         )
         assert result == "ok"
         assert call_count == 3
@@ -50,7 +53,10 @@ class TestRetryWithBackoff:
 
         with pytest.raises(ConnectionError, match="always fail"):
             await retry_with_backoff(
-                always_fail, max_retries=2, base_delay=0.01, max_delay=0.02,
+                always_fail,
+                max_retries=2,
+                base_delay=0.01,
+                max_delay=0.02,
             )
         assert call_count == 3  # 1 initial + 2 retries
 
@@ -88,7 +94,12 @@ class TestRetryWithBackoff:
             return a + b + extra
 
         result = await retry_with_backoff(
-            adder, 1, 2, extra=10, max_retries=0, base_delay=0.01,
+            adder,
+            1,
+            2,
+            extra=10,
+            max_retries=0,
+            base_delay=0.01,
         )
         assert result == 13
 
@@ -170,7 +181,9 @@ class TestCircuitBreaker:
 
     def test_old_failures_expire_from_window(self):
         cb = CircuitBreaker(
-            name="test", failure_threshold=3, window_seconds=0.05,
+            name="test",
+            failure_threshold=3,
+            window_seconds=0.05,
         )
         cb.record_failure()
         cb.record_failure()

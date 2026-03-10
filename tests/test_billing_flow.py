@@ -5,13 +5,14 @@ from __future__ import annotations
 import asyncio
 import importlib
 import sys
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 
 if sys.version_info < (3, 11):
     pytest.skip("billing flow tests require Python 3.11+", allow_module_level=True)
 
+from chat.session_adapter import bind_sid, session, unbind_sid
 from models.user_profile import (
     AnalysisConfig,
     RiskConfig,
@@ -50,40 +51,37 @@ def _profile(credits: int = 10, tier: SubscriptionTier = SubscriptionTier.FREE) 
     )
 
 
+@pytest.fixture(autouse=True)
+def _session_setup():
+    adapter = session
+    if hasattr(adapter, "create"):
+        adapter.create("billing-test")
+    bind_sid("billing-test")
+    yield
+    unbind_sid()
+    if hasattr(adapter, "destroy"):
+        adapter.destroy("billing-test")
+
+
 @pytest.fixture()
 def billing_module():
-    store: dict = {}
-    cl = MagicMock()
-    cl.user_session = MagicMock()
-    cl.user_session.get = MagicMock(side_effect=lambda key, default=None: store.get(key, default))
-    cl.user_session.set = MagicMock(side_effect=lambda key, value: store.__setitem__(key, value))
-
-    def _message_factory(content: str = "", actions=None):
-        msg = MagicMock()
-        msg.content = content
-        msg.actions = actions or []
-        msg.send = AsyncMock()
-        return msg
-
-    cl.Message = _message_factory
-
     sys.modules.pop("chat.billing", None)
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setitem(sys.modules, "chainlit", cl)
-        mod = importlib.import_module("chat.billing")
+    mod = importlib.import_module("chat.billing")
 
-    mod.update_profile = AsyncMock(side_effect=lambda p: store.__setitem__("profile", p))
+    mod.update_profile = AsyncMock(side_effect=lambda p: session.set("profile", p))
     mod._emit_credits_state = AsyncMock()
     mod._persist_ledger = AsyncMock()
     mod.send_billing_ledger_state = AsyncMock()
 
-    return mod, store
+    yield mod
+
+    sys.modules.pop("chat.billing", None)
 
 
 def test_charge_task_is_idempotent(billing_module):
-    billing, store = billing_module
+    billing = billing_module
     profile = _profile(credits=10)
-    store["profile"] = profile
+    session.set("profile", profile)
 
     async def _run():
         first = await billing.charge_task(
@@ -106,11 +104,11 @@ def test_charge_task_is_idempotent(billing_module):
 
     assert first.credits_balance == 5
     assert second.credits_balance == 5
-    assert len(store.get("credit_ledger", [])) == 1
+    assert len(session.get("credit_ledger", []) or []) == 1
 
 
 def test_run_billed_denies_when_no_credits(billing_module):
-    billing, _store = billing_module
+    billing = billing_module
     profile = _profile(credits=0)
     op = AsyncMock()
 
@@ -129,7 +127,7 @@ def test_run_billed_denies_when_no_credits(billing_module):
 
 
 def test_run_billed_executes_and_charges(billing_module):
-    billing, _store = billing_module
+    billing = billing_module
     profile = _profile(credits=10)
     op = AsyncMock()
 
@@ -149,7 +147,7 @@ def test_run_billed_executes_and_charges(billing_module):
 
 
 def test_concurrent_charge_same_key_only_once(billing_module):
-    billing, store = billing_module
+    billing = billing_module
     profile = _profile(credits=10)
 
     async def _run():
@@ -174,4 +172,4 @@ def test_concurrent_charge_same_key_only_once(billing_module):
 
     assert first.credits_balance == 5
     assert second.credits_balance in (10, 5)
-    assert len(store.get("credit_ledger", [])) == 1
+    assert len(session.get("credit_ledger", []) or []) == 1

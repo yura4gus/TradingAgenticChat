@@ -1,15 +1,10 @@
-"""Smoke tests — verify that modules import cleanly after refactoring.
-
-Tests requiring Chainlit are skipped if the package is not installed
-(CI can install it separately).
-"""
+"""Smoke tests — verify that modules import cleanly after refactoring."""
 
 import importlib
 
 import pytest
 
-# Modules that do NOT depend on Chainlit
-_PURE_MODULES = [
+_ALL_MODULES = [
     "models.asset",
     "models.user_profile",
     "models.position",
@@ -20,28 +15,15 @@ _PURE_MODULES = [
     "agents.base",
     "agents.factory",
     "mock.scenarios",
-]
-
-# Modules that REQUIRE Chainlit
-_CHAINLIT_MODULES = [
     "chat.session_state",
     "chat.handlers",
     "chat.actions",
 ]
 
-chainlit_available = importlib.util.find_spec("chainlit") is not None
 
-
-@pytest.mark.parametrize("module_path", _PURE_MODULES)
-def test_pure_module_imports(module_path):
-    """All pure-Python modules import without error."""
-    importlib.import_module(module_path)
-
-
-@pytest.mark.parametrize("module_path", _CHAINLIT_MODULES)
-@pytest.mark.skipif(not chainlit_available, reason="chainlit not installed")
-def test_chat_module_imports(module_path):
-    """Chat modules import when Chainlit is available."""
+@pytest.mark.parametrize("module_path", _ALL_MODULES)
+def test_module_imports(module_path):
+    """All modules import without error."""
     importlib.import_module(module_path)
 
 
@@ -100,7 +82,6 @@ def test_credit_manager_initial_state():
     assert cm.can_afford(profile, "analyze")
 
 
-@pytest.mark.skipif(not chainlit_available, reason="chainlit not installed")
 def test_template_handlers_registered():
     """Template handler map includes key expected entries."""
     from chat.handlers import TEMPLATE_HANDLERS
@@ -120,7 +101,6 @@ def test_template_handlers_registered():
     assert expected.issubset(set(TEMPLATE_HANDLERS.keys()))
 
 
-@pytest.mark.skipif(not chainlit_available, reason="chainlit not installed")
 def test_singletons_created():
     """Singletons are instantiated at import time."""
     from chat.session_state import credit_manager, mcp, rate_limiter, template_registry

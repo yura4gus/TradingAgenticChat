@@ -9,7 +9,6 @@ from llm.research import (
     _parse_json,
 )
 
-
 # ---------------------------------------------------------------------------
 # _parse_json
 # ---------------------------------------------------------------------------
@@ -46,10 +45,21 @@ def test_parse_json_empty():
 
 def test_widget_schemas_has_all_types():
     expected = {
-        "MARKET_MOOD", "WHALE_TRACKER", "QUICK_STATS", "FLOW_PRESSURE",
-        "LEVELS", "INDICATORS", "TOKEN_ONCHAIN", "NARRATIVE_PULSE",
-        "BTC_ANALYSIS", "IDEA_CARD", "COMPARE", "RISK_WARNING",
-        "DECISION_TRACE", "ORDERS_STATUS", "PORTFOLIO_ANALYSIS",
+        "MARKET_MOOD",
+        "WHALE_TRACKER",
+        "QUICK_STATS",
+        "FLOW_PRESSURE",
+        "LEVELS",
+        "INDICATORS",
+        "TOKEN_ONCHAIN",
+        "NARRATIVE_PULSE",
+        "BTC_ANALYSIS",
+        "IDEA_CARD",
+        "COMPARE",
+        "RISK_WARNING",
+        "DECISION_TRACE",
+        "ORDERS_STATUS",
+        "PORTFOLIO_ANALYSIS",
     }
     assert expected == set(WIDGET_SCHEMAS.keys())
 
@@ -126,9 +136,7 @@ async def test_generate_followup():
 async def test_generate_followup_with_context():
     llm = _FakeLLM(response_text="Based on the dashboard, RSI is recovering.")
     provider = LLMResearchProvider(llm)
-    result = await provider.generate_followup(
-        "Explain the RSI", "ETH", widget_context="RSI: 42"
-    )
+    result = await provider.generate_followup("Explain the RSI", "ETH", widget_context="RSI: 42")
     assert result
 
 
@@ -136,9 +144,7 @@ async def test_generate_followup_with_context():
 async def test_generate_summary():
     llm = _FakeLLM(response_text="ETH showing strength with whale accumulation.")
     provider = LLMResearchProvider(llm)
-    result = await provider.generate_summary(
-        "WHALE_TRACKER", "ETH", {"net_flow": 4200000}
-    )
+    result = await provider.generate_summary("WHALE_TRACKER", "ETH", {"net_flow": 4200000})
     assert result
 
 

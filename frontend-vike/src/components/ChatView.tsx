@@ -124,7 +124,7 @@ interface BillingLedgerItem {
 /**
  * ChatView — full-screen chat interface with sidebar.
  *
- * Each token tab (BTC/ETH/SOL) maps to a Chainlit "chat profile".
+ * Each token tab (BTC/ETH/SOL) maps to a "chat profile".
  * Switching tokens disconnects immediately, caches/restores per-coin
  * messages locally, and reconnects with the new chatProfile.
  *

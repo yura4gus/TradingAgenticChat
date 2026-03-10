@@ -80,9 +80,7 @@ _OHLCV_CACHE_TTL = 120  # 2 minutes for OHLCV
 # ---------------------------------------------------------------------------
 
 
-async def fetch_ohlcv(
-    symbol: str, interval: str = "1h", limit: int = 200
-) -> list[list] | None:
+async def fetch_ohlcv(symbol: str, interval: str = "1h", limit: int = 200) -> list[list] | None:
     """Fetch OHLCV klines from Binance public API.
 
     Returns list of [open_time, open, high, low, close, volume, ...] or None.
@@ -378,7 +376,10 @@ def compute_obv(closes: list[float], volumes: list[float]) -> str:
 
 
 def compute_vwap(
-    highs: list[float], lows: list[float], closes: list[float], volumes: list[float],
+    highs: list[float],
+    lows: list[float],
+    closes: list[float],
+    volumes: list[float],
 ) -> float | None:
     """Volume-Weighted Average Price (from recent session)."""
     if not volumes or len(closes) < 2:
@@ -444,7 +445,9 @@ def compute_all_indicators(ohlcv: list[list]) -> dict[str, Any] | None:
             sig, buy = "bullish", buy + 1
         else:
             sig, sell = "bearish", sell + 1
-        indicators.append({"name": "MACD", "value": str(macd["macd"]), "signal": sig, "timeframe": "1h"})
+        indicators.append(
+            {"name": "MACD", "value": str(macd["macd"]), "signal": sig, "timeframe": "1h"}
+        )
 
     # EMA 20
     if ema20:
@@ -471,7 +474,9 @@ def compute_all_indicators(ohlcv: list[list]) -> dict[str, Any] | None:
             sig, buy = "bullish", buy + 1
         else:
             sig, sell = "bearish", sell + 1
-        indicators.append({"name": "EMA (200)", "value": str(val), "signal": sig, "timeframe": "1h"})
+        indicators.append(
+            {"name": "EMA (200)", "value": str(val), "signal": sig, "timeframe": "1h"}
+        )
 
     # Bollinger Bands
     if bb:
@@ -481,7 +486,14 @@ def compute_all_indicators(ohlcv: list[list]) -> dict[str, Any] | None:
             sig, sell = "bearish", sell + 1
         else:
             sig, neutral = "neutral", neutral + 1
-        indicators.append({"name": "Bollinger Bands", "value": f"{bb['lower']}/{bb['middle']}/{bb['upper']}", "signal": sig, "timeframe": "1h"})
+        indicators.append(
+            {
+                "name": "Bollinger Bands",
+                "value": f"{bb['lower']}/{bb['middle']}/{bb['upper']}",
+                "signal": sig,
+                "timeframe": "1h",
+            }
+        )
 
     # Stochastic
     if stoch:
@@ -495,7 +507,9 @@ def compute_all_indicators(ohlcv: list[list]) -> dict[str, Any] | None:
             sig, buy = "bullish", buy + 1
         else:
             sig, neutral = "neutral", neutral + 1
-        indicators.append({"name": "Stochastic", "value": f"{stoch['k']}", "signal": sig, "timeframe": "1h"})
+        indicators.append(
+            {"name": "Stochastic", "value": f"{stoch['k']}", "signal": sig, "timeframe": "1h"}
+        )
 
     # ADX
     if adx is not None:
@@ -507,7 +521,9 @@ def compute_all_indicators(ohlcv: list[list]) -> dict[str, Any] | None:
 
     # ATR
     if atr is not None:
-        indicators.append({"name": "ATR (14)", "value": str(atr), "signal": "neutral", "timeframe": "1h"})
+        indicators.append(
+            {"name": "ATR (14)", "value": str(atr), "signal": "neutral", "timeframe": "1h"}
+        )
         neutral += 1
 
     # CCI
@@ -523,7 +539,9 @@ def compute_all_indicators(ohlcv: list[list]) -> dict[str, Any] | None:
         indicators.append({"name": "CCI", "value": str(cci), "signal": sig, "timeframe": "1h"})
 
     # OBV
-    obv_sig = "bullish" if "Rising" in obv_trend else ("bearish" if "Falling" in obv_trend else "neutral")
+    obv_sig = (
+        "bullish" if "Rising" in obv_trend else ("bearish" if "Falling" in obv_trend else "neutral")
+    )
     if obv_sig == "bullish":
         buy += 1
     elif obv_sig == "bearish":
@@ -565,9 +583,7 @@ def compute_all_indicators(ohlcv: list[list]) -> dict[str, Any] | None:
     }
 
 
-def compute_levels_from_ohlcv(
-    ohlcv: list[list], current_price: float
-) -> dict[str, Any] | None:
+def compute_levels_from_ohlcv(ohlcv: list[list], current_price: float) -> dict[str, Any] | None:
     """Derive support/resistance levels from OHLCV data.
 
     Uses pivot points, recent highs/lows, and round numbers.
@@ -592,31 +608,103 @@ def compute_levels_from_ohlcv(
     r2 = pivot + (h24 - l24)
     s2 = pivot - (h24 - l24)
 
-    levels.append({"price": round(pivot, 2), "label": "Daily Pivot", "level_type": "pivot",
-                    "strength": "medium", "touches": 1, "source": "Pivot Points"})
-    levels.append({"price": round(s1, 2), "label": "S1 (Pivot)", "level_type": "support",
-                    "strength": "medium", "touches": 2, "source": "Pivot Points"})
-    levels.append({"price": round(r1, 2), "label": "R1 (Pivot)", "level_type": "resistance",
-                    "strength": "medium", "touches": 2, "source": "Pivot Points"})
-    levels.append({"price": round(s2, 2), "label": "S2 (Pivot)", "level_type": "support",
-                    "strength": "strong", "touches": 3, "source": "Pivot Points"})
-    levels.append({"price": round(r2, 2), "label": "R2 (Pivot)", "level_type": "resistance",
-                    "strength": "strong", "touches": 3, "source": "Pivot Points"})
+    levels.append(
+        {
+            "price": round(pivot, 2),
+            "label": "Daily Pivot",
+            "level_type": "pivot",
+            "strength": "medium",
+            "touches": 1,
+            "source": "Pivot Points",
+        }
+    )
+    levels.append(
+        {
+            "price": round(s1, 2),
+            "label": "S1 (Pivot)",
+            "level_type": "support",
+            "strength": "medium",
+            "touches": 2,
+            "source": "Pivot Points",
+        }
+    )
+    levels.append(
+        {
+            "price": round(r1, 2),
+            "label": "R1 (Pivot)",
+            "level_type": "resistance",
+            "strength": "medium",
+            "touches": 2,
+            "source": "Pivot Points",
+        }
+    )
+    levels.append(
+        {
+            "price": round(s2, 2),
+            "label": "S2 (Pivot)",
+            "level_type": "support",
+            "strength": "strong",
+            "touches": 3,
+            "source": "Pivot Points",
+        }
+    )
+    levels.append(
+        {
+            "price": round(r2, 2),
+            "label": "R2 (Pivot)",
+            "level_type": "resistance",
+            "strength": "strong",
+            "touches": 3,
+            "source": "Pivot Points",
+        }
+    )
 
     # Weekly high/low (last 168 candles for hourly, or use available)
     wk_len = min(168, len(highs))
     wk_high = max(highs[-wk_len:])
     wk_low = min(lows[-wk_len:])
-    levels.append({"price": round(wk_high, 2), "label": "Weekly High", "level_type": "resistance",
-                    "strength": "strong", "touches": 1, "source": "Historical Data"})
-    levels.append({"price": round(wk_low, 2), "label": "Weekly Low", "level_type": "support",
-                    "strength": "strong", "touches": 1, "source": "Historical Data"})
+    levels.append(
+        {
+            "price": round(wk_high, 2),
+            "label": "Weekly High",
+            "level_type": "resistance",
+            "strength": "strong",
+            "touches": 1,
+            "source": "Historical Data",
+        }
+    )
+    levels.append(
+        {
+            "price": round(wk_low, 2),
+            "label": "Weekly Low",
+            "level_type": "support",
+            "strength": "strong",
+            "touches": 1,
+            "source": "Historical Data",
+        }
+    )
 
     # 24h high/low
-    levels.append({"price": round(h24, 2), "label": "24h High", "level_type": "resistance",
-                    "strength": "medium", "touches": 1, "source": "Recent Price Action"})
-    levels.append({"price": round(l24, 2), "label": "24h Low", "level_type": "support",
-                    "strength": "medium", "touches": 1, "source": "Recent Price Action"})
+    levels.append(
+        {
+            "price": round(h24, 2),
+            "label": "24h High",
+            "level_type": "resistance",
+            "strength": "medium",
+            "touches": 1,
+            "source": "Recent Price Action",
+        }
+    )
+    levels.append(
+        {
+            "price": round(l24, 2),
+            "label": "24h Low",
+            "level_type": "support",
+            "strength": "medium",
+            "touches": 1,
+            "source": "Recent Price Action",
+        }
+    )
 
     # Fibonacci retracements from weekly range
     fib_range = wk_high - wk_low
@@ -624,14 +712,16 @@ def compute_levels_from_ohlcv(
         for fib, label in [(0.236, "23.6%"), (0.382, "38.2%"), (0.5, "50%"), (0.618, "61.8%")]:
             fib_price = wk_high - fib * fib_range
             lt = "support" if fib_price < current_price else "resistance"
-            levels.append({
-                "price": round(fib_price, 2),
-                "label": f"Fib {label}",
-                "level_type": "fibo" if lt == "support" else "fibo",
-                "strength": "medium" if fib in (0.382, 0.618) else "weak",
-                "touches": 2,
-                "source": "Fibonacci",
-            })
+            levels.append(
+                {
+                    "price": round(fib_price, 2),
+                    "label": f"Fib {label}",
+                    "level_type": "fibo" if lt == "support" else "fibo",
+                    "strength": "medium" if fib in (0.382, 0.618) else "weak",
+                    "touches": 2,
+                    "source": "Fibonacci",
+                }
+            )
 
     # EMA levels
     ema20 = _ema(closes, 20)
@@ -639,13 +729,29 @@ def compute_levels_from_ohlcv(
     if ema20:
         val = round(ema20[-1], 2)
         lt = "support" if val < current_price else "resistance"
-        levels.append({"price": val, "label": "EMA 20", "level_type": lt,
-                        "strength": "medium", "touches": 3, "source": "Moving Average"})
+        levels.append(
+            {
+                "price": val,
+                "label": "EMA 20",
+                "level_type": lt,
+                "strength": "medium",
+                "touches": 3,
+                "source": "Moving Average",
+            }
+        )
     if ema50:
         val = round(ema50[-1], 2)
         lt = "support" if val < current_price else "resistance"
-        levels.append({"price": val, "label": "EMA 50", "level_type": lt,
-                        "strength": "strong", "touches": 4, "source": "Moving Average"})
+        levels.append(
+            {
+                "price": val,
+                "label": "EMA 50",
+                "level_type": lt,
+                "strength": "strong",
+                "touches": 4,
+                "source": "Moving Average",
+            }
+        )
 
     # Sort by price
     levels.sort(key=lambda x: x["price"])
@@ -737,7 +843,10 @@ async def fetch_all_market_data(symbol: str) -> dict[str, Any]:
     fng_task = fetch_fear_greed()
 
     ohlcv, ticker, fng = await asyncio.gather(
-        ohlcv_task, ticker_task, fng_task, return_exceptions=True,
+        ohlcv_task,
+        ticker_task,
+        fng_task,
+        return_exceptions=True,
     )
 
     # Handle exceptions

@@ -69,13 +69,8 @@ TOKENS: dict[str, str] = {
     "--rx-radius-lg": "12px",
     "--rx-radius-full": "9999px",
     # Typography (§A3 — Work Sans)
-    "--rx-font-family": (
-        "'Work Sans', -apple-system, BlinkMacSystemFont, "
-        "'Segoe UI', sans-serif"
-    ),
-    "--rx-font-mono": (
-        "'JetBrains Mono', 'Fira Code', 'Consolas', monospace"
-    ),
+    "--rx-font-family": ("'Work Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"),
+    "--rx-font-mono": ("'JetBrains Mono', 'Fira Code', 'Consolas', monospace"),
     "--rx-font-size-xs": "12px",
     "--rx-font-size-sm": "14px",
     "--rx-font-size-md": "16px",

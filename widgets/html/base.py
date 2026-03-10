@@ -256,7 +256,7 @@ def _esc(text: str) -> str:
     Performs standard HTML entity escaping: &, <, >.
     The '&' MUST be replaced first to avoid double-encoding.
 
-    Note: Chainlit's frontend renders raw HTML in CustomElements,
+    Note: The frontend renders raw HTML in CustomElements,
     so this escaping is necessary for safety in all contexts.
     """
     s = str(text)

@@ -90,11 +90,14 @@ def test_from_dict_handles_empty():
 
 
 def test_from_dict_handles_none_lists():
-    cs = CoinSession.from_dict("ETH", {
-        "pipeline_summaries": None,
-        "state_events": None,
-        "widget_stack": None,
-    })
+    cs = CoinSession.from_dict(
+        "ETH",
+        {
+            "pipeline_summaries": None,
+            "state_events": None,
+            "widget_stack": None,
+        },
+    )
     assert cs.pipeline_summaries == []
     assert cs.state_events == []
     assert cs.widget_stack == []

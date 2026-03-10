@@ -1,18 +1,7 @@
-"""Per-coin session state container.
+"""Backward-compatible alias — CoinSession is now ContextSession.
 
-``CoinSession`` encapsulates all mutable state that belongs to a single
-asset/coin context.  Instead of spreading state across 5+ ``_by_coin``
-dicts and flat ``cl.user_session`` keys, each coin gets one object.
-
-Usage::
-
-    session = get_coin_session("BTC")
-    session.positions["pos-1"] = {...}
-    session.state_events.append(event)
-
-The active ``CoinSession`` is stored in ``cl.user_session`` as ``"coin_session"``.
-All sessions are indexed in ``cl.user_session["coin_sessions"]`` — a
-``dict[str, CoinSession]`` keyed by uppercase symbol.
+All new code should import from ``chat.context_session`` directly.
+This module exists only so existing imports keep working during migration.
 """
 
 from __future__ import annotations
@@ -20,13 +9,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from models.context import ContextId
+
 
 @dataclass
 class CoinSession:
-    """Isolated state container for a single coin/asset context.
+    """Per-coin session state container (backward-compatible wrapper).
 
-    Every field that previously lived as a flat ``cl.user_session`` key
-    or inside a ``*_by_coin`` dict is now namespaced here.
+    Delegates to ``ContextSession`` internally but preserves the
+    ``symbol``-based constructor that existing code expects.
     """
 
     symbol: str
@@ -44,45 +35,43 @@ class CoinSession:
     pipeline_summaries: list[dict[str, Any]] = field(default_factory=list)
     state_events: list[dict[str, Any]] = field(default_factory=list)
 
-    # --- Widget stack for hydration (P2 will populate) ---
+    # --- Widget stack for hydration ---
     widget_stack: list[dict[str, Any]] = field(default_factory=list)
 
     # --- Lifecycle ---
-    completion_state: str = "idle"   # idle | in_progress | completed
-    hydration_state: str = "empty"   # empty | partial | full
+    completion_state: str = "idle"
+    hydration_state: str = "empty"
 
     # --- Limits ---
     MAX_STATE_EVENTS: int = field(default=160, repr=False)
     MAX_PIPELINE_SUMMARIES: int = field(default=20, repr=False)
     MAX_WIDGET_STACK: int = field(default=50, repr=False)
 
+    @property
+    def context_id(self) -> ContextId:
+        """Return a ContextId for this coin session."""
+        return ContextId.coin(self.symbol)
+
     def buffer_state_event(self, payload: dict[str, Any]) -> None:
-        """Append a state event, trimming to cap if needed."""
         self.state_events.append(payload)
         if len(self.state_events) > self.MAX_STATE_EVENTS:
-            self.state_events = self.state_events[-self.MAX_STATE_EVENTS:]
+            self.state_events = self.state_events[-self.MAX_STATE_EVENTS :]
 
     def append_pipeline_summary(self, payload: dict[str, Any]) -> None:
-        """Append a pipeline summary, trimming to cap if needed."""
         self.pipeline_summaries.append(payload)
         if len(self.pipeline_summaries) > self.MAX_PIPELINE_SUMMARIES:
-            self.pipeline_summaries = self.pipeline_summaries[-self.MAX_PIPELINE_SUMMARIES:]
+            self.pipeline_summaries = self.pipeline_summaries[-self.MAX_PIPELINE_SUMMARIES :]
 
     def append_widget(self, widget: dict[str, Any]) -> None:
-        """Append a widget to the hydration stack, trimming to cap."""
         self.widget_stack.append(widget)
         if len(self.widget_stack) > self.MAX_WIDGET_STACK:
-            self.widget_stack = self.widget_stack[-self.MAX_WIDGET_STACK:]
+            self.widget_stack = self.widget_stack[-self.MAX_WIDGET_STACK :]
 
     @property
     def pipeline_summary(self) -> dict[str, Any] | None:
-        """Return the latest pipeline summary (or None)."""
         return self.pipeline_summaries[-1] if self.pipeline_summaries else None
 
-    # --- Serialization (for storage backend) ---
-
     def to_dict(self) -> dict[str, Any]:
-        """Serialize to a plain dict for storage."""
         return {
             "positions": self.positions,
             "last_snapshot": self.last_snapshot,
@@ -101,7 +90,6 @@ class CoinSession:
 
     @classmethod
     def from_dict(cls, symbol: str, data: dict[str, Any]) -> CoinSession:
-        """Deserialize from a plain dict (e.g. from storage backend)."""
         return cls(
             symbol=symbol,
             positions=data.get("positions", {}),

@@ -13,7 +13,7 @@ def test_validate_runtime_config_noop_outside_production(monkeypatch):
 def test_validate_runtime_config_fails_for_missing_prod_env(monkeypatch):
     monkeypatch.setenv("APP_ENV", "production")
     for key in [
-        "CHAINLIT_AUTH_SECRET",
+        "AUTH_SECRET",
         "DATABASE_URL",
         "REDIS_URL",
         "FINANCIAL_LAYER_URL",
@@ -27,7 +27,7 @@ def test_validate_runtime_config_fails_for_missing_prod_env(monkeypatch):
 
 def test_validate_runtime_config_fails_for_demo_fallback_in_prod(monkeypatch):
     monkeypatch.setenv("APP_ENV", "production")
-    monkeypatch.setenv("CHAINLIT_AUTH_SECRET", "secret")
+    monkeypatch.setenv("AUTH_SECRET", "secret")
     monkeypatch.setenv("DATABASE_URL", "postgresql://db")
     monkeypatch.setenv("REDIS_URL", "redis://cache")
     monkeypatch.setenv("FINANCIAL_LAYER_URL", "https://execution")
@@ -42,7 +42,7 @@ def test_validate_runtime_config_fails_for_demo_fallback_in_prod(monkeypatch):
 
 def test_validate_runtime_config_passes_for_safe_prod_config(monkeypatch):
     monkeypatch.setenv("APP_ENV", "production")
-    monkeypatch.setenv("CHAINLIT_AUTH_SECRET", "secret")
+    monkeypatch.setenv("AUTH_SECRET", "secret")
     monkeypatch.setenv("DATABASE_URL", "postgresql://db")
     monkeypatch.setenv("REDIS_URL", "redis://cache")
     monkeypatch.setenv("FINANCIAL_LAYER_URL", "https://execution")

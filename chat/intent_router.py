@@ -96,7 +96,9 @@ _INTENT_DEFINITIONS: list[IntentDefinition] = [
         name="trade_plan",
         aliases={"plan", "trade", "trade plan", "setup"},
         patterns=[
-            re.compile(r"\b(generate|prepare|build)\b.*\b(setup|trade setup|trend following setup|plan)\b")
+            re.compile(
+                r"\b(generate|prepare|build)\b.*\b(setup|trade setup|trend following setup|plan)\b"
+            )
         ],
         handler="handle_trade_plan",
         cost_hint="5 cr",

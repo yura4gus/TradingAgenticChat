@@ -9,7 +9,7 @@
  *   ></ratexai-chat>
  *
  * Attributes:
- *   server-url  — Chainlit backend URL (defaults to current origin)
+ *   server-url  — Backend URL (defaults to current origin)
  *   height      — Container height CSS value (default "600px")
  *
  * Events emitted:
@@ -90,7 +90,7 @@ export class RateXAIChatElement extends HTMLElement {
     this._root = ReactDOM.createRoot(this._container);
     this._root.render(
       React.createElement(RateXAIChatWidget, {
-        chainlitUrl: this.getAttribute("server-url") || undefined,
+        serverUrl: this.getAttribute("server-url") || undefined,
         height: "100%",
         onReady: () => dispatch("ratexai:ready"),
         onError: (err: Error) => dispatch("ratexai:error", err),

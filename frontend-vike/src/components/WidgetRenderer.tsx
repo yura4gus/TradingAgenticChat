@@ -32,7 +32,7 @@ export function WidgetRenderer({ html, onAction, className = "" }: WidgetRendere
     containerRef: containerRef as React.RefObject<HTMLElement>,
     onAction,
     onCallback: (event) => {
-      // "callback" actions send a message back to the Chainlit agent
+      // "callback" actions send a message back to the backend agent
       const text = event.payload.message;
       if (!text) return;
       sendMessage(
