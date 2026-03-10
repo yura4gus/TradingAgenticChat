@@ -1,0 +1,780 @@
+"""State emitters — send_widget, send_request_state, send_process_state, etc.
+
+Pure infrastructure for emitting state events to the frontend via message bus.
+No business/domain logic. Extracted from ``chat/handlers.py`` in Phase 3.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from agents.base import BaseAgent
+from chat.billing import run_billed  # noqa: F401 — re-exported for backward compat
+from chat.handlers.constants import (
+    STAGE_LABELS,  # noqa: F401 — re-exported
+    _EXPANDED_KINDS,
+    _PROCESS_STANDARD,
+)
+from chat.message_bus import bus
+from chat.session_adapter import session
+from chat.session_state import (
+    KNOWN_ASSETS,  # noqa: F401 — re-exported
+    credit_manager,
+    mcp,
+    save_coin_context,
+)
+from chat.widget_contracts import validate_widget_payload  # noqa: F401 — re-exported
+from credits.manager import TASK_COSTS
+from logging_config import get_logger
+from models.asset import Asset
+from models.user_profile import UserProfile
+
+logger = get_logger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Helpers — buffer state events into CoinSession
+# ---------------------------------------------------------------------------
+
+
+def _buffer_state_event(asset_symbol: str, payload: dict) -> None:
+    symbol = (asset_symbol or "").upper()
+    if not symbol:
+        return
+    try:
+        from chat.session_state import get_coin_session
+
+        cs = get_coin_session(symbol)
+        cs.buffer_state_event(payload)
+        # Keep legacy by_coin dict in sync for backward compatibility
+        by_coin = session.get("state_events_by_coin") or {}
+        if not isinstance(by_coin, dict):
+            by_coin = {}
+        by_coin[symbol] = cs.state_events
+        session.set("state_events_by_coin", by_coin)
+    except Exception:
+        logger.debug("Failed to buffer state event for %s", symbol)
+
+
+# ---------------------------------------------------------------------------
+# HTML widget message helper
+# ---------------------------------------------------------------------------
+
+
+async def send_widget(html: str, widget_type: str = "", asset: str = ""):
+    """Send a widget as inline HTML content."""
+    # Phase 7: Asset context assertion
+    resolved_asset = (asset or "").upper()
+    if resolved_asset:
+        active_asset: Asset | None = session.get("asset")
+        active_symbol = active_asset.symbol if active_asset else ""
+        if active_symbol and resolved_asset != active_symbol:
+            logger.warning(
+                "Asset mismatch in send_widget: widget=%s active=%s type=%s",
+                resolved_asset,
+                active_symbol,
+                widget_type,
+                extra={
+                    "event": "asset_mismatch_widget",
+                    "widget_asset": resolved_asset,
+                    "active_asset": active_symbol,
+                    "widget_type": widget_type,
+                },
+            )
+
+    logger.info(
+        "Widget rendered",
+        extra={"event": "widget_rendered", "widget_type": widget_type, "asset": asset},
+    )
+
+    # Track in CoinSession widget_stack for hydration on coin switch
+    resolved_asset = (asset or "").upper()
+    if resolved_asset:
+        try:
+            from chat.session_state import get_coin_session
+
+            cs = get_coin_session(resolved_asset)
+            cs.append_widget(
+                {
+                    "html": html,
+                    "widget_type": widget_type,
+                    "asset": resolved_asset,
+                }
+            )
+        except Exception:
+            logger.debug("Failed to track widget in CoinSession for %s", resolved_asset)
+
+    await bus.send_widget(html, widget_type, resolved_asset)
+
+
+# ---------------------------------------------------------------------------
+# Request→Asset guard
+# ---------------------------------------------------------------------------
+
+
+def _guard_request_asset(request_id: str, asset_symbol: str) -> str:
+    """Pin request->asset mapping and prevent cross-session bleed."""
+    rid = (request_id or "").strip()
+    symbol = (asset_symbol or "").upper().strip()
+    if not rid:
+        return symbol
+
+    request_asset_map = session.get("request_asset_map", {}) or {}
+    mapped = str(request_asset_map.get(rid, "")).upper().strip()
+
+    if mapped and symbol and mapped != symbol:
+        logger.warning(
+            "Cross-session bleed prevented",
+            extra={
+                "event": "request_asset_guard",
+                "request_id": rid,
+                "mapped_asset": mapped,
+                "incoming_asset": symbol,
+            },
+        )
+        return mapped
+
+    if mapped:
+        return mapped
+
+    if symbol:
+        request_asset_map[rid] = symbol
+        session.set("request_asset_map", request_asset_map)
+    return symbol
+
+
+# ---------------------------------------------------------------------------
+# Request state emitter
+# ---------------------------------------------------------------------------
+
+
+async def send_request_state(
+    stage: str,
+    *,
+    status: str = "in_progress",
+    progress: int = 0,
+    request_kind: str = "",
+    request_id: str = "",
+    asset_symbol: str = "",
+    mode: str = "",
+) -> None:
+    """Emit request progress state via hidden tool step payload."""
+    resolved_symbol = (asset_symbol or "").upper()
+    request_asset_map = session.get("request_asset_map", {}) or {}
+
+    if request_id and not resolved_symbol:
+        resolved_symbol = str(request_asset_map.get(request_id, "")).upper()
+    if not resolved_symbol:
+        active_asset: Asset | None = session.get("asset")
+        resolved_symbol = active_asset.symbol if active_asset else ""
+    resolved_symbol = _guard_request_asset(request_id, resolved_symbol)
+
+    # --- Phase 1: Completion Gate ---
+    if resolved_symbol and request_id:
+        from chat.session_state import get_coin_session
+
+        cs = get_coin_session(resolved_symbol)
+        # Register new request as active
+        if status == "in_progress" and cs.active_request_id != request_id:
+            if cs.active_request_id is None or cs.completion_state == "done":
+                cs.start_request(request_id)
+        # Gate: block emits for completed requests
+        if not cs.is_request_active(request_id) and status != "done":
+            logger.debug(
+                "Completion gate blocked emit for finished request %s (active=%s)",
+                request_id,
+                cs.active_request_id,
+            )
+            return
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    prev_request_state = session.get("request_state") or {}
+    same_request = prev_request_state.get("requestId") == request_id
+    created_at = prev_request_state.get("createdAt") if same_request else now_iso
+
+    request_state = {
+        "requestId": request_id,
+        "requestKind": request_kind,
+        "stage": stage,
+        "status": status,
+        "progress": max(0, min(100, progress)),
+        "assetSymbol": resolved_symbol,
+        "createdAt": created_at,
+        "updatedAt": now_iso,
+    }
+    session.set("request_state", request_state)
+    if resolved_symbol:
+        from chat.session_state import get_coin_session
+
+        cs = get_coin_session(resolved_symbol)
+        cs.request_state = request_state
+        # Keep legacy by_coin dict in sync
+        by_coin = session.get("request_states_by_coin", {}) or {}
+        by_coin[resolved_symbol] = request_state
+        session.set("request_states_by_coin", by_coin)
+
+    resolved_mode = mode or ("expanded" if request_kind in _EXPANDED_KINDS else "compact")
+
+    # --- Phase 1: Complete request on terminal status ---
+    if resolved_symbol and request_id and status in ("done", "stopped"):
+        from chat.session_state import get_coin_session
+
+        cs = get_coin_session(resolved_symbol)
+        cs.complete_request(request_id)
+
+    # Only persist coin context on terminal status changes
+    if resolved_symbol and status in ("done", "stopped"):
+        try:
+            await save_coin_context(resolved_symbol)
+        except Exception:
+            logger.debug("Failed to persist coin context for %s", resolved_symbol)
+    # Unified: emit process_state only
+    await send_process_state(
+        request_id=request_id,
+        request_kind=request_kind,
+        stage=stage,
+        status=status,
+        progress=max(0, min(100, progress)),
+        asset_symbol=resolved_symbol,
+        mode=resolved_mode,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Process state helpers
+# ---------------------------------------------------------------------------
+
+
+def _process_compact_status(stage: str) -> str:
+    s = stage.lower()
+    if "whale" in s:
+        return "Checking whale activity"
+    if "context" in s or "snapshot" in s:
+        return "Collecting market context"
+    if "mood" in s:
+        return "Reviewing market mood"
+    if "flow" in s:
+        return "Scanning market flows"
+    if "risk" in s:
+        return "Checking risk"
+    if "setup" in s:
+        return "Building setup widget"
+    if "dashboard" in s:
+        return "Building dashboard"
+    if "summary" in s or "ready" in s:
+        return "Preparing final summary"
+    if "execution" in s or "orders" in s:
+        return "Preparing execution logic"
+    return stage or "Analyzing"
+
+
+def _process_task_header(request_kind: str, asset_symbol: str) -> str:
+    from chat.session_state import DEFAULT_ASSET_SYMBOL
+
+    asset = (asset_symbol or DEFAULT_ASSET_SYMBOL).upper()
+    spec = _PROCESS_STANDARD.get(request_kind or "", {})
+    task = str(spec.get("task", "Processing {asset}"))
+    return task.format(asset=asset)
+
+
+def _process_steps(request_kind: str, fallback_stages: list[str]) -> list[str]:
+    spec = _PROCESS_STANDARD.get(request_kind or "", {})
+    steps = spec.get("steps")
+    if isinstance(steps, list) and steps:
+        return [str(s) for s in steps]
+    if fallback_stages:
+        return fallback_stages
+    return ["Collecting context", "Building widgets", "Preparing summary"]
+
+
+def _process_widget_states(request_kind: str, seen_stages: list[str]) -> list[str]:
+    spec = _PROCESS_STANDARD.get(request_kind or "", {})
+    base = [str(w) for w in spec.get("widgets", []) if str(w)]
+    dynamic: list[str] = []
+    for stage in seen_stages:
+        s = stage.lower()
+        if ("snapshot" in s or "context" in s) and "gathering market snapshot" not in dynamic:
+            dynamic.append("gathering market snapshot")
+        if "mood" in s and "building mood widget" not in dynamic:
+            dynamic.append("building mood widget")
+        if "whale" in s and "building whale widget" not in dynamic:
+            dynamic.append("building whale widget")
+        if "flow" in s and "building flow widget" not in dynamic:
+            dynamic.append("building flow widget")
+        if ("setup" in s or "confirm" in s) and "building setup widget" not in dynamic:
+            dynamic.append("building setup widget")
+        if ("summary" in s or "ready" in s) and "preparing summary" not in dynamic:
+            dynamic.append("preparing summary")
+    merged: list[str] = []
+    for item in [*base, *dynamic]:
+        if item not in merged:
+            merged.append(item)
+    return merged
+
+
+# ---------------------------------------------------------------------------
+# Process state emitter
+# ---------------------------------------------------------------------------
+
+
+async def send_process_state(
+    *,
+    request_id: str,
+    request_kind: str,
+    stage: str,
+    status: str,
+    progress: int,
+    asset_symbol: str,
+    mode: str = "",
+) -> None:
+    if not request_id:
+        return
+
+    asset_symbol = _guard_request_asset(request_id, asset_symbol)
+
+    # --- Phase 1: Completion Gate for process_state ---
+    if asset_symbol and request_id:
+        from chat.session_state import get_coin_session
+
+        cs = get_coin_session(asset_symbol)
+        if not cs.is_request_active(request_id) and status != "done":
+            logger.debug(
+                "Completion gate blocked process_state for %s", request_id
+            )
+            return
+
+    # --- Phase 2: Per-coin process traces ---
+    if asset_symbol:
+        from chat.session_state import get_coin_session
+
+        cs = get_coin_session(asset_symbol)
+        traces = cs.process_traces
+    else:
+        traces = session.get("process_trace_map", {}) or {}
+    trace = traces.get(request_id, {"stages": [], "requestKind": request_kind})
+    stages = [str(s) for s in trace.get("stages", []) if str(s)]
+    if stage and stage not in stages:
+        stages.append(stage)
+
+    normalized_kind = (
+        request_kind or str(trace.get("requestKind", "request"))
+    ).strip() or "request"
+    task_header = _process_task_header(normalized_kind, asset_symbol)
+    compact = _process_compact_status(stage)
+    expanded = _process_steps(normalized_kind, stages)
+    widget_states = _process_widget_states(normalized_kind, stages)
+
+    llm_compact = ""
+    if mcp.has_llm_research and stage:
+        cache = session.get("process_llm_compact_cache", {}) or {}
+        cache_key = f"{request_id}:{stage.strip().lower()}"
+        llm_compact = str(cache.get(cache_key, "")).strip()
+        if not llm_compact:
+            try:
+                llm_compact = await asyncio.wait_for(
+                    mcp.generate_process_update(
+                        request_kind=normalized_kind,
+                        asset=asset_symbol or "",
+                        current_stage=stage,
+                        recent_stages=stages,
+                    ),
+                    timeout=1.2,
+                )
+            except Exception:
+                llm_compact = ""
+            if llm_compact:
+                cache[cache_key] = llm_compact
+                if len(cache) > 200:
+                    oldest = next(iter(cache.keys()))
+                    cache.pop(oldest, None)
+                session.set("process_llm_compact_cache", cache)
+
+    if llm_compact:
+        compact = llm_compact
+
+    final_completion: list[str] = []
+    if status == "done":
+        final_completion.append(f"{task_header} ready")
+        if widget_states:
+            final_completion.append(f"{len(widget_states)} widget states built")
+        final_completion.append(compact)
+
+    traces[request_id] = {
+        "requestKind": normalized_kind,
+        "stages": stages,
+        "status": status,
+        "progress": progress,
+        "assetSymbol": asset_symbol,
+        "taskHeader": task_header,
+    }
+    # Persist traces per-coin (Phase 2) with session fallback
+    if asset_symbol:
+        from chat.session_state import get_coin_session
+
+        cs = get_coin_session(asset_symbol)
+        cs.process_traces = traces
+    else:
+        session.set("process_trace_map", traces)
+
+    resolved_mode = mode or ("expanded" if normalized_kind in _EXPANDED_KINDS else "compact")
+
+    payload = {
+        "event": "process_state",
+        "requestId": request_id,
+        "requestKind": normalized_kind,
+        "status": status,
+        "progress": progress,
+        "assetSymbol": asset_symbol,
+        "stage": stage,
+        "mode": resolved_mode,
+        "taskHeader": task_header,
+        "compactStatus": compact,
+        "contextLine": f"Context: {asset_symbol or 'market'} pipeline",
+        "expandedSteps": expanded,
+        "widgetAssemblyStates": widget_states,
+        "finalCompletion": final_completion,
+    }
+    _buffer_state_event(asset_symbol, payload)
+    await bus.send_state(payload)
+
+
+# ---------------------------------------------------------------------------
+# Flow state emitter
+# ---------------------------------------------------------------------------
+
+
+async def send_flow_state(
+    flow: str,
+    *,
+    status: str = "active",
+    asset_symbol: str = "",
+    context: str = "",
+) -> None:
+    """Emit active flow state and persist it per coin."""
+    resolved_symbol = (asset_symbol or "").upper()
+    if not resolved_symbol:
+        active_asset: Asset | None = session.get("asset")
+        resolved_symbol = active_asset.symbol if active_asset else ""
+
+    payload = {
+        "event": "flow_state",
+        "flow": flow,
+        "status": status,
+        "assetSymbol": resolved_symbol,
+        "context": context,
+        "updatedAt": datetime.now(timezone.utc).isoformat(),
+    }
+
+    session.set("flow_state", payload)
+    if resolved_symbol:
+        from chat.session_state import get_coin_session
+
+        cs = get_coin_session(resolved_symbol)
+        cs.flow_state = payload
+        # Keep legacy by_coin dict in sync
+        by_coin = session.get("flow_states_by_coin", {}) or {}
+        by_coin[resolved_symbol] = payload
+        session.set("flow_states_by_coin", by_coin)
+        try:
+            await save_coin_context(resolved_symbol)
+        except Exception:
+            logger.debug("Failed to persist flow state for %s", resolved_symbol)
+
+    _buffer_state_event(resolved_symbol, payload)
+    await bus.send_state(payload)
+
+
+# ---------------------------------------------------------------------------
+# Widget payload helpers
+# ---------------------------------------------------------------------------
+
+
+def _widget_sources(payloads: dict[str, object]) -> dict[str, str]:
+    """Extract data source label for each widget payload."""
+    result: dict[str, str] = {}
+    for key, payload in payloads.items():
+        src = ""
+        if hasattr(payload, "meta") and hasattr(payload.meta, "data_source"):
+            src = payload.meta.data_source or ""
+        if not src and hasattr(payload, "__dict__"):
+            src = getattr(payload, "data_source", "")
+        result[key] = src or "unknown"
+    return result
+
+
+def _widget_completeness(payloads: dict[str, object]) -> dict[str, float]:
+    result: dict[str, float] = {}
+    for key, payload in payloads.items():
+        if hasattr(payload, "model_dump"):
+            data = payload.model_dump()
+        elif isinstance(payload, dict):
+            data = payload
+        elif hasattr(payload, "__dict__"):
+            data = vars(payload)
+        else:
+            result[key] = 1.0
+            continue
+
+        if not isinstance(data, dict) or not data:
+            result[key] = 0.0
+            continue
+
+        total = 0
+        filled = 0
+        for value in data.values():
+            total += 1
+            if value is None:
+                continue
+            if isinstance(value, str) and not value.strip():
+                continue
+            if isinstance(value, (list, dict)) and len(value) == 0:
+                continue
+            filled += 1
+        result[key] = round(filled / max(1, total), 3)
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Pipeline summary emitter
+# ---------------------------------------------------------------------------
+
+
+async def send_pipeline_summary(
+    *,
+    run_id: str,
+    scenario: str,
+    asset_symbol: str,
+    status: str,
+    stage_metrics_ms: dict[str, int] | None = None,
+    widget_completeness: dict[str, float] | None = None,
+    widget_sources: dict[str, str] | None = None,
+    error: str | None = None,
+    persist: bool = True,
+) -> None:
+    symbol = (asset_symbol or "").upper()
+    payload = {
+        "event": "pipeline_run_summary",
+        "runId": run_id,
+        "scenario": scenario,
+        "assetSymbol": symbol,
+        "status": status,
+        "stageMetricsMs": stage_metrics_ms or {},
+        "widgetCompleteness": widget_completeness or {},
+        "widgetSources": widget_sources or {},
+        "error": error or "",
+        "updatedAt": datetime.now(timezone.utc).isoformat(),
+    }
+
+    session.set("pipeline_summary", payload)
+    if persist and symbol:
+        from chat.session_state import get_coin_session
+
+        cs = get_coin_session(symbol)
+        cs.append_pipeline_summary(payload)
+        # Keep legacy by_coin dict in sync
+        by_coin = session.get("pipeline_summaries_by_coin", {}) or {}
+        by_coin[symbol] = cs.pipeline_summaries
+        session.set("pipeline_summaries_by_coin", by_coin)
+        try:
+            await save_coin_context(symbol)
+        except Exception:
+            logger.debug("Failed to persist pipeline summary for %s", symbol)
+
+    _buffer_state_event(symbol, payload)
+    await bus.send_state(payload)
+
+
+# ---------------------------------------------------------------------------
+# Request meta extraction
+# ---------------------------------------------------------------------------
+
+
+def _request_meta(params: dict | None, fallback_kind: str) -> tuple[str, str]:
+    source = params or {}
+    request_id = str(source.get("__request_id", "")).strip() or uuid.uuid4().hex[:10]
+    request_kind = str(source.get("__request_kind", "")).strip() or fallback_kind
+    asset_symbol = str(source.get("__asset_symbol", "")).strip().upper()
+    if request_id and asset_symbol:
+        request_asset_map = session.get("request_asset_map", {}) or {}
+        request_asset_map[request_id] = asset_symbol
+        session.set("request_asset_map", request_asset_map)
+    return request_id, request_kind
+
+
+# ---------------------------------------------------------------------------
+# State push helpers
+# ---------------------------------------------------------------------------
+
+
+async def send_credits_state(profile: UserProfile) -> None:
+    """Emit credits state for static frontend counter."""
+    active_asset: Asset | None = session.get("asset")
+    resolved_symbol = active_asset.symbol if active_asset else ""
+    limit = credit_manager.get_daily_limit(profile)
+    command_costs = {
+        "dashboard": 0,
+        "market mood": int(TASK_COSTS.get("sentiment", TASK_COSTS["quick_qa"]).value),
+        "feed": 0,
+        "today's alpha": int(TASK_COSTS.get("daily_alpha", TASK_COSTS["SETUP"]).value),
+        "ideas": int(TASK_COSTS.get("quick_qa", TASK_COSTS["MARKET_MOOD"]).value),
+        "plan": int(TASK_COSTS["trade_plan"].value),
+        "analyze": int(TASK_COSTS["analyze"].value),
+        "orders": 0,
+        "status": 0,
+    }
+    payload = {
+        "event": "credits_state",
+        "balance": profile.credits_balance,
+        "dailyLimit": limit,
+        "status": credit_manager.render_credits_status(profile),
+        "tier": profile.subscription_tier.value,
+        "commandCosts": command_costs,
+    }
+    _buffer_state_event(resolved_symbol, payload)
+    await bus.send_state(payload)
+
+
+async def send_asset_state(asset: Asset) -> None:
+    """Emit active server-side asset context for frontend debug/status UI."""
+    payload = {
+        "event": "asset_state",
+        "symbol": asset.symbol,
+        "pair": asset.pair,
+        "name": asset.name,
+    }
+    await bus.send_state(payload)
+
+
+async def send_setup_state(asset_symbol: str = "") -> None:
+    """Emit state for all known trade setups in current session."""
+    setups = session.get("trade_setups", {})
+    resolved_symbol = (asset_symbol or "").upper()
+    if not resolved_symbol:
+        active_asset: Asset | None = session.get("asset")
+        resolved_symbol = active_asset.symbol if active_asset else ""
+    compact: list[dict[str, Any]] = []
+    for setup in setups.values():
+        setup_asset = str(setup.get("asset", "")).upper()
+        if resolved_symbol and setup_asset and setup_asset != resolved_symbol:
+            continue
+        plan_data = setup.get("planData") or {}
+        entries = plan_data.get("entries") or []
+        take_profits = plan_data.get("take_profits") or []
+        first_entry = entries[0] if entries else {}
+        first_tp = take_profits[0] if take_profits else {}
+        compact.append(
+            {
+                "planId": setup.get("planId"),
+                "asset": setup.get("asset"),
+                "status": setup.get("status"),
+                "side": setup.get("side"),
+                "timeframe": setup.get("timeframe") or plan_data.get("timeframe"),
+                "entry": setup.get("entry") or first_entry.get("price"),
+                "target": setup.get("target") or first_tp.get("price"),
+                "stop": setup.get("stop") or plan_data.get("stop_loss"),
+                "riskPct": setup.get("riskPct") or plan_data.get("allocation_pct"),
+                "expectedRr": setup.get("expectedRr") or plan_data.get("expected_rr"),
+                "executionStatus": setup.get("executionStatus", "pending"),
+                "confirmed": bool(setup.get("confirmed", False)),
+                "executed": bool(setup.get("executed", False)),
+                "positionId": setup.get("positionId"),
+                "createdAt": setup.get("createdAt"),
+                "updatedAt": setup.get("updatedAt"),
+            }
+        )
+    payload = {
+        "event": "setup_state",
+        "assetSymbol": resolved_symbol,
+        "setups": compact,
+    }
+
+    if resolved_symbol:
+        from chat.session_state import get_coin_session
+
+        cs = get_coin_session(resolved_symbol)
+        cs.setup_state = payload
+        # Keep legacy by_coin dict in sync
+        by_coin = session.get("setup_states_by_coin", {}) or {}
+        by_coin[resolved_symbol] = payload
+        session.set("setup_states_by_coin", by_coin)
+        try:
+            await save_coin_context(resolved_symbol)
+        except Exception:
+            logger.debug("Failed to persist setup state for %s", resolved_symbol)
+
+    await bus.send_state(payload)
+
+
+async def send_profile_state(profile: UserProfile) -> None:
+    """Emit compact user profile metadata for frontend settings menu."""
+    payload = {
+        "event": "profile_state",
+        "style": profile.style.value,
+        "riskProfile": profile.risk_profile.value,
+        "goals": [g.value for g in profile.goals],
+        "subscriptionTier": profile.subscription_tier.value,
+    }
+    await bus.send_state(payload)
+
+
+async def send_llm_state() -> None:
+    """Emit active LLM provider/model metadata for frontend settings panel."""
+    agent: BaseAgent | None = session.get("trade_agent")
+    provider = (getattr(agent, "provider_name", "") or "unknown").strip() or "unknown"
+    model = (getattr(agent, "model_id", "") or "unknown").strip() or "unknown"
+    payload = {
+        "event": "llm_state",
+        "provider": provider,
+        "model": model,
+        "available": ["Claude", "Qwen", "Demo"],
+        "hint": "Set LLM_PROVIDER env var to switch (auto/claude/qwen/demo)",
+    }
+    await bus.send_state(payload)
+
+
+# ---------------------------------------------------------------------------
+# Credit check helper
+# ---------------------------------------------------------------------------
+
+
+async def check_credits(profile: UserProfile, task_type: str) -> bool:
+    """Check if user can afford a task, show prompt if not."""
+    if not credit_manager.can_afford(profile, task_type):
+        await bus.send_message(credit_manager.render_exhausted_prompt(profile))
+        return False
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Widget batch helper
+# ---------------------------------------------------------------------------
+
+
+class WidgetBatch:
+    """Collect multiple widgets and send them in a single assistant message."""
+
+    def __init__(self) -> None:
+        self._widgets: list[tuple[str, str, str]] = []  # (html, widget_type, asset)
+        self._lines: list[str] = []
+
+    def add_widget(self, html: str, widget_type: str = "", asset: str = "") -> None:
+        logger.info(
+            "Widget rendered",
+            extra={"event": "widget_rendered", "widget_type": widget_type, "asset": asset},
+        )
+        self._widgets.append((html, widget_type, asset))
+
+    def add_note(self, text: str) -> None:
+        self._lines.append(text)
+
+    async def send(self, *, actions: list[dict] | None = None) -> None:
+        for html, widget_type, asset in self._widgets:
+            await bus.send_widget(html, widget_type, asset)
+        content = "\n\n".join(self._lines)
+        if actions:
+            await bus.ask_action(content, actions)
+        elif content:
+            await bus.send_message(content)
