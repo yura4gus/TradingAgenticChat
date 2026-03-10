@@ -1,300 +1,328 @@
-# Architecture Audit & Refactoring Plan
+# Architecture Audit & Refactoring Plan (v2)
 
-**Date:** 2026-03-10
-**Scope:** Full codebase audit — maintainability, debuggability, scalability, team collaboration
+**Date:** 2026-03-10 (updated after Phase 1 completion)
+**Scope:** Full codebase audit — routing, state, sessions, process lifecycle, widget contracts, maintainability, debuggability, scalability, team collaboration
 
 ---
 
 ## 1. Executive Summary
 
-The project has **~79,000 lines** across ~200 source files. The architecture has grown organically and accumulated significant technical debt in several key files. The main pain points:
+The project has **~79,000 lines** across ~200 source files. The architecture has grown organically and accumulated significant technical debt. Phase 1 refactoring (command routing extraction) has been completed; this document reflects the post-Phase 1 state and lays out the remaining work.
 
-| File | Lines | Problem |
-|------|-------|---------|
-| `chat/handlers.py` | 3,054 | God module — 30+ handler functions, state management, widget rendering, NL parsing |
-| `ChatView.tsx` | 2,062 | God component — 20+ `useState`, 10+ `useMemo`, inline rendering, helper functions |
-| `chat.scss` | 1,822 | Monolithic stylesheet — all widget/chat styles in one file |
-| `app.py` | 1,001 | Dual responsibility — FastAPI bootstrap + full command routing (~450 lines) |
-| `chat/actions.py` | 921 | Flat action handlers — 25+ functions without grouping by domain |
-| `widgets/html/base.py` | 821 | Base primitives + 300 lines of CSS string — mixed concerns |
-| `chat-client.ts` | 562 | State management + WebSocket logic + React hooks in one file |
+### Phase 1 Results (COMPLETED)
+
+| Change | Before | After |
+|--------|--------|-------|
+| `app.py` | 1,001 lines | **402 lines** (-60%) |
+| Command catalog | 3 duplicate copies | **1 source of truth** (`chat/help.py`) |
+| Routing | 460-line if/elif | **Declarative table** (`chat/command_router.py`) |
+| `handle_natural_language` help branch | Inline catalog copy | **Imports from `chat/help.py`** |
+
+### Remaining Critical Files
+
+| File | Lines | Severity | Core Problem |
+|------|-------|----------|-------------|
+| `chat/handlers.py` | 3,023 | CRITICAL | God module — 30+ handlers, state emitters, hydration, NL fallback |
+| `ChatView.tsx` | 2,062 | CRITICAL | God component — 20+ useState, 13 UI sections, 175-line useMemo |
+| `chat.scss` | 1,822 | HIGH | Monolithic stylesheet — no component alignment |
+| `chat/actions.py` | 921 | MEDIUM | Flat action handlers — no domain grouping |
+| `widgets/html/base.py` | 821 | MEDIUM | 530 lines of CSS string inside Python |
+| `chat-client.ts` | 562 | MEDIUM | Atoms + socket + hooks in one file |
+| `chat/command_router.py` | 503 | OK | New file, but context dispatchers can be trimmed later |
 
 ---
 
-## 2. Detailed Analysis by File
+## 2. Core Architecture Issues
 
-### 2.1 `chat/handlers.py` (3,054 lines) — CRITICAL
+These are not just "big files" — they are structural problems in how the system manages routing, state, sessions, process lifecycle, and widget contracts. Splitting files without fixing these will just spread the chaos.
 
-**Current structure:**
+### 2.1 Session / State Architecture (CRITICAL)
+
+The entire backend state system runs through a global `session` adapter (`chat/session_adapter.py`) — an `InMemorySessionAdapter` that stores per-SID dicts, accessed via `contextvars` binding.
+
+**Current state flow:**
 ```
-Lines 1-60:     Imports (57 lines — very heavy)
-Lines 62-160:   Hydration/state replay helpers (5 functions)
-Lines 162-210:  Stage labels, constants
-Lines 211-260:  send_widget() + asset guard
-Lines 293-580:  send_request_state(), send_process_state() — progress tracking (280 lines)
-Lines 582-835:  send_flow_state(), send_pipeline_summary(), helper functions
-Lines 835-970:  State emitters: send_credits_state, send_asset_state, send_setup_state, etc.
-Lines 973-1015: WidgetBatch class, check_credits
-Lines 1018-1730: Individual widget handlers (handle_sentiment, handle_whale_tracker, etc.) — 712 lines
-Lines 1736-1875: handle_dashboard — 140 lines, complex pipeline orchestration
-Lines 1877-2213: handle_analyze, handle_trade_plan — trade plan is 155 lines
-Lines 2214-2487: handle_natural_language — 274 lines (!) of keyword matching and delegation
-Lines 2488-3054: Template handlers (handle_profiling, handle_quick_research, etc.)
+bind_sid(sid)  →  session.get("asset")  →  session.set("positions", {...})
+                  session.get("profile")     session.set("trade_setups", {...})
+                  session.get("flow_state")  session.set("state_events_by_coin", {...})
 ```
 
 **Problems:**
-1. **30+ public functions** — impossible to navigate; no single person can hold mental model
-2. **Mixed abstraction levels** — low-level socket state emitters sit next to high-level business flows
-3. **`handle_natural_language`** (274 lines) — a giant if/elif chain reimplementing intent routing that already exists in `intent_router.py` and `app.py._route_command`
-4. **Duplicate command catalog** — the help commands list appears in 3 places (`_send_help_message` in app.py, `handle_natural_language` in handlers.py, and help logic in _route_command)
-5. **State emitters** (send_request_state, send_process_state, etc.) are infrastructure concerns mixed with business logic
-6. **Every handler** follows the same pattern: get request meta → send progress → fetch data → render widget → send widget → LLM summary → send done — this is screaming for a base class or decorator
+1. **Implicit global** — every function reaches into `session.get()`/`session.set()` with string keys. No type safety, no autocomplete, no contract.
+2. **Fragile under concurrency** — if two async tasks run for the same SID (e.g., overlapping commands), they silently overwrite each other's state.
+3. **State scattered across layers** — `CoinSession` dataclass holds per-coin state, but flat session keys (`positions`, `pending_plan`, `trade_setups`) are also used directly, with manual `_sync_coin_session_to_flat()` bridging.
+4. **Legacy sync baggage** — `_sync_by_coin_dict()`, `state_events_by_coin` dict, manual `save_coin_context()`/`restore_coin_context()` for tab switches.
+5. **No cleanup guarantees** — if `unbind_sid()` doesn't fire (crash, timeout), the store leaks.
 
-**Proposed refactoring:**
+**This affects:**
+- Session restore bugs (partial hydration)
+- Cross-session bleed (asset mismatch warnings in logs)
+- Race conditions during rapid coin switching
+- Unpredictable cancel/confirm flow when state gets stale
+- Process cards showing ghost "in_progress" after real completion
 
-```
-chat/
-├── handlers/
-│   ├── __init__.py              # Re-exports for backward compatibility
-│   ├── base.py                  # BaseHandler class with common pattern
-│   ├── state_emitters.py        # send_request_state, send_process_state, etc. (~300 lines)
-│   ├── hydration.py             # send_full_hydration, send_coin_state_replay (~100 lines)
-│   ├── dashboard.py             # handle_dashboard (~150 lines)
-│   ├── analysis.py              # handle_analyze, handle_btc_analysis (~200 lines)
-│   ├── trade.py                 # handle_trade_plan, handle_trade_ideas (~300 lines)
-│   ├── market_data.py           # handle_sentiment, handle_whale_tracker, etc. (~400 lines)
-│   ├── portfolio.py             # handle_portfolio_analysis, handle_risk_warning, etc. (~200 lines)
-│   ├── orders.py                # handle_orders_status, handle_status (~200 lines)
-│   ├── natural_language.py      # handle_natural_language (~280 lines)
-│   ├── templates.py             # Template-based handlers (~300 lines)
-│   └── constants.py             # STAGE_LABELS, _EXPANDED_KINDS (~50 lines)
-```
-
-**BaseHandler pattern:**
+**Target state model:**
 ```python
-class BaseHandler:
-    """Eliminates the repeated pattern in every handler."""
-
-    async def execute(self, asset: Asset, profile: UserProfile, params: dict):
-        request_id, request_kind = _request_meta(params, self.kind)
-        await self.on_start(request_id, request_kind)
-        try:
-            result = await self.handle(asset, profile, params, request_id, request_kind)
-            await self.on_complete(request_id, request_kind)
-            return result
-        except Exception as exc:
-            await self.on_error(request_id, request_kind, exc)
-            raise
+@dataclass
+class SessionState:
+    """Typed, auditable session state. Replaces string-key get/set."""
+    sid: str
+    asset: Asset
+    profile: UserProfile
+    coin_sessions: dict[str, CoinSession]
+    active_coin: str
+    flow_state: FlowState
+    # ... all state is explicit, typed, and owned here
 ```
 
----
+**Migration path:**
+1. Define `SessionState` dataclass with all known keys (audit existing `session.get()` calls)
+2. Add `SessionState` property accessors that wrap `session.get()`/`session.set()` with types
+3. Gradually replace raw `session.get("key")` with `state.key` across handlers
+4. Once all access goes through typed properties, swap the backing store
 
-### 2.2 `frontend-vike/src/components/ChatView.tsx` (2,062 lines) — CRITICAL
+### 2.2 Asset Context Pipeline (CRITICAL)
 
-**Current structure:**
+After observed BTC→ETH/BNB asset bleed issues, asset context propagation needs explicit audit.
+
+**Asset source of truth chain:**
 ```
-Lines 1-30:      Imports
-Lines 31-150:    7 interfaces + constants (types defined inline, not in a types file)
-Lines 152-248:   ChatView component starts — 20+ useState/useRef hooks
-Lines 250-340:   Connection lifecycle, message helpers
-Lines 340-514:   requestCards useMemo — 175 lines (!) of complex event processing
-Lines 516-600:   Various useEffect hooks
-Lines 600-690:   renderActiveTrace — inline JSX rendering function (90 lines)
-Lines 690-730:   renderBottomLiveIndicator, restartCommandForRequestKind
-Lines 733-800:   stateEvents processing useEffect (70 lines)
-Lines 800-1100:  handleSend, handleTokenSwitch, session persistence, hotCommands
-Lines 1100-1750: JSX return — 650 lines of inline rendering
-Lines 1788-2062: 10 standalone helper functions (flattenMessages, collectStateEvents, etc.)
+User clicks tab (frontend)
+  → setChatProfile(symbol)
+  → disconnect() + connect({ userEnv: { selected_asset: symbol } })
+    → on_connect(sid) — stores user_env
+    → _on_chat_start(sid) — reads user_env.selected_asset → init_session_services(asset)
+      → session.set("asset", asset)
+      → restore_coin_context(symbol) — loads CoinSession
 ```
+
+**Where asset can diverge:**
+1. `_guard_request_asset()` in handlers.py (lines 262-290) — maps request_id→asset, can override incoming asset
+2. `handle_natural_language` — extracts asset from text via regex, may differ from session asset
+3. `_asset_from_text()` in command_router — same, for context intents
+4. Hot commands — carry `payload.value` with asset symbol, may be stale after switch
+5. Widget rendering — receives `asset` parameter, can mismatch active session
+
+**Target:**
+- Asset is set exactly once per request (at routing entry point)
+- All downstream functions receive `asset` explicitly, never re-read from session
+- `_guard_request_asset()` logs and blocks mismatches, doesn't silently override
+- Asset switching is atomic: disconnect → clear → set → reconnect → hydrate
+
+### 2.3 Process State Lifecycle (HIGH)
+
+Multiple parallel state systems track what's happening:
+
+| System | Who generates | Where stored | Who consumes |
+|--------|--------------|-------------|-------------|
+| `request_state` | `send_request_state()` | Emitted via bus → frontend stateEvents | ChatView requestCards useMemo |
+| `process_state` | `send_process_state()` | Emitted via bus → frontend stateEvents | ChatView requestCards useMemo |
+| `flow_state` | `send_flow_state()` | session + CoinSession | Context intent resolution |
+| `setup_state` | `send_setup_state()` | session + CoinSession | Frontend setup tracker |
+| `pipeline_summary` | `send_pipeline_summary()` | CoinSession.pipeline_summaries | Frontend pipeline panel |
 
 **Problems:**
-1. **20+ state variables** in one component — unmanageable
-2. **requestCards useMemo** (175 lines) — this is a full state machine, not a memo
-3. **Inline render functions** — renderActiveTrace, renderBottomLiveIndicator should be components
-4. **650 lines of JSX** — sidebar rendering, billing panel, settings panel, message list, input
-5. **Helper functions at bottom** (flattenMessages, collectStateEvents, etc.) belong in utility files
-6. **Types defined inline** instead of in a shared types file
-7. **No separation** between state management and presentation
+1. `request_state` and `process_state` both model "progress of a request" — overlapping concepts
+2. Frontend receives both and must merge/deduplicate in a 175-line useMemo
+3. Completion gating logic (`_GATED_DONE_KINDS`, `_completion_gate_delay`) adds complexity to `send_request_state()`
+4. `flow_state` is a separate thing from request/process but affects routing decisions
+5. State events are buffered in `CoinSession.state_events` for hydration replay, but only terminal events replay — intermediate ones are skipped, causing confusing gaps
+6. No explicit state machine — states transition via string comparisons ("in_progress", "done", "stopped")
 
-**Proposed refactoring:**
+**Target:**
+- Single `RequestLifecycle` model: accepted → routing → stages[] → done/stopped/failed
+- Process state and request state unified into one event type
+- Explicit state machine with typed transitions
+- Frontend receives a single stream, doesn't need 175-line merge logic
 
-```
-frontend-vike/src/
-├── types/
-│   ├── chat.ts                    # RequestTraceCard, StateEvent, SavedSession, etc.
-│   ├── billing.ts                 # BillingLedgerItem, etc.
-│   └── index.ts                   # Re-exports
-├── hooks/
-│   ├── useWidgetAction.ts         # (existing)
-│   ├── useCoinCache.ts            # Coin cache management logic
-│   ├── useRequestTraces.ts        # requestCards computation (175 lines → standalone hook)
-│   ├── useStateEvents.ts          # stateEvents processing + credits/profile/llm extraction
-│   ├── useTokenSwitch.ts          # Token switching lifecycle
-│   ├── useSessionPersistence.ts   # localStorage save/restore logic
-│   └── useChatConnection.ts       # Connect/disconnect/reconnect logic
-├── components/
-│   ├── ChatView.tsx               # Slim orchestrator (~200-300 lines)
-│   ├── ChatInput.tsx              # (existing)
-│   ├── MessageBubble.tsx          # (existing)
-│   ├── Sidebar.tsx                # (existing)
-│   ├── RequestTrace/
-│   │   ├── RequestTraceCard.tsx   # Active trace rendering (~100 lines)
-│   │   ├── LiveIndicator.tsx      # Bottom live indicator
-│   │   └── index.ts
-│   ├── BillingPanel/
-│   │   ├── BillingPanel.tsx       # Billing panel UI (~150 lines)
-│   │   ├── BillingFilters.tsx     # Filter controls
-│   │   └── index.ts
-│   ├── SettingsPanel/
-│   │   ├── SettingsPanel.tsx      # Settings/profile panel (~100 lines)
-│   │   └── index.ts
-│   ├── HotCommands/
-│   │   ├── HotCommands.tsx        # Hot command chips
-│   │   └── index.ts
-│   └── MessageList/
-│       ├── MessageList.tsx        # Scrollable message area
-│       └── index.ts
-├── lib/
-│   ├── chat-helpers.ts            # flattenMessages, collectStateEvents, etc.
-│   ├── trace-helpers.ts           # deriveTaskHeader, compactStatusFromStage, etc.
-│   └── ...
-```
+### 2.4 Observability / Debugging Infrastructure (HIGH)
 
-**Key principle:** ChatView should be a **thin orchestrator** that wires hooks to components. Each visual section becomes its own component; each complex computation becomes its own hook.
+Currently the project has good structured logging (`logging_config.py`, `bind_trace_id()`), but debugging production issues is still hard because:
 
----
+1. **request_id** is generated at routing entry but not always propagated to all downstream calls
+2. **session_id** (Socket.IO sid) is bound via contextvars but not included in all log events
+3. **coin symbol** is not consistently included in log context
+4. **Handler start/finish** is not uniformly logged — some handlers log, some don't
+5. **Widget build events** are logged but not linked to request_id
+6. **Process state transitions** are not logged as structured events (only emitted via bus)
 
-### 2.3 `app.py` (1,001 lines) — HIGH
+**Target: Every log line includes `{trace_id, sid, asset, request_id}`**
 
-**Current structure:**
-```
-Lines 1-84:      Imports + FastAPI setup
-Lines 85-200:    HTTP endpoints + Socket.IO setup
-Lines 200-290:   Helpers (_log_intent_decision, _asset_from_text, _send_help_message)
-Lines 295-510:   Socket.IO events (on_connect, on_disconnect, on_client_message — 215 lines)
-Lines 515-975:   _route_command() — 460 lines (!) of if/elif intent routing
-Lines 977-1001:  Shutdown handler
-```
-
-**Problems:**
-1. **`_route_command` is 460 lines** — a giant if/elif chain mapping intents to handlers. This is essentially a routing table expressed as imperative code
-2. **Duplicate routing** — `_route_command` in app.py and `handle_natural_language` in handlers.py both do intent→handler routing
-3. **_send_help_message** duplicates the command catalog that also exists in handlers.py
-4. **Socket.IO event handlers** are mixed with HTTP endpoints
-
-**Proposed refactoring:**
-
-```
-app.py                  → ~150 lines (FastAPI app, middleware, health, static files)
-chat/
-├── socketio_events.py  → Socket.IO on_connect/disconnect/message handlers (~200 lines)
-├── command_router.py   → Declarative routing table replacing _route_command (~150 lines)
-├── help.py             → Single source of truth for command catalog (~50 lines)
-```
-
-**Declarative routing:**
+Implementation:
 ```python
-# chat/command_router.py
-COMMAND_ROUTES = {
-    "help":          Route(handler=send_help_message, billing="free", task="help"),
-    "dashboard":     Route(handler=handle_dashboard,  billing="free", task="dashboard"),
-    "analyze":       Route(handler=handle_btc_analysis, billing="analyze", task="analyze"),
-    "snapshot":      Route(handler=handle_analyze,    billing="analyze", task="snapshot"),
-    "trade_plan":    Route(handler=handle_trade_plan, billing="trade_plan", task="trade_plan"),
-    "status":        Route(handler=handle_status,     billing="free", task="status"),
-    "orders":        Route(handler=handle_orders_status, billing="free", task="orders"),
-    # ... etc
-}
-
-async def route_command(text: str, profile: UserProfile, asset: Asset, request_id: str):
-    intent = resolve_explicit_intent(text)
-    route = COMMAND_ROUTES.get(intent)
-    if route:
-        await route.execute(profile, asset, request_id)
-        return
-    # template matching, natural language fallback...
+# Structured context manager for all handlers
+@contextmanager
+def handler_context(name: str, asset: str, request_id: str):
+    logger.info("Handler started", extra={"handler": name, "asset": asset, "request_id": request_id})
+    try:
+        yield
+    except Exception:
+        logger.exception("Handler failed", extra={"handler": name, "asset": asset, "request_id": request_id})
+        raise
+    finally:
+        logger.info("Handler finished", extra={"handler": name, "asset": asset, "request_id": request_id})
 ```
-
-This replaces 460 lines of repetitive if/elif with a ~30-line routing table.
 
 ---
 
-### 2.4 `chat/actions.py` (921 lines) — MEDIUM
+## 3. File-Level Analysis
 
-**Current structure:**
-- 25+ action handlers registered via `@registry.register("action_name")`
-- Each handler: 20-80 lines
-- All in one flat file
+### 3.1 `chat/handlers.py` (3,023 lines) — CRITICAL
 
-**Problems:**
-1. Actions span multiple domains: trading (confirm_execute, cancel_plan), navigation (show_dashboard, hot_command), position management (move_stop, partial_close)
-2. No grouping — hard to find related actions
+**Current structure post-Phase 1:**
+```
+Lines 1-60:      Imports (57 lines)
+Lines 62-160:    Hydration/state replay helpers (5 functions)
+Lines 162-210:   Stage labels, constants
+Lines 211-260:   send_widget() + asset guard
+Lines 293-580:   send_request_state(), send_process_state() — progress tracking
+Lines 582-835:   send_flow_state(), send_pipeline_summary(), helper functions
+Lines 835-970:   State emitters: send_credits_state, send_asset_state, send_setup_state, etc.
+Lines 973-1015:  WidgetBatch class, check_credits
+Lines 1018-1730: Individual widget handlers — 712 lines
+Lines 1736-1875: handle_dashboard — 140 lines
+Lines 1877-2213: handle_analyze, handle_trade_plan — 155 lines
+Lines 2214-2456: handle_natural_language — ~240 lines (catalog duplication removed in Phase 1)
+Lines 2456-3023: Template handlers
+```
 
-**Proposed refactoring:**
+**What changed in Phase 1:** The help catalog duplication in `handle_natural_language` now imports from `chat/help.py`. But the function still has ~240 lines of keyword matching that partially duplicates intent routing.
+
+**Remaining problems:**
+1. **30+ public functions** — impossible to navigate
+2. **Mixed abstraction levels** — state emitters, hydration logic, widget handlers, NL fallback all together
+3. **`handle_natural_language`** (~240 lines) is still a keyword-based fallback that re-implements parts of intent routing. It should be a **thin adapter** that either delegates to the LLM follow-up or says "I don't understand"
+4. **Every handler repeats** the same lifecycle: get request meta → send progress → fetch data → render widget → LLM summary → send done
+
+**Target structure:**
+```
+chat/handlers/
+├── __init__.py              # Re-exports for backward compat
+├── state_emitters.py        # send_request_state, send_process_state, etc. (~300 lines)
+├── hydration.py             # send_full_hydration, send_coin_state_replay (~100 lines)
+├── lifecycle.py             # Handler lifecycle utilities (replaces BaseHandler)
+├── constants.py             # STAGE_LABELS, _EXPANDED_KINDS, _PROCESS_STANDARD (~80 lines)
+├── dashboard.py             # handle_dashboard (~150 lines)
+├── analysis.py              # handle_analyze, handle_btc_analysis (~200 lines)
+├── trade.py                 # handle_trade_plan, handle_trade_ideas, handle_daily_alpha (~300 lines)
+├── market_data.py           # handle_sentiment, handle_whale_tracker, etc. (~300 lines)
+├── portfolio.py             # handle_portfolio_analysis, handle_risk_warning, etc. (~200 lines)
+├── orders.py                # handle_orders_status, handle_status (~200 lines)
+├── natural_language.py      # Thin NL adapter: keyword → delegate or LLM follow-up (~100 lines)
+└── templates.py             # Template-based handlers (~300 lines)
+```
+
+**On lifecycle abstraction:** Rather than a rigid `BaseHandler` base class, use a **composition utility** — a decorator or context manager that wraps the common lifecycle:
+
+```python
+# Option A: Decorator
+@handler_lifecycle(kind="dashboard", free=True)
+async def handle_dashboard(asset, profile, params, *, request_id, request_kind):
+    ...  # Only the business logic
+
+# Option B: Context manager
+async def handle_dashboard(asset, profile, params):
+    async with handler_lifecycle(params, "dashboard") as ctx:
+        ...  # Business logic, ctx provides request_id/request_kind
+```
+
+Choose after Phase 2 begins — first extract, then abstract. Don't introduce a pattern before seeing what the extracted files look like.
+
+### 3.2 `ChatView.tsx` (2,062 lines) — CRITICAL
+
+**Problems (unchanged from v1):**
+- 20+ useState/useRef hooks
+- requestCards useMemo = 175-line state machine
+- 13 distinct UI sections inline
+- 14 helper functions at file bottom
+- 7 inline type definitions
+
+**Key correction from v1:** Split not just by UI sections but by **domain state**:
+
+| State domain | Current location | Target |
+|-------------|-----------------|--------|
+| Session/connection | 6 hooks in ChatView | `useChatConnection.ts` |
+| Request traces | 175-line useMemo + expandedTraceIds | `useRequestTraces.ts` |
+| Billing | creditsLabel, commandCosts, billingLedger, 3 filters | `useBillingState.ts` |
+| Settings/profile | settingsOpen, profileMeta, llmMeta | `useSettingsState.ts` |
+| Coin cache | coinCacheRef, switchCountRef, connectTimeoutRef | `useCoinCache.ts` |
+| Input/commands | handled in ChatInput already | Keep in ChatInput |
+
+**Target ChatView:** ~200-250 lines — wires hooks to components, no business logic.
+
+### 3.3 `chat.scss` (1,822 lines) — HIGH
+
+**Not just a file split — need to decide styling model:**
+- **Chosen approach:** SCSS partials with BEM-style naming, imported via a single entry point
+- **NOT:** CSS-in-JS, CSS modules, or utility-first (too much migration risk)
+- Component-level partials mirror component directory structure:
+
+```
+styles/
+├── _vars.scss              # (existing) — tokens, breakpoints
+├── _mixins.scss            # (existing) — shared mixins
+├── _colors.scss            # (existing)
+├── chat-layout.scss        # .rx-chat container grid
+├── message-list.scss       # .rx-chat__messages scrolling area
+├── request-trace.scss      # .rx-request-trace cards
+├── billing-panel.scss      # .rx-billing-*
+├── settings-panel.scss     # .rx-settings-*
+├── hot-commands.scss        # .rx-hot-commands
+├── welcome.scss            # .rx-welcome-*
+├── chat.scss               # Entry point: @use all partials
+```
+
+### 3.4 `chat/actions.py` (921 lines) — MEDIUM
+
+Split by domain (unchanged from v1):
 ```
 chat/actions/
 ├── __init__.py              # Imports all modules to trigger registration
-├── registry.py              # ActionRegistry class (move from action_registry.py)
 ├── navigation.py            # show_dashboard, hot_command, set_asset_context
 ├── quick_actions.py         # qa_sentiment, qa_whale_tracker, etc.
-├── setup_actions.py         # confirm_execute, cancel_plan, close_setup, generate_setup
-├── position_actions.py      # check_position, move_stop, partial_close, cancel_position
-├── template_executor.py     # execute_template, _execute_template
+├── setup_actions.py         # confirm_execute, cancel_plan, close_setup
+├── position_actions.py      # check_position, move_stop, partial_close
+├── template_executor.py     # execute_template
 └── trace_actions.py         # show_trace, show_risk_warning, dismiss
 ```
 
----
+### 3.5 `widgets/html/base.py` (821 lines) — MEDIUM
 
-### 2.5 `widgets/html/base.py` (821 lines) — MEDIUM
+**Beyond just extracting CSS:** Need to establish a widget rendering contract.
 
-**Current structure:**
-```
-Lines 1-22:      Imports
-Lines 23-150:    CardHeader, CardMeta, WidgetCard classes
-Lines 152-270:   Utility functions (gauge_bar, split_bar, stat_row, kv_grid, etc.)
-Lines 270-290:   Escaping functions (_esc, _esc_attr)
-Lines 290-821:   _base_styles() — **530 lines of CSS as a Python string**
-```
+Current widget rendering is ad-hoc — each widget function takes different args and returns an HTML string. No schema, no validation beyond `validate_widget_payload()`.
 
-**Problems:**
-1. **530 lines of CSS inside a Python function** — impossible to lint, no syntax highlighting, no IDE support
-2. Card classes and utility functions are fine, but CSS should be separate
-
-**Proposed refactoring:**
+**Target:**
 ```
 widgets/html/
-├── base.py           # WidgetCard, CardHeader, CardMeta, utility functions (~290 lines)
-├── styles.css        # Base CSS extracted from Python string (530 lines)
-├── style_loader.py   # Reads styles.css and caches it (~30 lines)
+├── base.py           # WidgetCard, CardHeader, CardMeta, primitives (~290 lines)
+├── styles.py         # _base_styles() CSS string in its own module (~530 lines)
+├── contract.py       # WidgetOutput schema: { html, widget_type, asset, metadata }
 ```
 
-Alternative (if CSS must be inlined in HTML widgets): keep as Python string but move to a dedicated `widgets/html/styles.py` file.
+**Widget rendering contract:**
+```python
+@dataclass
+class WidgetOutput:
+    html: str
+    widget_type: str
+    asset: str
+    data_source: str  # "live" | "mock" | "cached"
+    payload_completeness: float  # 0.0-1.0
+```
 
----
+This makes every widget renderer return a consistent structure, simplifying `send_widget()`, hydration, and debugging.
 
-### 2.6 `chat-client.ts` (562 lines) — MEDIUM
+### 3.6 `chat-client.ts` (562 lines) — MEDIUM
 
-**Current structure:**
-- Recoil atoms (15+ atoms)
-- `ChatAPI` class (HTTP client)
-- `useChatSession()` hook — 210 lines including full Socket.IO connection logic
-- `useChatMessages()` hook
-- `useChatInteract()` hook
-- `useChatData()` hook
-
-**Problems:**
-1. Socket.IO connection logic is buried inside a React hook
-2. Atoms, API client, and hooks all in one file
-3. Hard to test socket logic independently
-
-**Proposed refactoring:**
+Split into transport, state, and hooks (unchanged from v1):
 ```
 lib/
-├── atoms.ts              # All Recoil atoms (~70 lines)
+├── atoms.ts              # Recoil atoms (~70 lines)
 ├── chat-api.ts           # ChatAPI class (~40 lines)
-├── socket-client.ts      # Socket.IO connection, event handling (~200 lines)
+├── socket-client.ts      # Socket.IO connection, events (~200 lines)
 ├── hooks/
-│   ├── useChatSession.ts # Session management hook (~80 lines)
+│   ├── useChatSession.ts
 │   ├── useChatMessages.ts
 │   ├── useChatInteract.ts
 │   └── useChatData.ts
@@ -302,170 +330,250 @@ lib/
 
 ---
 
-### 2.7 `chat.scss` (1,822 lines) — MEDIUM
+## 4. File Size Guidelines
 
-**Problems:**
-1. All styles in one file — chat layout, message bubbles, request traces, widgets, sidebar, billing panel, settings, onboarding
-2. Hard to find styles for a specific component
+Not a hard rule — a signal for review:
 
-**Proposed refactoring:** Split by component to match the component structure:
-```
-styles/
-├── chat-layout.scss      # Overall chat container layout
-├── message-list.scss     # Message list scrolling area
-├── request-trace.scss    # Process state cards
-├── billing-panel.scss    # Billing panel
-├── settings-panel.scss   # Settings panel
-├── hot-commands.scss     # Hot command chips
-├── welcome.scss          # Welcome/onboarding
-├── chat.scss             # Imports all of the above (entry point)
-```
+| Lines | Action |
+|-------|--------|
+| 300+ | Check single responsibility — is this doing one thing? |
+| 500+ | Almost always needs splitting |
+| 800+ | God module — definitely split |
+
+A 400-line file is fine if it's genuinely one cohesive responsibility. A 200-line file is bad if it mixes two unrelated concerns.
 
 ---
 
-## 3. Cross-Cutting Issues
+## 5. Priority Refactoring Roadmap
 
-### 3.1 Duplicate Intent Routing (CRITICAL)
+### Phase 1: Single routing path + command catalog ✅ DONE
 
-Intent routing happens in **three places**:
-1. `app.py:_route_command()` — explicit intent + context intent → handler (460 lines)
-2. `chat/handlers.py:handle_natural_language()` — keyword matching → handler (274 lines)
-3. `chat/intent_router.py` — the actual intent resolution logic
+**Delivered:**
+- `chat/help.py` — single COMMAND_CATALOG (76 lines)
+- `chat/command_router.py` — declarative EXPLICIT_ROUTES table (503 lines)
+- `app.py` slimmed from 1,001 → 402 lines
+- `handle_natural_language` help branch uses shared catalog
+- All 709 tests pass, coverage 66.82%
 
-**Fix:** Single routing path: `intent_router.py` resolves intent → declarative `command_router.py` dispatches → handler executes. Remove routing from both `app.py` and `handle_natural_language`.
+### Phase 2: Session / process / request binding audit (High Impact, High Priority)
 
-### 3.2 Command Catalog Duplication
+**Why before splitting handlers:** If state contracts are broken, splitting handlers will just distribute broken code across more files.
 
-The list of commands (`Dashboard`, `Market Mood`, `Show Whales`, etc.) with descriptions and costs appears in:
-1. `app.py:_send_help_message()` (lines 240-263)
-2. `chat/handlers.py:handle_natural_language()` (lines 2286-2309)
-3. Implicitly in `_route_command()` via if/elif branches
+1. **Audit all `session.get()`/`session.set()` call sites** — document every key, its type, and its lifecycle
+2. **Define `SessionState` typed wrapper** — property accessors over the dict
+3. **Audit request_id propagation** — ensure every handler receives and passes request_id to all downstream calls
+4. **Audit asset propagation** — map every place asset is read from session vs received as parameter
+5. **Add structured handler context** — `{trace_id, sid, asset, request_id}` in every log line
+6. **Consolidate request_state / process_state** — document differences, plan unification
 
-**Fix:** Single `COMMAND_CATALOG` constant (or function) in one place, used by help, routing, and frontend hot commands.
+**Deliverables:**
+- `SESSION_STATE_AUDIT.md` — key inventory with types and lifecycle
+- `chat/session_state.py` gets typed property accessors
+- Handler entry/exit logging via shared utility
 
-### 3.3 State Management Patterns
+### Phase 3: Split handlers.py (High Impact, Medium Risk)
 
-**Backend:** Session state is managed through a thread-local-like `session` adapter (`chat/session_adapter.py`) with `get`/`set` methods — essentially a global mutable dict. This is fragile for concurrent requests.
+1. Extract `state_emitters.py` — pure infrastructure, no business logic deps
+2. Extract `hydration.py` — self-contained replay logic
+3. Extract `constants.py` — STAGE_LABELS, _EXPANDED_KINDS, _PROCESS_STANDARD
+4. Group domain handlers into separate files
+5. Reduce `handle_natural_language` to thin LLM-fallback adapter (~100 lines)
+6. Introduce handler lifecycle utility (decorator or context manager) after extraction
 
-**Frontend:** 20+ `useState` in ChatView + Recoil atoms = split state that's hard to reason about.
+**Migration strategy:**
+- `chat/handlers/__init__.py` re-exports everything → zero import changes needed
+- Move one group at a time, run tests after each move
+- Keep backward compat: `from chat.handlers import handle_dashboard` still works
 
-**Recommendation:**
-- Backend: Consider moving toward explicit state passing in function signatures rather than global `session.get()`/`session.set()`
-- Frontend: Consolidate related state into custom hooks (e.g., `useBillingState()` instead of 4 separate `useState` for billing)
+### Phase 4: Split ChatView.tsx (High Impact, Medium Risk)
 
-### 3.4 Test Organization
+1. Extract types → `types/chat.ts`
+2. Extract helpers → `lib/chat-helpers.ts`, `lib/trace-helpers.ts`
+3. Extract hooks by domain state:
+   - `useRequestTraces` (175-line useMemo → standalone hook)
+   - `useBillingState` (4 related useState + processing)
+   - `useSettingsState` (profileMeta, llmMeta, settingsOpen)
+   - `useCoinCache` (coinCacheRef, switch lifecycle)
+4. Extract UI components:
+   - `RequestTrace/RequestTraceCard.tsx` (~100 lines)
+   - `BillingPanel/BillingPanel.tsx` (~150 lines)
+   - `SettingsPanel/SettingsPanel.tsx` (~100 lines)
+   - `HotCommands/HotCommands.tsx` (~60 lines)
+   - `MessageList/MessageList.tsx` (~100 lines)
+5. ChatView becomes thin orchestrator (~200-250 lines)
 
-Tests (60+ files, ~8,000+ lines) are flat in `tests/`. Consider:
-```
-tests/
-├── unit/
-│   ├── handlers/
-│   ├── actions/
-│   ├── widgets/
-│   └── ...
-├── integration/
-│   ├── test_socketio_integration.py
-│   └── test_live_e2e_scenarios.py
-└── conftest.py
-```
+### Phase 5: Split supporting files (Medium Impact, Low Risk)
 
----
-
-## 4. Priority Refactoring Roadmap
-
-### Phase 1: Extract routing (High Impact, Low Risk)
-1. Create `chat/command_router.py` with declarative routing table
-2. Create `chat/help.py` with single COMMAND_CATALOG
-3. Replace `_route_command()` in app.py (460 lines → ~30 lines)
-4. Simplify `handle_natural_language` — remove duplicate intent handling
-5. **Impact:** Eliminates ~600 lines of duplication, single source of truth for commands
-
-### Phase 2: Split handlers.py (High Impact, Medium Risk)
-1. Create `chat/handlers/` package
-2. Extract state emitters → `state_emitters.py`
-3. Extract hydration → `hydration.py`
-4. Group handlers by domain (dashboard, analysis, trade, market_data, etc.)
-5. Introduce BaseHandler to deduplicate the repeated request lifecycle pattern
-6. **Impact:** 3,054 → ~12 files of 100-300 lines each
-
-### Phase 3: Split ChatView.tsx (High Impact, Medium Risk)
-1. Extract types to `types/chat.ts`
-2. Extract helper functions to `lib/chat-helpers.ts` and `lib/trace-helpers.ts`
-3. Extract custom hooks: `useRequestTraces`, `useStateEvents`, `useTokenSwitch`
-4. Extract UI components: RequestTraceCard, BillingPanel, SettingsPanel, HotCommands
-5. **Impact:** 2,062 → ChatView ~250 lines + 8-10 focused files
-
-### Phase 4: Split supporting files (Medium Impact, Low Risk)
 1. Split `chat/actions.py` → `chat/actions/` package
 2. Split `chat-client.ts` → atoms, socket, hooks
-3. Extract CSS from `widgets/html/base.py` → separate file
-4. Split `chat.scss` by component
-5. **Impact:** Each file becomes focused and navigable
+3. Extract CSS from `widgets/html/base.py` → `styles.py`
+4. Split `chat.scss` into component-aligned partials
+5. Define widget rendering contract (`WidgetOutput`)
 
-### Phase 5: Architecture improvements (Medium Impact, Higher Risk)
-1. Replace global `session.get()`/`session.set()` with explicit state passing where possible
-2. Introduce typing protocols for handler contracts
-3. Add structured logging context managers
-4. Reorganize tests into unit/integration
+### Phase 6: Architecture improvements (Medium Impact, Higher Risk)
 
----
-
-## 5. File Size Targets After Refactoring
-
-| Current File | Current Lines | Target | Max Lines |
-|---|---|---|---|
-| `chat/handlers.py` | 3,054 | Split into 12 files | 300 each |
-| `ChatView.tsx` | 2,062 | Split into 10+ files | 250 main, 100-150 each |
-| `chat.scss` | 1,822 | Split into 8 files | 200-300 each |
-| `app.py` | 1,001 | Slim down | 150 |
-| `chat/actions.py` | 921 | Split into 7 files | 150 each |
-| `widgets/html/base.py` | 821 | Extract CSS | 290 (Python only) |
-| `chat-client.ts` | 562 | Split into 6 files | 100-200 each |
-
-**Rule of thumb:** No source file should exceed **300 lines**. If it does, it has multiple responsibilities.
+1. Replace raw `session.get()`/`session.set()` with `SessionState` typed wrapper
+2. Unify request_state / process_state into single `RequestLifecycle`
+3. Explicit state machine for request lifecycle transitions
+4. Widget rendering contract enforcement
+5. Test reorganization: `tests/unit/`, `tests/integration/`
 
 ---
 
-## 6. Quick Wins (Can Do Today)
+## 6. Contracts (Define Before Splitting)
 
-1. **Extract COMMAND_CATALOG** to `chat/help.py` — used in 3 places, takes 30 minutes
-2. **Move helper functions** from bottom of ChatView.tsx to `lib/chat-helpers.ts` — pure functions, zero risk
-3. **Extract types** from ChatView.tsx to `types/chat.ts` — zero behavioral change
-4. **Move CSS string** from `widgets/html/base.py` to `widgets/html/styles.py` — trivial
-5. **Extract state emitters** from handlers.py to `chat/handlers/state_emitters.py` — they have no business logic dependencies
+### 6.1 Command Routing Contract
+
+**Already implemented in Phase 1:**
+```python
+# chat/command_router.py
+@dataclass
+class Route:
+    handler_name: str
+    billing_type: str
+    request_kind: str
+    is_free: bool = True
+    resolve_asset_from_text: bool = False
+
+EXPLICIT_ROUTES: dict[str, Route]  # intent → route
+CONTEXT_KIND_MAP: dict[str, str]   # context_intent → request_kind
+
+async def route_command(text, profile, asset, *, request_id) -> None
+```
+
+### 6.2 Handler Contract (Define in Phase 3)
+
+Every handler MUST:
+```
+Input:  (asset: Asset, profile: UserProfile, params: dict)
+        params always contains __request_id, __request_kind, __asset_symbol
+Lifecycle:
+        1. Extract request_id, request_kind from params
+        2. Send initial request_state (progress=N)
+        3. Do business logic
+        4. Send final request_state (status="done", progress=100)
+Output: None (communicates via message bus)
+Errors: Let exception propagate; lifecycle utility logs and sends error state
+```
+
+### 6.3 Widget Rendering Contract (Define in Phase 5)
+
+```python
+def render_*_html(payload, *, include_styles=False) -> str:
+    """Every widget renderer follows this signature."""
+    # Input:  validated payload (Pydantic model or dict)
+    # Output: HTML string
+    # Styles: include_styles=True only for first widget in sequence
+```
+
+### 6.4 Process State Contract (Define in Phase 6)
+
+```python
+@dataclass
+class RequestLifecycle:
+    request_id: str
+    request_kind: str
+    asset_symbol: str
+    status: Literal["accepted", "in_progress", "done", "stopped", "failed"]
+    progress: int  # 0-100
+    stages: list[str]
+    current_stage: str
+    created_at: datetime
+    updated_at: datetime
+```
+
+### 6.5 Session State Contract (Define in Phase 2)
+
+```python
+# Typed property accessors over the raw dict
+class SessionState:
+    @property
+    def asset(self) -> Asset | None: ...
+    @property
+    def profile(self) -> UserProfile | None: ...
+    @property
+    def flow_state(self) -> dict: ...
+    @property
+    def trade_setups(self) -> dict[str, dict]: ...
+    @property
+    def positions(self) -> dict[str, Any]: ...
+    # ... every key is documented with type and lifecycle
+```
 
 ---
 
-## 7. Architecture Diagram (Current vs Target)
+## 7. Architecture Diagrams
 
-### Current (Spaghetti)
+### Current (Post-Phase 1)
 ```
-app.py (routing + socket + http)
+app.py (FastAPI + Socket.IO lifecycle)
     ↓
-handlers.py (ALL handlers + state + hydration + NL)
+chat/command_router.py (declarative routing)     ← NEW
     ↓
-actions.py (ALL action callbacks)
+chat/intent_router.py (intent resolution)
     ↓
-session_state.py (global mutable state)
+chat/handlers.py (ALL handlers + state + hydration + NL)   ← STILL GOD MODULE
+    ↓
+chat/actions.py (ALL action callbacks)
+    ↓
+chat/session_adapter.py → session.get/set (global mutable state)
+    ↓
+chat/session_state.py (init, save/restore, globals)
+    ↓
+chat/coin_session.py / CoinSession (per-coin state)
 ```
 
-### Target (Layered)
+### Target (Post-Phase 6)
 ```
-app.py (FastAPI bootstrap only)
+app.py (FastAPI bootstrap only, ~150 lines)
     ↓
-socketio_events.py (socket lifecycle)
+chat/socketio_events.py (socket lifecycle)
     ↓
-command_router.py (declarative routing table)
+chat/command_router.py (declarative routing — DONE)
     ↓
-handlers/ (domain-grouped handlers)
+chat/intent_router.py (intent resolution — existing, good)
+    ↓
+chat/handlers/ (domain-grouped, ~12 files × 150-300 lines)
     ├── dashboard.py
     ├── analysis.py
     ├── trade.py
-    └── ...
+    ├── market_data.py
+    ├── portfolio.py
+    ├── orders.py
+    ├── natural_language.py (thin LLM adapter)
+    ├── templates.py
+    ├── state_emitters.py (infrastructure)
+    ├── hydration.py (infrastructure)
+    └── lifecycle.py (decorator/utility)
     ↓
-state_emitters.py (progress/state infrastructure)
+chat/session_state.py → SessionState typed wrapper
     ↓
-session_state.py (state management)
+chat/coin_session.py / CoinSession (per-coin state — unchanged)
+    ↓
+widgets/html/ (with WidgetOutput contract)
 ```
 
-Each layer has a **single direction of dependency** — no circular imports, no upward calls.
+Direction of dependency is **always downward**. No circular imports.
+
+---
+
+## 8. Practical Deliverables Checklist
+
+### Per-Phase Deliverables
+
+| Phase | Code Deliverables | Documentation | Smoke Tests |
+|-------|------------------|---------------|-------------|
+| 1 ✅ | `chat/help.py`, `chat/command_router.py`, app.py slim | This audit | 709 tests green |
+| 2 | `SessionState` wrapper, handler context utility | `SESSION_STATE_AUDIT.md` | All tests + manual coin switch |
+| 3 | `chat/handlers/` package (12 files) | Updated imports doc | All tests + each handler manually |
+| 4 | ChatView split (10+ files) | Component map | Vitest + manual chat flow |
+| 5 | actions/, chat-client split, SCSS split, widget contract | Style guide decision | Full test suite |
+| 6 | SessionState migration, RequestLifecycle | Architecture doc update | Full regression |
+
+### Risk Mitigation Per Phase
+
+- **Phase 2:** No file moves — only additive typed wrapper. Zero breakage risk.
+- **Phase 3:** `__init__.py` re-exports maintain backward compat. Move one file at a time.
+- **Phase 4:** Frontend-only. Ship behind feature flag if needed.
+- **Phase 5:** Independent pieces — actions, SCSS, widgets can ship separately.
+- **Phase 6:** Biggest risk. Plan explicit migration steps, never remove old API until new one has 100% coverage.
