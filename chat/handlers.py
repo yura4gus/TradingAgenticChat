@@ -79,18 +79,35 @@ def _buffer_state_event(asset_symbol: str, payload: dict) -> None:
 
 
 async def send_coin_state_replay(asset_symbol: str) -> int:
+    """Replay ONLY terminal (done/stopped) state events for a coin.
+
+    Phase 4: Intermediate in_progress events are skipped — they would
+    appear as false "Building ..." processes on the frontend.
+    All replayed events are tagged with ``isHydration: true``.
+    """
     symbol = (asset_symbol or "").upper()
     if not symbol:
         return 0
     from chat.session_state import get_coin_session
 
     cs = get_coin_session(symbol)
-    events = list(cs.state_events)
-    for ev in events:
+    replayed = 0
+    for ev in list(cs.state_events):
+        ev_event = ev.get("event", "state")
+        ev_status = ev.get("status", "")
+        # Skip intermediate process_state / request_state events
+        if ev_event in ("request_state", "process_state") and ev_status not in (
+            "done",
+            "stopped",
+            "",
+        ):
+            continue
         payload = dict(ev)
-        payload["event"] = str(payload.get("event", "state"))
+        payload["event"] = str(ev_event or "state")
+        payload["isHydration"] = True
         await bus.send_state(payload)
-    return len(events)
+        replayed += 1
+    return replayed
 
 
 chat_pipeline = ChatPipeline()
@@ -101,6 +118,9 @@ async def send_full_hydration(symbol: str) -> int:
 
     Returns the total number of items replayed (widgets + events).
     Called after ``restore_coin_context()`` when switching coins.
+
+    Phase 4: All replayed items carry ``isHydration: true`` flag.
+    Only terminal state events are replayed (see ``send_coin_state_replay``).
     """
     from chat.session_state import get_coin_session
 
@@ -116,13 +136,14 @@ async def send_full_hydration(symbol: str) -> int:
             await bus.send_widget(html, wtype, wasset)
             replayed += 1
 
-    # 2. Replay state events (request/flow/setup/pipeline states)
+    # 2. Replay state events — only terminal (done/stopped) events
     replayed += await send_coin_state_replay(symbol)
 
     # 3. Mark hydration complete
     cs.hydration_state = "full"
     payload = {
         "event": "hydration_complete",
+        "isHydration": True,
         "assetSymbol": symbol,
         "widgetCount": len(cs.widget_stack),
         "eventCount": len(cs.state_events),
@@ -194,6 +215,25 @@ async def send_widget(html: str, widget_type: str = "", asset: str = ""):
     only on CustomElement->forId binding, because some runtime/frontend
     combinations may not attach ``forId`` for empty-content messages.
     """
+    # Phase 7: Asset context assertion — warn if widget asset doesn't match active session
+    resolved_asset = (asset or "").upper()
+    if resolved_asset:
+        active_asset: Asset | None = session.get("asset")
+        active_symbol = active_asset.symbol if active_asset else ""
+        if active_symbol and resolved_asset != active_symbol:
+            logger.warning(
+                "Asset mismatch in send_widget: widget=%s active=%s type=%s",
+                resolved_asset,
+                active_symbol,
+                widget_type,
+                extra={
+                    "event": "asset_mismatch_widget",
+                    "widget_asset": resolved_asset,
+                    "active_asset": active_symbol,
+                    "widget_type": widget_type,
+                },
+            )
+
     logger.info(
         "Widget rendered",
         extra={"event": "widget_rendered", "widget_type": widget_type, "asset": asset},
@@ -271,6 +311,24 @@ async def send_request_state(
         resolved_symbol = active_asset.symbol if active_asset else ""
     resolved_symbol = _guard_request_asset(request_id, resolved_symbol)
 
+    # --- Phase 1: Completion Gate ---
+    if resolved_symbol and request_id:
+        from chat.session_state import get_coin_session
+
+        cs = get_coin_session(resolved_symbol)
+        # Register new request as active
+        if status == "in_progress" and cs.active_request_id != request_id:
+            if cs.active_request_id is None or cs.completion_state == "done":
+                cs.start_request(request_id)
+        # Gate: block emits for completed requests
+        if not cs.is_request_active(request_id) and status != "done":
+            logger.debug(
+                "Completion gate blocked emit for finished request %s (active=%s)",
+                request_id,
+                cs.active_request_id,
+            )
+            return
+
     now_iso = datetime.now(timezone.utc).isoformat()
     prev_request_state = session.get("request_state") or {}
     same_request = prev_request_state.get("requestId") == request_id
@@ -298,6 +356,13 @@ async def send_request_state(
         session.set("request_states_by_coin", by_coin)
 
     resolved_mode = mode or ("expanded" if request_kind in _EXPANDED_KINDS else "compact")
+
+    # --- Phase 1: Complete request on terminal status ---
+    if resolved_symbol and request_id and status in ("done", "stopped"):
+        from chat.session_state import get_coin_session
+
+        cs = get_coin_session(resolved_symbol)
+        cs.complete_request(request_id)
 
     # Only persist coin context on terminal status changes to avoid
     # expensive save_coin_context calls on every progress update.
@@ -538,7 +603,25 @@ async def send_process_state(
 
     asset_symbol = _guard_request_asset(request_id, asset_symbol)
 
-    traces = session.get("process_trace_map", {}) or {}
+    # --- Phase 1: Completion Gate for process_state ---
+    if asset_symbol and request_id:
+        from chat.session_state import get_coin_session
+
+        cs = get_coin_session(asset_symbol)
+        if not cs.is_request_active(request_id) and status != "done":
+            logger.debug(
+                "Completion gate blocked process_state for %s", request_id
+            )
+            return
+
+    # --- Phase 2: Per-coin process traces ---
+    if asset_symbol:
+        from chat.session_state import get_coin_session
+
+        cs = get_coin_session(asset_symbol)
+        traces = cs.process_traces
+    else:
+        traces = session.get("process_trace_map", {}) or {}
     trace = traces.get(request_id, {"stages": [], "requestKind": request_kind})
     stages = [str(s) for s in trace.get("stages", []) if str(s)]
     if stage and stage not in stages:
@@ -595,7 +678,14 @@ async def send_process_state(
         "assetSymbol": asset_symbol,
         "taskHeader": task_header,
     }
-    session.set("process_trace_map", traces)
+    # Persist traces per-coin (Phase 2) with session fallback
+    if asset_symbol:
+        from chat.session_state import get_coin_session
+
+        cs = get_coin_session(asset_symbol)
+        cs.process_traces = traces
+    else:
+        session.set("process_trace_map", traces)
 
     payload = {
         "event": "process_state",
@@ -2623,7 +2713,8 @@ async def handle_risk_overview(asset: Asset, profile: UserProfile, params: dict)
             "RISK_WARNING",
             asset.symbol,
             WIDGET_SCHEMAS["RISK_WARNING"],
-            f"Generate realistic risk warnings for {asset.symbol} based on current market conditions.",
+            f"Generate realistic risk warnings for {asset.symbol}"
+            " based on current market conditions.",
         )
         if raw:
             try:
