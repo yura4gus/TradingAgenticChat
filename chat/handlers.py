@@ -2259,19 +2259,6 @@ async def handle_natural_language(
     setups: dict = session.get("trade_setups", {}) or {}
     positions: dict = session.get("positions", {}) or {}
 
-    help_phrases = [
-        "what can you do",
-        "what are your commands",
-        "show commands",
-        "help",
-        "commands",
-        "что ты умеешь",
-        "что ты умеешь делать",
-        "что умеешь",
-        "помощь",
-        "команды",
-    ]
-
     def _match(keywords: list[str]) -> bool:
         """Return True if any keyword matches as a whole word in the text."""
         for kw in keywords:
@@ -2279,34 +2266,16 @@ async def handle_natural_language(
                 return True
         return False
 
-    if any(phrase in lowered for phrase in help_phrases):
+    # Help is now handled by the command router before reaching NL fallback.
+    # If it somehow gets here, render the catalog from the single source of truth.
+    from chat.intent_router import is_help_query
+
+    if is_help_query(text):
+        from chat.help import build_catalog_tuples
         from widgets.html import render_command_catalog_html
 
         token = asset.symbol
-        commands = [
-            ("Dashboard", "Auto-widget overview for current asset", "Free", "dashboard"),
-            ("Market Mood", "Sentiment and momentum pulse", "1 cr", "market mood"),
-            ("Show Whales", "Whale flows and notable transactions", "2 cr", "show whales"),
-            ("Today's Alpha", "Curated trade setups for today", "2 cr", "today's alpha"),
-            ("Analyze", "Comprehensive analysis card", "5 cr", "analyze"),
-            ("Snapshot", "Raw full context snapshot", "5 cr", "snapshot"),
-            ("Plan", "Generate trade plan with entry/SL/TP", "5 cr", "plan"),
-            (
-                f"Is {token} Safe?",
-                "On-chain safety deep dive and risk flags",
-                "3 cr",
-                f"is {token} safe",
-            ),
-            ("Ideas", "AI-generated trade ideas", "1 cr", "ideas"),
-            ("Compare", "Token comparison and relative edge", "2 cr", "compare"),
-            ("Orders", "Active orders and fill status", "Free", "orders"),
-            ("Risk", "Risk warnings and exposure checks", "Free", "risk"),
-            ("Audit", "Decision trace and reasoning factors", "Free", "audit"),
-            ("Feed", "Global market and on-chain events", "Free", "feed"),
-            ("Status", "Open positions and position state", "Free", "status"),
-            ("Model", "Current LLM/provider information", "Free", "model"),
-            ("Reset Profile", "Re-run onboarding and profile setup", "Free", "reset profile"),
-        ]
+        commands = build_catalog_tuples(token)
         html = render_command_catalog_html(commands, asset=token, include_styles=True)
         await send_widget(html, "COMMAND_CATALOG", token)
         return

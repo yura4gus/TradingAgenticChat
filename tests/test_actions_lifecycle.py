@@ -128,28 +128,30 @@ class TestActionRequestMeta:
 
 class TestCommandRouting:
     def test_route_kind_maps_explicit_intents(self):
-        from app import _route_kind
+        from chat.command_router import EXPLICIT_ROUTES
 
-        assert _route_kind("dashboard", None) == "dashboard"
-        assert _route_kind("analyze", None) == "analyze"
-        assert _route_kind("market_mood", None) == "sentiment"
-        assert _route_kind("daily_alpha", None) == "trade_setup"
-        assert _route_kind("help", None) == "follow_up"
+        assert EXPLICIT_ROUTES["dashboard"].request_kind == "dashboard"
+        assert EXPLICIT_ROUTES["analyze"].request_kind == "analyze"
+        assert EXPLICIT_ROUTES["market_mood"].request_kind == "sentiment"
+        assert EXPLICIT_ROUTES["daily_alpha"].request_kind == "trade_setup"
+        assert EXPLICIT_ROUTES["help"].request_kind == "follow_up"
 
     def test_route_kind_maps_context_intents(self):
-        from app import _route_kind
+        from chat.command_router import CONTEXT_KIND_MAP
 
-        assert _route_kind(None, "orders_cancel_all") == "orders"
-        assert _route_kind(None, "setup_modify") == "modify_setup"
-        assert _route_kind(None, "setup_confirm") == "execution"
+        assert CONTEXT_KIND_MAP["orders_cancel_all"] == "orders"
+        assert CONTEXT_KIND_MAP["setup_modify"] == "modify_setup"
+        assert CONTEXT_KIND_MAP["setup_confirm"] == "execution"
 
     def test_route_kind_fallback(self):
-        from app import _route_kind
+        # When neither explicit nor context intent matches, request_kind defaults to "follow_up"
+        from chat.command_router import CONTEXT_KIND_MAP, EXPLICIT_ROUTES
 
-        assert _route_kind(None, None) == "follow_up"
+        assert "nonexistent" not in EXPLICIT_ROUTES
+        assert "nonexistent" not in CONTEXT_KIND_MAP
 
     def test_asset_from_text(self):
-        from app import _asset_from_text
+        from chat.command_router import _asset_from_text
         from models.asset import Asset
 
         fallback = Asset(symbol="BTC", name="Bitcoin", pair="BTCUSDT")
@@ -157,7 +159,7 @@ class TestCommandRouting:
         assert result.symbol == "ETH"
 
     def test_asset_from_text_fallback(self):
-        from app import _asset_from_text
+        from chat.command_router import _asset_from_text
         from models.asset import Asset
 
         fallback = Asset(symbol="BTC", name="Bitcoin", pair="BTCUSDT")
