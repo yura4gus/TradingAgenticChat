@@ -2,6 +2,43 @@
 
 All notable changes to TradingAgenticChat are documented in this file.
 
+## [0.4.0] — 2026-03-10
+
+### Added
+- **Custom chat client** (`frontend-vike/src/lib/chat-client.ts`) — replaces `@chainlit/react-client` with a self-contained implementation: Socket.IO connection, Recoil atoms, hooks (`useChatSession`, `useChatMessages`, `useChatInteract`, `useChatData`), `ChatAPI` class, TypeScript types (`IAction`, `IStep`, `IAsk`, etc.)
+- **FastAPI + Socket.IO backend** (`app.py`) — replaces Chainlit with custom server: Socket.IO event handlers, REST endpoints, command routing
+- **Socket.IO message bus** (`chat/message_bus.py`) — emits `new_message`, `element`, `action`, `task_start`/`task_end` events
+- **Per-SID session adapter** (`chat/session_adapter.py`) — context-variable-based session storage
+- **V2 REST API gateway** (`trading_chat/gateway.py`) — event-sourcing, idempotency, guards
+- **Event contracts and store** (`trading_chat/contracts.py`, `trading_chat/event_store.py`)
+- **Intent router** (`chat/intent_router.py`) — NLP-based explicit + contextual intent resolution
+- **Session race-condition tests** — concurrent access testing
+- **662 tests** at 66% coverage (up from 311)
+
+### Removed
+- **`@chainlit/react-client`** npm dependency — fully replaced by custom `chat-client.ts`
+- **Chainlit Python dependency** — fully replaced by FastAPI + python-socketio
+- **`.chainlit/` config directory** and `chainlit.md` — no longer needed
+- All Chainlit-specific code, decorators, and imports
+
+### Changed
+- **Backend runtime** — Chainlit → FastAPI + python-socketio (ASGI via uvicorn)
+- **Frontend chat client** — `@chainlit/react-client` → custom `chat-client.ts` using `socket.io-client` directly
+- **`ChatProvider.tsx`** — `ChainlitAPI`/`ChainlitContext` → `ChatAPI`/`ChatContext`
+- **`embed.tsx`** — updated to use `ChatAPI`/`ChatContext`
+- **`vite.config.ts`** — chunk splitting updated for `socket.io-client` instead of `@chainlit/react-client`
+- **`logging_config.py`** — replaced chainlit logger with socketio/engineio loggers
+- **Startup command** — `chainlit run app.py` → `uvicorn app:sio_app`
+- Version bumped to 0.4.0
+
+### Documentation
+- README.md fully rewritten: architecture diagram, tech stack, project structure updated for FastAPI + Socket.IO
+- frontend-vike/README.md rewritten: chat-client.ts architecture, Socket.IO protocol docs
+- DEPLOY.md updated: removed Chainlit references, updated env vars and startup commands
+- CHANGELOG.md updated with 0.4.0
+
+---
+
 ## [0.3.0] — 2026-03-09
 
 ### Added
