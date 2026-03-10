@@ -26,7 +26,7 @@
 | 3 | Разрезание `chat/handlers/domain.py` на services + thin handlers | **Готово** |
 | 4 | Workflow layer для dashboard / analyze / trade_plan | **Готово** |
 | 5 | Widget contracts/builders/renderers | **Готово** |
-| 6 | Frontend на runtime contracts | Ожидает |
+| 6 | Frontend на runtime contracts | **Готово** |
 | 7 | Observability + contracts hardening | Ожидает |
 
 ---

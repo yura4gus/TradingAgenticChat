@@ -246,24 +246,23 @@ class TestCoinContextPersistence:
     async def test_save_restore_includes_state_events_and_setup_state(self, ss, session_store):
         session_store["asset"] = MagicMock(symbol="ETH")
         session_store["trade_setups"] = {"p1": {"planId": "p1", "asset": "ETH", "status": "draft"}}
-        session_store["setup_states_by_coin"] = {
-            "ETH": {"event": "setup_state", "assetSymbol": "ETH", "setups": [{"planId": "p1"}]}
-        }
-        session_store["state_events_by_coin"] = {
-            "ETH": [{"event": "process_state", "requestId": "r1", "assetSymbol": "ETH"}]
-        }
+
+        # Phase 6: Set per-coin state via CoinSession (single source of truth)
+        cs = ss.get_coin_session("ETH")
+        cs.setup_state = {"event": "setup_state", "assetSymbol": "ETH", "setups": [{"planId": "p1"}]}
+        cs.state_events = [{"event": "process_state", "requestId": "r1", "assetSymbol": "ETH"}]
 
         await ss.save_coin_context("ETH")
 
         session_store["trade_setups"] = {}
-        session_store["setup_states_by_coin"] = {}
-        session_store["state_events_by_coin"] = {}
 
         await ss.restore_coin_context("ETH")
 
         assert session_store["trade_setups"].get("p1", {}).get("status") == "draft"
-        assert session_store["setup_states_by_coin"]["ETH"]["event"] == "setup_state"
-        assert session_store["state_events_by_coin"]["ETH"][0]["event"] == "process_state"
+        # Phase 6: Verify via CoinSession directly
+        restored_cs = ss.get_coin_session("ETH")
+        assert restored_cs.setup_state["event"] == "setup_state"
+        assert restored_cs.state_events[0]["event"] == "process_state"
 
 
 # ---------------------------------------------------------------------------

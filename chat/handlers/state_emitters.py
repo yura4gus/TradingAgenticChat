@@ -58,12 +58,6 @@ def _buffer_state_event(asset_symbol: str, payload: dict) -> None:
 
         cs = get_coin_session(symbol)
         cs.buffer_state_event(payload)
-        # Keep legacy by_coin dict in sync for backward compatibility
-        by_coin = session.get("state_events_by_coin") or {}
-        if not isinstance(by_coin, dict):
-            by_coin = {}
-        by_coin[symbol] = cs.state_events
-        session.set("state_events_by_coin", by_coin)
     except Exception:
         logger.debug("Failed to buffer state event for %s", symbol)
 
@@ -244,10 +238,6 @@ async def send_request_state(
 
         cs = get_coin_session(resolved_symbol)
         cs.request_state = request_state
-        # Keep legacy by_coin dict in sync
-        by_coin = session.get("request_states_by_coin", {}) or {}
-        by_coin[resolved_symbol] = request_state
-        session.set("request_states_by_coin", by_coin)
 
     resolved_mode = mode or ("expanded" if request_kind in _EXPANDED_KINDS else "compact")
 
@@ -507,10 +497,6 @@ async def send_flow_state(
 
         cs = get_coin_session(resolved_symbol)
         cs.flow_state = payload
-        # Keep legacy by_coin dict in sync
-        by_coin = session.get("flow_states_by_coin", {}) or {}
-        by_coin[resolved_symbol] = payload
-        session.set("flow_states_by_coin", by_coin)
         try:
             await save_coin_context(resolved_symbol)
         except Exception:
@@ -607,10 +593,6 @@ async def send_pipeline_summary(
 
         cs = get_coin_session(symbol)
         cs.append_pipeline_summary(payload)
-        # Keep legacy by_coin dict in sync
-        by_coin = session.get("pipeline_summaries_by_coin", {}) or {}
-        by_coin[symbol] = cs.pipeline_summaries
-        session.set("pipeline_summaries_by_coin", by_coin)
         try:
             await save_coin_context(symbol)
         except Exception:
@@ -729,10 +711,6 @@ async def send_setup_state(asset_symbol: str = "") -> None:
 
         cs = get_coin_session(resolved_symbol)
         cs.setup_state = payload
-        # Keep legacy by_coin dict in sync
-        by_coin = session.get("setup_states_by_coin", {}) or {}
-        by_coin[resolved_symbol] = payload
-        session.set("setup_states_by_coin", by_coin)
         try:
             await save_coin_context(resolved_symbol)
         except Exception:

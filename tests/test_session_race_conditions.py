@@ -175,16 +175,17 @@ def test_coin_switch_prefers_replay_over_fallback_resend(store):
 
     store["asset"] = eth
     store["profile"] = MagicMock()
-    store["request_states_by_coin"] = {
-        "BTC": {
-            "requestId": "r-btc",
-            "requestKind": "dashboard",
-            "stage": "Collecting context",
-            "status": "in_progress",
-            "progress": 30,
-            "assetSymbol": "BTC",
-            "updatedAt": "2026-03-10T00:00:00+00:00",
-        }
+    # Phase 6: Set up per-coin state via CoinSession (no more by_coin dicts)
+    from chat.session_state import get_coin_session
+    btc_cs = get_coin_session("BTC")
+    btc_cs.request_state = {
+        "requestId": "r-btc",
+        "requestKind": "dashboard",
+        "stage": "Collecting context",
+        "status": "in_progress",
+        "progress": 30,
+        "assetSymbol": "BTC",
+        "updatedAt": "2026-03-10T00:00:00+00:00",
     }
 
     def _init_session_services(asset) -> None:
@@ -226,18 +227,29 @@ def test_multi_coin_context_isolation_for_extended_state(store):
     eth = SimpleNamespace(symbol="ETH")
     btc = SimpleNamespace(symbol="BTC")
 
+    # Phase 6: Set per-coin state via CoinSession (single source of truth)
+    eth_cs = ss.get_coin_session("ETH")
+    eth_cs.request_state = {"requestId": "r-eth", "assetSymbol": "ETH"}
+    eth_cs.flow_state = {"flow": "dashboard", "assetSymbol": "ETH"}
+    eth_cs.pipeline_summaries = [{"runId": "run-eth", "assetSymbol": "ETH"}]
+    eth_cs.setup_state = {"event": "setup_state", "assetSymbol": "ETH"}
+    eth_cs.state_events = [{"event": "process_state", "requestId": "r-eth"}]
+
     # Save ETH extended state — must mark ETH as the active asset
     store["asset"] = eth
     store["positions"] = {"eth-pos": 1}
     store["last_snapshot"] = {"eth": True}
     store["pending_plan"] = {"eth-plan": True}
     store["trade_setups"] = {"eth-setup": {"asset": "ETH", "status": "draft"}}
-    store["request_states_by_coin"] = {"ETH": {"requestId": "r-eth", "assetSymbol": "ETH"}}
-    store["flow_states_by_coin"] = {"ETH": {"flow": "dashboard", "assetSymbol": "ETH"}}
-    store["pipeline_summaries_by_coin"] = {"ETH": [{"runId": "run-eth", "assetSymbol": "ETH"}]}
-    store["setup_states_by_coin"] = {"ETH": {"event": "setup_state", "assetSymbol": "ETH"}}
-    store["state_events_by_coin"] = {"ETH": [{"event": "process_state", "requestId": "r-eth"}]}
     asyncio.run(ss.save_coin_context("ETH"))
+
+    # Phase 6: Set BTC per-coin state via CoinSession
+    btc_cs = ss.get_coin_session("BTC")
+    btc_cs.request_state = {"requestId": "r-btc", "assetSymbol": "BTC"}
+    btc_cs.flow_state = {"flow": "analyze", "assetSymbol": "BTC"}
+    btc_cs.pipeline_summaries = [{"runId": "run-btc", "assetSymbol": "BTC"}]
+    btc_cs.setup_state = {"event": "setup_state", "assetSymbol": "BTC"}
+    btc_cs.state_events = [{"event": "process_state", "requestId": "r-btc"}]
 
     # Save BTC extended state — must mark BTC as the active asset
     store["asset"] = btc
@@ -245,11 +257,6 @@ def test_multi_coin_context_isolation_for_extended_state(store):
     store["last_snapshot"] = {"btc": True}
     store["pending_plan"] = {"btc-plan": True}
     store["trade_setups"] = {"btc-setup": {"asset": "BTC", "status": "active"}}
-    store["request_states_by_coin"] = {"BTC": {"requestId": "r-btc", "assetSymbol": "BTC"}}
-    store["flow_states_by_coin"] = {"BTC": {"flow": "analyze", "assetSymbol": "BTC"}}
-    store["pipeline_summaries_by_coin"] = {"BTC": [{"runId": "run-btc", "assetSymbol": "BTC"}]}
-    store["setup_states_by_coin"] = {"BTC": {"event": "setup_state", "assetSymbol": "BTC"}}
-    store["state_events_by_coin"] = {"BTC": [{"event": "process_state", "requestId": "r-btc"}]}
     asyncio.run(ss.save_coin_context("BTC"))
 
     asyncio.run(ss.restore_coin_context("ETH"))
@@ -257,16 +264,19 @@ def test_multi_coin_context_isolation_for_extended_state(store):
     assert store["request_state"]["requestId"] == "r-eth"
     assert store["flow_state"]["flow"] == "dashboard"
     assert store["pipeline_summary"]["runId"] == "run-eth"
-    assert store["setup_states_by_coin"]["ETH"]["assetSymbol"] == "ETH"
-    assert store["state_events_by_coin"]["ETH"][0]["requestId"] == "r-eth"
+    # Phase 6: Verify via CoinSession directly
+    restored_eth = ss.get_coin_session("ETH")
+    assert restored_eth.setup_state["assetSymbol"] == "ETH"
+    assert restored_eth.state_events[0]["requestId"] == "r-eth"
 
     asyncio.run(ss.restore_coin_context("BTC"))
     assert store["positions"] == {"btc-pos": 2}
     assert store["request_state"]["requestId"] == "r-btc"
     assert store["flow_state"]["flow"] == "analyze"
     assert store["pipeline_summary"]["runId"] == "run-btc"
-    assert store["setup_states_by_coin"]["BTC"]["assetSymbol"] == "BTC"
-    assert store["state_events_by_coin"]["BTC"][0]["requestId"] == "r-btc"
+    restored_btc = ss.get_coin_session("BTC")
+    assert restored_btc.setup_state["assetSymbol"] == "BTC"
+    assert restored_btc.state_events[0]["requestId"] == "r-btc"
 
 
 # ---------------------------------------------------------------------------
@@ -285,11 +295,12 @@ def test_concurrent_save_restore_does_not_corrupt(store):
     store["last_snapshot"] = None
     store["pending_plan"] = None
     store["trade_setups"] = {}
-    store["request_states_by_coin"] = {"ETH": {"requestId": "r1", "assetSymbol": "ETH"}}
-    store["flow_states_by_coin"] = {"ETH": {"flow": "dashboard", "assetSymbol": "ETH"}}
-    store["pipeline_summaries_by_coin"] = {}
-    store["setup_states_by_coin"] = {}
-    store["state_events_by_coin"] = {"ETH": [{"event": "process_state", "requestId": "r1"}]}
+
+    # Phase 6: Set per-coin state via CoinSession
+    eth_cs = ss.get_coin_session("ETH")
+    eth_cs.request_state = {"requestId": "r1", "assetSymbol": "ETH"}
+    eth_cs.flow_state = {"flow": "dashboard", "assetSymbol": "ETH"}
+    eth_cs.state_events = [{"event": "process_state", "requestId": "r1"}]
 
     async def run():
         # Launch save and restore concurrently
@@ -302,7 +313,8 @@ def test_concurrent_save_restore_does_not_corrupt(store):
 
     # After the concurrent operations, state should be self-consistent:
     # both save and restore ran on the same coin and were serialised by the lock.
-    assert "ETH" in (store.get("request_states_by_coin") or {})
+    restored_eth = ss.get_coin_session("ETH")
+    assert restored_eth.request_state is not None
 
 
 # ---------------------------------------------------------------------------
@@ -316,17 +328,17 @@ def test_buffer_state_event_handles_concurrent_writes(store):
     sys.modules.pop("chat.session_state", None)
     handlers = importlib.import_module("chat.handlers")
 
-    store["state_events_by_coin"] = {}
-
     # Simulate rapid concurrent buffer writes
     for i in range(200):
         handlers._buffer_state_event("ETH", {"event": "process_state", "idx": i})
 
-    events = store["state_events_by_coin"].get("ETH", [])
+    # Phase 6: Verify via CoinSession (single source of truth)
+    from chat.session_state import get_coin_session
+    cs = get_coin_session("ETH")
     # Should have been trimmed to 160 max
-    assert len(events) == 160
+    assert len(cs.state_events) == 160
     # Last event should be the most recent
-    assert events[-1]["idx"] == 199
+    assert cs.state_events[-1]["idx"] == 199
 
 
 # ---------------------------------------------------------------------------
@@ -342,8 +354,6 @@ def test_save_coin_context_not_called_on_progress_update(store):
     state_emitters = importlib.import_module("chat.handlers.state_emitters")
 
     store["asset"] = SimpleNamespace(symbol="ETH")
-    store["request_states_by_coin"] = {}
-    store["state_events_by_coin"] = {}
 
     state_emitters.save_coin_context = AsyncMock()
 
@@ -368,8 +378,6 @@ def test_save_coin_context_called_on_done_status(store):
     state_emitters = importlib.import_module("chat.handlers.state_emitters")
 
     store["asset"] = SimpleNamespace(symbol="ETH")
-    store["request_states_by_coin"] = {}
-    store["state_events_by_coin"] = {}
 
     state_emitters.save_coin_context = AsyncMock()
 
@@ -419,7 +427,6 @@ def test_rapid_coin_switches_save_before_restore(store):
 
     store["asset"] = eth
     store["profile"] = MagicMock()
-    store["request_states_by_coin"] = {}
 
     call_order = []
 

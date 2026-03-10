@@ -39,35 +39,11 @@ export interface StateEvent {
   [key: string]: unknown;
 }
 
-export interface SetupStateItem {
-  planId: string;
-  asset: string;
-  status: "draft" | "active" | "confirmed" | "cancelled" | "executed" | "expired";
-  side?: string;
-  timeframe?: string;
-  entry?: number;
-  target?: number;
-  stop?: number;
-  riskPct?: number;
-  expectedRr?: number;
-  executionStatus?: string;
-  confirmed?: boolean;
-  executed?: boolean;
-  positionId?: string;
-  createdAt?: string;
-  updatedAt?: string;
-}
+// Phase 6: Re-export from runtime types (canonical location)
+export type { SetupItem as SetupStateItem } from "./runtime";
 
-export interface PipelineSummaryState {
-  runId: string;
-  scenario: string;
-  assetSymbol: string;
-  status: string;
-  stageMetricsMs?: Record<string, number>;
-  widgetCompleteness?: Record<string, number>;
-  error?: string;
-  updatedAt?: string;
-}
+// Phase 6: PipelineSummaryState re-exported from runtime types
+export type { PipelineSummaryEvent as PipelineSummaryState } from "./runtime";
 
 export interface HotCommand {
   id: string;
@@ -76,14 +52,8 @@ export interface HotCommand {
   costHint?: string;
 }
 
-export interface BillingLedgerItem {
-  created_at?: string;
-  source?: string;
-  command?: string;
-  amount?: number;
-  balance_after?: number;
-  task_type?: string;
-}
+// Phase 6: Re-export from runtime types (canonical location)
+export type { BillingLedgerItem } from "./runtime";
 
 export interface FlatMessage {
   id: string;
