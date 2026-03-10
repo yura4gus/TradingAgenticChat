@@ -3,7 +3,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import { WidgetRenderer } from "./WidgetRenderer";
-import type { IAction } from "@chainlit/react-client";
+import type { IAction } from "@/lib/chat-client";
 
 interface MessageBubbleProps {
   message: {

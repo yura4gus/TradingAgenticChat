@@ -15,9 +15,9 @@ import {
   loadingState,
   sideViewState,
   tasklistState,
-  IAction,
-  ChainlitContext,
-} from "@chainlit/react-client";
+  ChatContext,
+  type IAction,
+} from "@/lib/chat-client";
 import { useRecoilValue, useSetRecoilState } from "recoil";
 import { MessageBubble } from "./MessageBubble";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -149,7 +149,7 @@ interface ChatViewProps {
 }
 
 export function ChatView({ compact = false }: ChatViewProps = {}) {
-  const apiClient = useContext(ChainlitContext);
+  const apiClient = useContext(ChatContext);
   const { connect, disconnect, sessionId, chatProfile, setChatProfile } = useChatSession();
   const { messages } = useChatMessages();
   const { sendMessage, stopTask } = useChatInteract();
@@ -1118,7 +1118,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
   // Classify actions into ask-related buttons.
   //
-  // IAction.forId is a required (non-optional) string in @chainlit/react-client,
+  // IAction.forId is a required (non-optional) string in the chat client,
   // so the old `!action.forId` filter never matched.  Instead we match actions
   // to the active ask by comparing forId to askUser.spec.step_id.
   const askActionButtons = useMemo(() => {

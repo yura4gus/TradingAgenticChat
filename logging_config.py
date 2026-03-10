@@ -164,7 +164,8 @@ def setup_logging() -> None:
     # Quiet noisy third-party loggers
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
-    logging.getLogger("chainlit").setLevel(logging.INFO)
+    logging.getLogger("socketio").setLevel(logging.WARNING)
+    logging.getLogger("engineio").setLevel(logging.WARNING)
 
 
 def get_logger(name: str) -> logging.Logger:

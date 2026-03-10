@@ -1,6 +1,6 @@
 import React from "react";
 import { RecoilRoot } from "recoil";
-import { ChainlitAPI, ChainlitContext } from "@chainlit/react-client";
+import { ChatAPI, ChatContext } from "@/lib/chat-client";
 
 /**
  * Resolve the backend HTTP endpoint.
@@ -17,26 +17,21 @@ function getServerUrl(): string {
   );
 }
 
-const apiClient = new ChainlitAPI(getServerUrl(), "webapp");
-
-// Local/dev compatibility: some backends do not expose
-// /set-session-cookie. The upstream client logs a noisy 404.
-// We keep sticky cookie as a no-op in custom frontend mode.
-apiClient.stickyCookie = async () => ({ ok: true });
+const apiClient = new ChatAPI(getServerUrl(), "webapp");
 
 /**
  * ChatProvider — wraps the app with:
- *   1. RecoilRoot (state management required by @chainlit/react-client)
- *   2. ChainlitContext.Provider (API client instance)
+ *   1. RecoilRoot (state management)
+ *   2. ChatContext.Provider (API client instance)
  *
  * Every component below this can use useChatSession, useChatMessages, etc.
  */
 export function ChatProvider({ children }: { children: React.ReactNode }) {
   return (
     <RecoilRoot>
-      <ChainlitContext.Provider value={apiClient}>
+      <ChatContext.Provider value={apiClient}>
         {children}
-      </ChainlitContext.Provider>
+      </ChatContext.Provider>
     </RecoilRoot>
   );
 }
