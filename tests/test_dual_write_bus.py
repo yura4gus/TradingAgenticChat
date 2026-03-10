@@ -61,7 +61,7 @@ def fake():
 @pytest.fixture()
 def dual(fake, store, monkeypatch):
     # Patch get_event_store to return our test store
-    monkeypatch.setattr("trading_chat.event_store._store", store)
+    monkeypatch.setattr("runtime.events.event_store._store", store)
     return DualWriteMessageBus(
         primary=fake,
         context_resolver=lambda: "coin:ETH",
@@ -134,7 +134,7 @@ async def test_ask_user_records(dual, fake, store):
 @pytest.mark.asyncio
 async def test_no_context_still_delivers(fake, store, monkeypatch):
     """When context_resolver returns None, primary still works but no event stored."""
-    monkeypatch.setattr("trading_chat.event_store._store", store)
+    monkeypatch.setattr("runtime.events.event_store._store", store)
     dual = DualWriteMessageBus(primary=fake, context_resolver=lambda: None)
     await dual.send_message("no context")
     assert fake.messages == ["no context"]
@@ -144,7 +144,7 @@ async def test_no_context_still_delivers(fake, store, monkeypatch):
 @pytest.mark.asyncio
 async def test_context_resolver_exception(fake, store, monkeypatch):
     """If context_resolver raises, primary still works."""
-    monkeypatch.setattr("trading_chat.event_store._store", store)
+    monkeypatch.setattr("runtime.events.event_store._store", store)
 
     def bad_resolver():
         raise RuntimeError("session not available")

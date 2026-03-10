@@ -1,31 +1,20 @@
-"""Public type re-exports for the Trading Chat library.
+"""Backward-compatible re-exports — canonical location is ``runtime.types``.
 
-Import all public types from here for a clean API surface.
+All new code should import from ``runtime.types`` directly.
 """
 
-from context.snapshot import ContextSnapshot
-from models.asset import Asset
-from models.position import ExecutionStatus, OrderState, Position, PositionStatus
-from models.trade_plan import EntryOrder, OrderSide, TakeProfitLevel, TradePlan
-from models.user_profile import (
+from runtime.types import (  # noqa: F401
     AnalysisConfig,
-    ExperienceLevel,
-    Hotkeys,
-    RiskConfig,
-    RiskManagementDefaults,
-    RiskProfile,
-    SubscriptionTier,
-    TradingGoal,
-    TradingStyle,
-    UserGoal,
-    UserProfile,
-    WidgetConfig,
-)
-from models.widgets import (
+    Asset,
     BtcAnalysisCard,
     CardMeta,
+    ContextSnapshot,
+    EntryOrder,
+    ExecutionStatus,
+    ExperienceLevel,
     FlowPressureCard,
     FlowPressureEntry,
+    Hotkeys,
     IndicatorsCard,
     IndicatorValue,
     LevelsCard,
@@ -33,57 +22,37 @@ from models.widgets import (
     NarrativePulseCard,
     NewsCard,
     OnchainEventCard,
+    OrderSide,
+    OrderState,
     PortfolioAnalysisCard,
+    Position,
+    PositionStatus,
     PriceLevel,
     QuickStatsCard,
+    RiskConfig,
+    RiskManagementDefaults,
+    RiskProfile,
     SetupCard,
+    SubscriptionTier,
+    TakeProfitLevel,
     TokenOnchainCard,
+    TradePlan,
+    TradingGoal,
+    TradingStyle,
+    UserGoal,
+    UserProfile,
     WhaleTrackerCard,
+    WidgetConfig,
 )
 
 __all__ = [
-    # Core models
-    "UserProfile",
-    "TradePlan",
-    "Position",
-    "ContextSnapshot",
-    "Asset",
-    # Enums
-    "TradingStyle",
-    "RiskProfile",
-    "TradingGoal",
-    "UserGoal",
-    "ExperienceLevel",
-    "SubscriptionTier",
-    "OrderSide",
-    "PositionStatus",
-    "ExecutionStatus",
-    # Config models
-    "RiskConfig",
-    "AnalysisConfig",
-    "WidgetConfig",
-    "RiskManagementDefaults",
-    "Hotkeys",
-    # Trade plan parts
-    "EntryOrder",
-    "TakeProfitLevel",
-    "OrderState",
-    # Widget cards
-    "CardMeta",
-    "MarketMoodCard",
-    "WhaleTrackerCard",
-    "TokenOnchainCard",
-    "NarrativePulseCard",
-    "PortfolioAnalysisCard",
-    "BtcAnalysisCard",
-    "QuickStatsCard",
-    "FlowPressureCard",
-    "FlowPressureEntry",
-    "LevelsCard",
-    "PriceLevel",
-    "IndicatorsCard",
-    "IndicatorValue",
-    "SetupCard",
-    "NewsCard",
-    "OnchainEventCard",
+    "UserProfile", "TradePlan", "Position", "ContextSnapshot", "Asset",
+    "TradingStyle", "RiskProfile", "TradingGoal", "UserGoal", "ExperienceLevel",
+    "SubscriptionTier", "OrderSide", "PositionStatus", "ExecutionStatus",
+    "RiskConfig", "AnalysisConfig", "WidgetConfig", "RiskManagementDefaults", "Hotkeys",
+    "EntryOrder", "TakeProfitLevel", "OrderState",
+    "CardMeta", "MarketMoodCard", "WhaleTrackerCard", "TokenOnchainCard",
+    "NarrativePulseCard", "PortfolioAnalysisCard", "BtcAnalysisCard", "QuickStatsCard",
+    "FlowPressureCard", "FlowPressureEntry", "LevelsCard", "PriceLevel",
+    "IndicatorsCard", "IndicatorValue", "SetupCard", "NewsCard", "OnchainEventCard",
 ]
