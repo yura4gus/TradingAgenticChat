@@ -15,7 +15,7 @@ import signal as _signal
 import uuid
 
 import socketio
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -141,11 +141,8 @@ async def project_settings():
 
 # Action callback endpoint (used by the React frontend for button clicks)
 @app.post("/project/action")
-async def handle_action(request):
-    from starlette.requests import Request
-
-    req: Request = request
-    data = await req.json()
+async def handle_action(request: Request):
+    data = await request.json()
     action_data = data.get("action", {})
     action_name = action_data.get("name", "")
     action_payload = action_data.get("payload", {})

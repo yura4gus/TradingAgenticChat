@@ -39,8 +39,12 @@ class CoinSession:
     widget_stack: list[dict[str, Any]] = field(default_factory=list)
 
     # --- Lifecycle ---
+    active_request_id: str | None = None
     completion_state: str = "idle"
     hydration_state: str = "empty"
+
+    # --- Per-coin process traces (Phase 2: replaces session-global process_trace_map) ---
+    process_traces: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     # --- Limits ---
     MAX_STATE_EVENTS: int = field(default=160, repr=False)
@@ -51,6 +55,49 @@ class CoinSession:
     def context_id(self) -> ContextId:
         """Return a ContextId for this coin session."""
         return ContextId.coin(self.symbol)
+
+    # --- Request lifecycle (Phase 1: Completion Gate) ---
+
+    def start_request(self, request_id: str) -> None:
+        """Mark a new request as active for this coin."""
+        self.active_request_id = request_id
+        self.completion_state = "in_progress"
+
+    def is_request_active(self, request_id: str) -> bool:
+        """Check if the given request_id is the currently active one."""
+        if not request_id:
+            return True  # allow events without request_id (legacy compat)
+        return self.active_request_id == request_id
+
+    def complete_request(self, request_id: str) -> None:
+        """Mark request as done and compact state_events."""
+        if self.active_request_id == request_id:
+            self.active_request_id = None
+            self.completion_state = "done"
+        self.compact_state_events(request_id)
+
+    def compact_state_events(self, request_id: str) -> None:
+        """Remove intermediate state_events for a completed request.
+
+        Keep only the final snapshot (status=done) per request_id and all
+        events that belong to other requests or have no requestId.
+        """
+        if not request_id:
+            return
+        final_event: dict[str, Any] | None = None
+        kept: list[dict[str, Any]] = []
+        for ev in self.state_events:
+            ev_rid = ev.get("requestId", "")
+            if ev_rid != request_id:
+                kept.append(ev)
+                continue
+            # For matching request_id, keep only the last done event
+            if ev.get("status") == "done":
+                final_event = ev
+            # Drop all intermediate events for this request_id
+        if final_event is not None:
+            kept.append(final_event)
+        self.state_events = kept
 
     def buffer_state_event(self, payload: dict[str, Any]) -> None:
         self.state_events.append(payload)
@@ -84,8 +131,10 @@ class CoinSession:
             "pipeline_summary": self.pipeline_summary,
             "state_events": self.state_events,
             "widget_stack": self.widget_stack,
+            "active_request_id": self.active_request_id,
             "completion_state": self.completion_state,
             "hydration_state": self.hydration_state,
+            "process_traces": self.process_traces,
         }
 
     @classmethod
@@ -102,6 +151,8 @@ class CoinSession:
             pipeline_summaries=data.get("pipeline_summaries", []) or [],
             state_events=data.get("state_events", []) or [],
             widget_stack=data.get("widget_stack", []) or [],
+            active_request_id=data.get("active_request_id"),
             completion_state=data.get("completion_state", "idle"),
             hydration_state=data.get("hydration_state", "empty"),
+            process_traces=data.get("process_traces", {}) or {},
         )

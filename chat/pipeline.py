@@ -88,6 +88,12 @@ class ChatPipeline:
         profile: Any = None,
     ) -> PipelineRun:
         """Unified pipeline: route -> plan -> execute -> trace."""
+        # Phase 7: Assert asset_symbol is provided and non-empty
+        if not asset_symbol or not asset_symbol.strip():
+            logger.error(
+                "Pipeline started without asset_symbol",
+                extra={"event": "asset_assertion_failed", "query": query},
+            )
         run_id = self._new_run_id()
 
         # Router

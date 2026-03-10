@@ -72,6 +72,7 @@ interface RequestTraceCard {
 interface StateEvent {
   event: string;
   createdAt: string;
+  isHydration?: boolean;
   [key: string]: unknown;
 }
 
@@ -414,6 +415,9 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     for (let idx = 0; idx < stateEvents.length; idx += 1) {
       const ev = stateEvents[idx];
       if (ev.event !== "request_state" && ev.event !== "process_state") continue;
+      // Phase 5: Skip hydrated events that aren't terminal — they would
+      // appear as false "Building ..." progress cards after coin switch.
+      if (ev.isHydration && ev.status !== "done" && ev.status !== "stopped") continue;
       const evAsset = String(ev.assetSymbol || "").toUpperCase();
       if (active && evAsset && evAsset !== active) continue;
       // If this event has no asset but there's an active token, check whether

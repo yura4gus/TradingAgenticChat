@@ -7,7 +7,6 @@ position management, quick actions, dashboard, setup generation, etc.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
 
 from chat.action_registry import registry
 from chat.billing import charge_task, ensure_can_run, run_billed
@@ -110,45 +109,21 @@ async def on_set_asset_context(action):
     await restore_coin_context(symbol)
     replayed = await send_full_hydration(symbol)
 
-    by_coin_requests = session.get("request_states_by_coin", {}) or {}
-    restored_request = by_coin_requests.get(symbol) or session.get("request_state") or {}
-    if restored_request and replayed == 0:
-        stage = str(restored_request.get("stage", "Collecting context"))
-        status = str(restored_request.get("status", "in_progress"))
-        progress = int(restored_request.get("progress", 0) or 0)
-        request_kind = str(restored_request.get("requestKind", "request"))
-        request_id = str(restored_request.get("requestId", ""))
+    # Phase 6: No stale request_state re-emit on coin switch.
+    # Hydration (send_full_hydration) already replays only terminal events.
+    # If CoinSession has no active request, the coin just becomes active
+    # without triggering any false "Building ..." processes.
+    from chat.session_state import get_coin_session
 
-        # If we have a newer in-memory trace for this request, prefer its status.
-        traces = session.get("process_trace_map", {}) or {}
-        trace = traces.get(request_id, {}) if request_id else {}
-        trace_status = str(trace.get("status", "")).strip()
-        trace_progress = int(trace.get("progress", 0) or 0)
-        if trace_status:
-            status = trace_status
-        if trace_progress > progress:
-            progress = trace_progress
-
-        # Prevent dead loading after context switch: if stale in-progress state
-        # is restored and no completion arrived, mark as stopped.
-        updated_at = restored_request.get("updatedAt") or restored_request.get("createdAt")
-        if status == "in_progress" and isinstance(updated_at, str):
-            try:
-                dt = datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
-                age = (datetime.now(timezone.utc) - dt).total_seconds()
-                if age > 75:
-                    status = "stopped"
-                    stage = "Execution paused — restart to continue"
-                    progress = max(progress, 90)
-            except Exception:
-                pass
-
+    cs = get_coin_session(symbol)
+    if cs.active_request_id and cs.completion_state == "in_progress":
+        # There's a genuinely active request — show compact paused status
         await send_request_state(
-            stage,
-            status=status,
-            progress=progress,
-            request_kind=request_kind,
-            request_id=request_id,
+            "Execution paused — restart to continue",
+            status="stopped",
+            progress=90,
+            request_kind="request",
+            request_id=cs.active_request_id,
             asset_symbol=symbol,
         )
 
