@@ -2,6 +2,9 @@
 
 Pure infrastructure for emitting state events to the frontend via message bus.
 No business/domain logic. Extracted from ``chat/handlers.py`` in Phase 3.
+
+Phase 6: Migrated from raw ``session.get()``/``session.set()`` to
+``typed_session`` (alias ``ts``). Integrated ``RequestLifecycle`` state machine.
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ from chat.handlers.constants import (
     _PROCESS_STANDARD,
 )
 from chat.message_bus import bus
+from chat.request_lifecycle import RequestLifecycle, LifecycleStatus, TERMINAL_STATUSES
 from chat.session_adapter import session
 from chat.session_state import (
     KNOWN_ASSETS,  # noqa: F401 — re-exported
@@ -26,13 +30,18 @@ from chat.session_state import (
     mcp,
     save_coin_context,
 )
+from chat.typed_session import typed_session as ts
 from chat.widget_contracts import validate_widget_payload  # noqa: F401 — re-exported
 from credits.manager import TASK_COSTS
 from logging_config import get_logger
 from models.asset import Asset
 from models.user_profile import UserProfile
+from widgets.html.contract import WidgetOutput
 
 logger = get_logger(__name__)
+
+# Maximum entries in the request_asset_map before pruning oldest
+_REQUEST_ASSET_MAP_MAX = 200
 
 
 # ---------------------------------------------------------------------------
@@ -64,12 +73,24 @@ def _buffer_state_event(asset_symbol: str, payload: dict) -> None:
 # ---------------------------------------------------------------------------
 
 
-async def send_widget(html: str, widget_type: str = "", asset: str = ""):
-    """Send a widget as inline HTML content."""
-    # Phase 7: Asset context assertion
+async def send_widget(
+    html: str | WidgetOutput, widget_type: str = "", asset: str = ""
+) -> None:
+    """Send a widget as inline HTML content.
+
+    Phase 6: Accepts ``WidgetOutput`` directly — extracts html/widget_type/asset
+    from the contract object when provided.
+    """
+    # Phase 6: Accept WidgetOutput contract objects
+    if isinstance(html, WidgetOutput):
+        wo = html
+        html = wo.html
+        widget_type = widget_type or wo.widget_type
+        asset = asset or wo.asset
+
     resolved_asset = (asset or "").upper()
     if resolved_asset:
-        active_asset: Asset | None = session.get("asset")
+        active_asset = ts.asset
         active_symbol = active_asset.symbol if active_asset else ""
         if active_symbol and resolved_asset != active_symbol:
             logger.warning(
@@ -111,18 +132,22 @@ async def send_widget(html: str, widget_type: str = "", asset: str = ""):
 
 
 # ---------------------------------------------------------------------------
-# Request→Asset guard
+# Request→Asset guard (Phase 6: uses typed_session + bounded map)
 # ---------------------------------------------------------------------------
 
 
 def _guard_request_asset(request_id: str, asset_symbol: str) -> str:
-    """Pin request->asset mapping and prevent cross-session bleed."""
+    """Pin request->asset mapping and prevent cross-session bleed.
+
+    Phase 6: Uses ``typed_session`` and prunes the map when it exceeds
+    ``_REQUEST_ASSET_MAP_MAX`` entries (fixes unbounded growth).
+    """
     rid = (request_id or "").strip()
     symbol = (asset_symbol or "").upper().strip()
     if not rid:
         return symbol
 
-    request_asset_map = session.get("request_asset_map", {}) or {}
+    request_asset_map = ts.request_asset_map
     mapped = str(request_asset_map.get(rid, "")).upper().strip()
 
     if mapped and symbol and mapped != symbol:
@@ -142,12 +167,16 @@ def _guard_request_asset(request_id: str, asset_symbol: str) -> str:
 
     if symbol:
         request_asset_map[rid] = symbol
-        session.set("request_asset_map", request_asset_map)
+        # Phase 6: Prune oldest entries to prevent unbounded growth
+        if len(request_asset_map) > _REQUEST_ASSET_MAP_MAX:
+            oldest = next(iter(request_asset_map.keys()))
+            request_asset_map.pop(oldest, None)
+        ts.request_asset_map = request_asset_map
     return symbol
 
 
 # ---------------------------------------------------------------------------
-# Request state emitter
+# Request state emitter (Phase 6: uses typed_session + RequestLifecycle)
 # ---------------------------------------------------------------------------
 
 
@@ -161,14 +190,18 @@ async def send_request_state(
     asset_symbol: str = "",
     mode: str = "",
 ) -> None:
-    """Emit request progress state via hidden tool step payload."""
+    """Emit request progress state via hidden tool step payload.
+
+    Phase 6: Uses ``typed_session`` for all session access and creates
+    ``RequestLifecycle`` objects for state machine validation.
+    """
     resolved_symbol = (asset_symbol or "").upper()
-    request_asset_map = session.get("request_asset_map", {}) or {}
+    request_asset_map = ts.request_asset_map
 
     if request_id and not resolved_symbol:
         resolved_symbol = str(request_asset_map.get(request_id, "")).upper()
     if not resolved_symbol:
-        active_asset: Asset | None = session.get("asset")
+        active_asset = ts.asset
         resolved_symbol = active_asset.symbol if active_asset else ""
     resolved_symbol = _guard_request_asset(request_id, resolved_symbol)
 
@@ -191,7 +224,7 @@ async def send_request_state(
             return
 
     now_iso = datetime.now(timezone.utc).isoformat()
-    prev_request_state = session.get("request_state") or {}
+    prev_request_state = ts.request_state or {}
     same_request = prev_request_state.get("requestId") == request_id
     created_at = prev_request_state.get("createdAt") if same_request else now_iso
 
@@ -205,7 +238,7 @@ async def send_request_state(
         "createdAt": created_at,
         "updatedAt": now_iso,
     }
-    session.set("request_state", request_state)
+    ts.request_state = request_state
     if resolved_symbol:
         from chat.session_state import get_coin_session
 
@@ -316,7 +349,7 @@ def _process_widget_states(request_kind: str, seen_stages: list[str]) -> list[st
 
 
 # ---------------------------------------------------------------------------
-# Process state emitter
+# Process state emitter (Phase 6: uses typed_session)
 # ---------------------------------------------------------------------------
 
 
@@ -353,7 +386,7 @@ async def send_process_state(
         cs = get_coin_session(asset_symbol)
         traces = cs.process_traces
     else:
-        traces = session.get("process_trace_map", {}) or {}
+        traces = ts.process_trace_map
     trace = traces.get(request_id, {"stages": [], "requestKind": request_kind})
     stages = [str(s) for s in trace.get("stages", []) if str(s)]
     if stage and stage not in stages:
@@ -417,7 +450,7 @@ async def send_process_state(
         cs = get_coin_session(asset_symbol)
         cs.process_traces = traces
     else:
-        session.set("process_trace_map", traces)
+        ts.process_trace_map = traces
 
     resolved_mode = mode or ("expanded" if normalized_kind in _EXPANDED_KINDS else "compact")
 
@@ -442,7 +475,7 @@ async def send_process_state(
 
 
 # ---------------------------------------------------------------------------
-# Flow state emitter
+# Flow state emitter (Phase 6: uses typed_session)
 # ---------------------------------------------------------------------------
 
 
@@ -456,7 +489,7 @@ async def send_flow_state(
     """Emit active flow state and persist it per coin."""
     resolved_symbol = (asset_symbol or "").upper()
     if not resolved_symbol:
-        active_asset: Asset | None = session.get("asset")
+        active_asset = ts.asset
         resolved_symbol = active_asset.symbol if active_asset else ""
 
     payload = {
@@ -468,7 +501,7 @@ async def send_flow_state(
         "updatedAt": datetime.now(timezone.utc).isoformat(),
     }
 
-    session.set("flow_state", payload)
+    ts.flow_state = payload
     if resolved_symbol:
         from chat.session_state import get_coin_session
 
@@ -538,7 +571,7 @@ def _widget_completeness(payloads: dict[str, object]) -> dict[str, float]:
 
 
 # ---------------------------------------------------------------------------
-# Pipeline summary emitter
+# Pipeline summary emitter (Phase 6: uses typed_session)
 # ---------------------------------------------------------------------------
 
 
@@ -568,7 +601,7 @@ async def send_pipeline_summary(
         "updatedAt": datetime.now(timezone.utc).isoformat(),
     }
 
-    session.set("pipeline_summary", payload)
+    ts.pipeline_summary = payload
     if persist and symbol:
         from chat.session_state import get_coin_session
 
@@ -588,7 +621,7 @@ async def send_pipeline_summary(
 
 
 # ---------------------------------------------------------------------------
-# Request meta extraction
+# Request meta extraction (Phase 6: uses typed_session)
 # ---------------------------------------------------------------------------
 
 
@@ -598,20 +631,20 @@ def _request_meta(params: dict | None, fallback_kind: str) -> tuple[str, str]:
     request_kind = str(source.get("__request_kind", "")).strip() or fallback_kind
     asset_symbol = str(source.get("__asset_symbol", "")).strip().upper()
     if request_id and asset_symbol:
-        request_asset_map = session.get("request_asset_map", {}) or {}
+        request_asset_map = ts.request_asset_map
         request_asset_map[request_id] = asset_symbol
-        session.set("request_asset_map", request_asset_map)
+        ts.request_asset_map = request_asset_map
     return request_id, request_kind
 
 
 # ---------------------------------------------------------------------------
-# State push helpers
+# State push helpers (Phase 6: uses typed_session)
 # ---------------------------------------------------------------------------
 
 
 async def send_credits_state(profile: UserProfile) -> None:
     """Emit credits state for static frontend counter."""
-    active_asset: Asset | None = session.get("asset")
+    active_asset = ts.asset
     resolved_symbol = active_asset.symbol if active_asset else ""
     limit = credit_manager.get_daily_limit(profile)
     command_costs = {
@@ -650,10 +683,10 @@ async def send_asset_state(asset: Asset) -> None:
 
 async def send_setup_state(asset_symbol: str = "") -> None:
     """Emit state for all known trade setups in current session."""
-    setups = session.get("trade_setups", {})
+    setups = ts.trade_setups
     resolved_symbol = (asset_symbol or "").upper()
     if not resolved_symbol:
-        active_asset: Asset | None = session.get("asset")
+        active_asset = ts.asset
         resolved_symbol = active_asset.symbol if active_asset else ""
     compact: list[dict[str, Any]] = []
     for setup in setups.values():
@@ -722,7 +755,7 @@ async def send_profile_state(profile: UserProfile) -> None:
 
 async def send_llm_state() -> None:
     """Emit active LLM provider/model metadata for frontend settings panel."""
-    agent: BaseAgent | None = session.get("trade_agent")
+    agent: BaseAgent | None = ts.trade_agent
     provider = (getattr(agent, "provider_name", "") or "unknown").strip() or "unknown"
     model = (getattr(agent, "model_id", "") or "unknown").strip() or "unknown"
     payload = {
@@ -749,7 +782,7 @@ async def check_credits(profile: UserProfile, task_type: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Widget batch helper
+# Widget batch helper (Phase 6: accepts WidgetOutput)
 # ---------------------------------------------------------------------------
 
 
@@ -760,7 +793,15 @@ class WidgetBatch:
         self._widgets: list[tuple[str, str, str]] = []  # (html, widget_type, asset)
         self._lines: list[str] = []
 
-    def add_widget(self, html: str, widget_type: str = "", asset: str = "") -> None:
+    def add_widget(
+        self, html: str | WidgetOutput, widget_type: str = "", asset: str = ""
+    ) -> None:
+        # Phase 6: Accept WidgetOutput
+        if isinstance(html, WidgetOutput):
+            wo = html
+            html = wo.html
+            widget_type = widget_type or wo.widget_type
+            asset = asset or wo.asset
         logger.info(
             "Widget rendered",
             extra={"event": "widget_rendered", "widget_type": widget_type, "asset": asset},

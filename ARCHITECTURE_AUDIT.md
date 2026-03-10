@@ -412,13 +412,17 @@ A 400-line file is fine if it's genuinely one cohesive responsibility. A 200-lin
 - `chat.scss` → 12 component-aligned SCSS partials
 - All 736 tests pass, 67.79% coverage; 33 frontend tests pass; TypeScript compiles clean
 
-### Phase 6: Architecture improvements (Medium Impact, Higher Risk)
+### Phase 6: Architecture improvements (Medium Impact, Higher Risk) ✅ DONE
 
-1. Replace raw `session.get()`/`session.set()` with `SessionState` typed wrapper
-2. Unify request_state / process_state into single `RequestLifecycle`
-3. Explicit state machine for request lifecycle transitions
-4. Widget rendering contract enforcement
-5. Test reorganization: `tests/unit/`, `tests/integration/`
+**Delivered:**
+- `chat/request_lifecycle.py` — `RequestLifecycle` dataclass with explicit state machine (`accepted → in_progress → done/stopped/failed`), immutable transitions, serialization
+- `chat/handlers/state_emitters.py` migrated from raw `session.get()`/`session.set()` to `typed_session` (alias `ts`) — ~20 call sites converted
+- `chat/session_state.py` migrated `init_session_services`, `init_agent`, `update_profile` to use `typed_session`
+- `send_widget()` and `WidgetBatch.add_widget()` now accept `WidgetOutput` contract objects directly
+- `_guard_request_asset()` now prunes `request_asset_map` when it exceeds 200 entries (fixes unbounded growth)
+- `tests/unit/` and `tests/integration/` directory reorganization (56 test files classified)
+- 34 new Phase 6 tests: `test_request_lifecycle_sm.py` (22 tests), `test_widget_output_contract.py` (12 tests)
+- All 1506 tests pass, 68.10% coverage
 
 ---
 
@@ -570,7 +574,7 @@ Direction of dependency is **always downward**. No circular imports.
 | 3 | `chat/handlers/` package (12 files) | Updated imports doc | All tests + each handler manually |
 | 4 | ChatView split (10+ files) | Component map | Vitest + manual chat flow |
 | 5 ✅ | actions/, chat-client split, SCSS split, widget contract | This audit updated | 736 tests green, 33 vitest green |
-| 6 | SessionState migration, RequestLifecycle | Architecture doc update | Full regression |
+| 6 ✅ | `RequestLifecycle` state machine, `typed_session` migration, `WidgetOutput` enforcement, test reorg | This audit updated | 1506 tests green, 68.10% coverage |
 
 ### Risk Mitigation Per Phase
 
