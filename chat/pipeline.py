@@ -173,3 +173,68 @@ class ChatPipeline:
             trade_agent=trade_agent,
             profile=profile,
         )
+
+    async def run_sentiment(self, *, mcp: Any, asset_symbol: str) -> PipelineRun:
+        return await self._run_scenario(
+            "sentiment",
+            scenario_override="sentiment",
+            mcp=mcp,
+            asset_symbol=asset_symbol,
+        )
+
+    async def run_whale_tracker(self, *, mcp: Any, asset_symbol: str) -> PipelineRun:
+        return await self._run_scenario(
+            "whale tracker",
+            scenario_override="whale_tracker",
+            mcp=mcp,
+            asset_symbol=asset_symbol,
+        )
+
+    async def run_token_safety(self, *, mcp: Any, asset_symbol: str) -> PipelineRun:
+        return await self._run_scenario(
+            "token safety",
+            scenario_override="token_safety",
+            mcp=mcp,
+            asset_symbol=asset_symbol,
+        )
+
+    async def run_narrative(self, *, mcp: Any, asset_symbol: str) -> PipelineRun:
+        return await self._run_scenario(
+            "narrative",
+            scenario_override="narrative",
+            mcp=mcp,
+            asset_symbol=asset_symbol,
+        )
+
+    async def run_daily_alpha(self, *, mcp: Any, asset_symbol: str) -> PipelineRun:
+        return await self._run_scenario(
+            "daily alpha",
+            scenario_override="daily_alpha",
+            mcp=mcp,
+            asset_symbol=asset_symbol,
+        )
+
+    async def run_portfolio(self, *, mcp: Any, asset_symbol: str, user_id: str) -> PipelineRun:
+        return await self._run_scenario(
+            "portfolio",
+            scenario_override="portfolio",
+            mcp=mcp,
+            asset_symbol=asset_symbol,
+            user_id=user_id,
+        )
+
+    async def run_btc_analysis(self, *, mcp: Any, asset_symbol: str) -> PipelineRun:
+        return await self._run_scenario(
+            "analyze",
+            scenario_override="btc_analysis",
+            mcp=mcp,
+            asset_symbol=asset_symbol,
+        )
+
+    async def run_global_feed(self, *, mcp: Any, asset_symbol: str) -> PipelineRun:
+        return await self._run_scenario(
+            "global feed",
+            scenario_override="global_feed",
+            mcp=mcp,
+            asset_symbol=asset_symbol,
+        )

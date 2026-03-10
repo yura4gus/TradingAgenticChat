@@ -49,6 +49,14 @@ class AgentOrchestrator:
             "quick_research": self._exec_quick_research,
             "risk_overview": self._exec_risk_overview,
             "pre_trade": self._exec_pre_trade,
+            "sentiment": self._exec_sentiment,
+            "whale_tracker": self._exec_whale_tracker,
+            "token_safety": self._exec_token_safety,
+            "narrative": self._exec_narrative,
+            "daily_alpha": self._exec_daily_alpha,
+            "portfolio": self._exec_portfolio,
+            "btc_analysis": self._exec_btc_analysis,
+            "global_feed": self._exec_global_feed,
         }
         handler = dispatch.get(plan.scenario)
         if not handler:
@@ -305,6 +313,212 @@ class AgentOrchestrator:
             agent_results=agent_results,
             widget_payloads={"SNAPSHOT": snapshot, "SETUP": plan_result, "CONFIRM": plan_result},
             stage_metrics_ms={"snapshot": snapshot_ms, "decision": decision_ms},
+            trace=trace,
+        )
+
+    # -- Single-widget scenario implementations --------------------------------
+
+    async def _exec_single_widget(
+        self,
+        plan: PipelinePlan,
+        *,
+        run_id: str,
+        stage_name: str,
+        agent_name: str,
+        coro,
+        widget_key: str,
+    ) -> PipelineRun:
+        """Generic single-widget executor: fetch one data source, wrap in PipelineRun."""
+        trace = PipelineTrace(run_id=run_id, scenario=plan.scenario)
+        t0 = time.perf_counter()
+
+        result_data = await self._safe_call(stage_name, plan, coro, trace)
+
+        total_ms = int((time.perf_counter() - t0) * 1000)
+        trace.total_ms = total_ms
+
+        agent_result = AgentResult(
+            agent=agent_name,
+            status="ok" if result_data is not None else "failed",
+            confidence=0.8 if result_data is not None else 0.0,
+            data={widget_key: result_data},
+            latency_ms=total_ms,
+        )
+        return PipelineRun(
+            run_id=run_id,
+            scenario=plan.scenario,
+            route=plan.route,
+            agent_results={agent_name: agent_result},
+            widget_payloads={widget_key: result_data},
+            trace=trace,
+        )
+
+    async def _exec_sentiment(
+        self,
+        plan: PipelinePlan,
+        *,
+        mcp: Any,
+        asset_symbol: str,
+        run_id: str,
+        **_kw,
+    ) -> PipelineRun:
+        return await self._exec_single_widget(
+            plan,
+            run_id=run_id,
+            stage_name="sentiment_news.market_mood",
+            agent_name="sentiment_news",
+            coro=mcp.get_market_mood(asset_symbol),
+            widget_key="MARKET_MOOD",
+        )
+
+    async def _exec_whale_tracker(
+        self,
+        plan: PipelinePlan,
+        *,
+        mcp: Any,
+        asset_symbol: str,
+        run_id: str,
+        **_kw,
+    ) -> PipelineRun:
+        return await self._exec_single_widget(
+            plan,
+            run_id=run_id,
+            stage_name="onchain_flow.whale_tracker",
+            agent_name="onchain_flow",
+            coro=mcp.get_whale_tracker(asset_symbol),
+            widget_key="WHALE_TRACKER",
+        )
+
+    async def _exec_token_safety(
+        self,
+        plan: PipelinePlan,
+        *,
+        mcp: Any,
+        asset_symbol: str,
+        run_id: str,
+        **_kw,
+    ) -> PipelineRun:
+        return await self._exec_single_widget(
+            plan,
+            run_id=run_id,
+            stage_name="onchain_flow.token_onchain",
+            agent_name="onchain_flow",
+            coro=mcp.get_token_onchain(asset_symbol),
+            widget_key="TOKEN_ONCHAIN",
+        )
+
+    async def _exec_narrative(
+        self,
+        plan: PipelinePlan,
+        *,
+        mcp: Any,
+        run_id: str,
+        **_kw,
+    ) -> PipelineRun:
+        return await self._exec_single_widget(
+            plan,
+            run_id=run_id,
+            stage_name="sentiment_news.narrative_pulse",
+            agent_name="sentiment_news",
+            coro=mcp.get_narrative_pulse(),
+            widget_key="NARRATIVE_PULSE",
+        )
+
+    async def _exec_portfolio(
+        self,
+        plan: PipelinePlan,
+        *,
+        mcp: Any,
+        run_id: str,
+        user_id: str = "",
+        **_kw,
+    ) -> PipelineRun:
+        return await self._exec_single_widget(
+            plan,
+            run_id=run_id,
+            stage_name="execution_decision.portfolio",
+            agent_name="execution_decision",
+            coro=mcp.get_portfolio_analysis(user_id),
+            widget_key="PORTFOLIO_ANALYSIS",
+        )
+
+    async def _exec_btc_analysis(
+        self,
+        plan: PipelinePlan,
+        *,
+        mcp: Any,
+        asset_symbol: str,
+        run_id: str,
+        **_kw,
+    ) -> PipelineRun:
+        return await self._exec_single_widget(
+            plan,
+            run_id=run_id,
+            stage_name="composite.btc_analysis",
+            agent_name="composite",
+            coro=mcp.get_btc_analysis(asset_symbol),
+            widget_key="BTC_ANALYSIS",
+        )
+
+    async def _exec_global_feed(
+        self,
+        plan: PipelinePlan,
+        *,
+        mcp: Any,
+        run_id: str,
+        **_kw,
+    ) -> PipelineRun:
+        return await self._exec_single_widget(
+            plan,
+            run_id=run_id,
+            stage_name="sentiment_news.global_feed",
+            agent_name="sentiment_news",
+            coro=mcp.get_global_feed(),
+            widget_key="GLOBAL_FEED",
+        )
+
+    async def _exec_daily_alpha(
+        self,
+        plan: PipelinePlan,
+        *,
+        mcp: Any,
+        asset_symbol: str,
+        run_id: str,
+        **_kw,
+    ) -> PipelineRun:
+        trace = PipelineTrace(run_id=run_id, scenario="daily_alpha")
+        t0 = time.perf_counter()
+
+        results = await self._parallel_fetch(
+            plan,
+            trace,
+            {
+                "market_mood": mcp.get_market_mood(asset_symbol),
+                "narrative_pulse": mcp.get_narrative_pulse(),
+                "global_feed": mcp.get_global_feed(),
+            },
+        )
+
+        total_ms = int((time.perf_counter() - t0) * 1000)
+        trace.total_ms = total_ms
+
+        agent_result = AgentResult(
+            agent="sentiment_news",
+            status="ok",
+            confidence=0.82,
+            data=results,
+            latency_ms=total_ms,
+        )
+        return PipelineRun(
+            run_id=run_id,
+            scenario=plan.scenario,
+            route=plan.route,
+            agent_results={"sentiment_news": agent_result},
+            widget_payloads={
+                "MARKET_MOOD": results.get("market_mood"),
+                "NARRATIVE_PULSE": results.get("narrative_pulse"),
+                "GLOBAL_FEED": results.get("global_feed"),
+            },
             trace=trace,
         )
 

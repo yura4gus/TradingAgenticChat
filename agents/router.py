@@ -13,18 +13,28 @@ class RouteDecision:
     source: str
 
 
+# Map explicit intents to pipeline scenarios
+_INTENT_TO_SCENARIO = {
+    "dashboard": "dashboard",
+    "trade_plan": "pre_trade",
+    "risk": "risk_overview",
+    "feed": "global_feed",
+    "market_mood": "sentiment",
+    "whale_tracker": "whale_tracker",
+    "token_safety": "token_safety",
+    "narrative": "narrative",
+    "daily_alpha": "daily_alpha",
+    "portfolio": "portfolio",
+    "analyze": "btc_analysis",
+}
+
+
 class IntentRouter:
     """Map user query to high-level scenario for planner."""
 
     def route(self, query: str) -> RouteDecision:
         explicit = resolve_explicit_intent(query)
-        if explicit == "dashboard":
-            return RouteDecision(scenario="dashboard", source="explicit")
-        if explicit == "trade_plan":
-            return RouteDecision(scenario="pre_trade", source="explicit")
-        if explicit == "risk":
-            return RouteDecision(scenario="risk_overview", source="explicit")
-        if explicit == "feed":
-            return RouteDecision(scenario="global_feed", source="explicit")
-
+        scenario = _INTENT_TO_SCENARIO.get(explicit or "")
+        if scenario:
+            return RouteDecision(scenario=scenario, source="explicit")
         return RouteDecision(scenario="dashboard", source="fallback")
