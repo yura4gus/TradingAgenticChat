@@ -1,6 +1,6 @@
 """Tests for CoinSession dataclass."""
 
-from chat.coin_session import CoinSession
+from runtime.session.models import CoinSession
 
 
 def test_create_empty():

@@ -9,7 +9,7 @@ Covers:
 - Phase 7: Asset assertion in pipeline
 """
 
-from chat.coin_session import CoinSession
+from runtime.session.models import CoinSession
 
 # ---------------------------------------------------------------------------
 # Phase 1: Completion Gate

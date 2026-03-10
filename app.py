@@ -31,7 +31,7 @@ from chat.handlers import (
 )
 from chat.message_bus import bus, get_sio_bus
 from chat.runtime_guard import validate_runtime_config
-from chat.session_adapter import bind_sid, session, unbind_sid
+from runtime.session.adapter import bind_sid, session, unbind_sid
 from chat.session_state import (
     DEFAULT_ASSET_SYMBOL,
     KNOWN_ASSETS,
@@ -83,7 +83,7 @@ if os.path.isdir(_public_dir):
 
 # Mount v2 API gateway
 try:
-    from trading_chat.gateway import create_gateway_app
+    from runtime.events.gateway import create_gateway_app
 
     app.mount("/api/v2", create_gateway_app())
 except Exception:

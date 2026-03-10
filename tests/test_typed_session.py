@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from chat.session_adapter import bind_sid, session, unbind_sid
-from chat.typed_session import TypedSession, typed_session
+from runtime.session.adapter import bind_sid, session, unbind_sid
+from runtime.session.bindings import TypedSession, typed_session
 
 
 @pytest.fixture(autouse=True)

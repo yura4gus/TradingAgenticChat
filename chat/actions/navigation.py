@@ -33,7 +33,7 @@ from chat.handlers import (
     send_widget,
 )
 from chat.message_bus import bus
-from chat.session_adapter import session
+from runtime.session.adapter import session
 from chat.session_state import (
     KNOWN_ASSETS,
     init_session_services,

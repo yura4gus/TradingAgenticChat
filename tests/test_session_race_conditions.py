@@ -13,7 +13,7 @@ import pytest
 if sys.version_info < (3, 11):
     pytest.skip("session race tests require Python 3.11+", allow_module_level=True)
 
-from chat.session_adapter import bind_sid, session, unbind_sid
+from runtime.session.adapter import bind_sid, session, unbind_sid
 
 
 @pytest.fixture(autouse=True)

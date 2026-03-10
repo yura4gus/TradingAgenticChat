@@ -16,7 +16,7 @@ from typing import Awaitable, Callable
 from chat.billing import record_billing_event, run_billed
 from chat.intent_router import resolve_context_intent, resolve_explicit_intent
 from chat.message_bus import bus
-from chat.session_adapter import session
+from runtime.session.adapter import session
 from chat.session_state import (
     KNOWN_ASSETS,
     credit_manager,

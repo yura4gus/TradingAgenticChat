@@ -4,7 +4,11 @@ Phase 3: The monolithic ``chat/handlers.py`` has been split into:
   - ``constants.py``      — STAGE_LABELS, _EXPANDED_KINDS, _PROCESS_STANDARD
   - ``state_emitters.py`` — send_widget, send_request_state, send_process_state, etc.
   - ``hydration.py``      — send_coin_state_replay, send_full_hydration
-  - ``domain.py``         — all handle_* functions, TEMPLATE_HANDLERS
+  - ``domain.py``         — TEMPLATE_HANDLERS registry (re-exports from chat/services/)
+
+Phase 3b: All handle_* functions extracted to ``chat/services/``:
+  - market_service, dashboard_service, analysis_service, trade_service,
+    portfolio_service, orders_service, summary_service
 
 Phase 6: Added ``RequestLifecycle`` state machine and ``WidgetOutput`` contract.
 

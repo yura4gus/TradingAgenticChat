@@ -23,14 +23,14 @@ from chat.handlers.constants import (
 )
 from chat.message_bus import bus
 from chat.request_lifecycle import RequestLifecycle, LifecycleStatus, TERMINAL_STATUSES
-from chat.session_adapter import session
+from runtime.session.adapter import session
 from chat.session_state import (
     KNOWN_ASSETS,  # noqa: F401 — re-exported
     credit_manager,
     mcp,
     save_coin_context,
 )
-from chat.typed_session import typed_session as ts
+from runtime.session.bindings import typed_session as ts
 from chat.widget_contracts import validate_widget_payload  # noqa: F401 — re-exported
 from credits.manager import TASK_COSTS
 from logging_config import get_logger

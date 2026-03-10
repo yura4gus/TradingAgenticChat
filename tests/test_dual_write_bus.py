@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 
 from chat.message_bus import DualWriteMessageBus, MessageBus
-from trading_chat.contracts import EventType
-from trading_chat.event_store import MemoryEventStore, reset_event_store
+from runtime.contracts import EventType
+from runtime.events.event_store import MemoryEventStore, reset_event_store
 
 
 class FakeBus(MessageBus):

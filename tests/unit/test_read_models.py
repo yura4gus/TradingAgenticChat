@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from trading_chat.contracts import EventEnvelope, EventType
-from trading_chat.event_store import MemoryEventStore
-from trading_chat.read_models import ContextReadModel, ReadModelStore
+from runtime.contracts import EventEnvelope, EventType
+from runtime.events.event_store import MemoryEventStore
+from runtime.events.read_models import ContextReadModel, ReadModelStore
 
 
 @pytest.fixture()

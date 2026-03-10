@@ -7,8 +7,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from chat.handler_context import HandlerContext, _extract_request_meta, handler_span
-from chat.session_adapter import bind_sid, session, unbind_sid
+from runtime.requests.context import HandlerContext, _extract_request_meta, handler_span
+from runtime.session.adapter import bind_sid, session, unbind_sid
 
 
 @pytest.fixture(autouse=True)

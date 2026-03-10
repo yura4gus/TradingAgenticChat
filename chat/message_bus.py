@@ -67,7 +67,7 @@ class SocketIOMessageBus(MessageBus):
         self._sio = sio
 
     def _get_sid(self) -> str | None:
-        from chat.session_adapter import get_current_sid
+        from runtime.session.adapter import get_current_sid
 
         return get_current_sid()
 
@@ -206,8 +206,8 @@ class DualWriteMessageBus(MessageBus):
         if context_id is None:
             return
         try:
-            from trading_chat.contracts import EventEnvelope, EventType
-            from trading_chat.event_store import get_event_store
+            from runtime.contracts import EventEnvelope, EventType
+            from runtime.events.event_store import get_event_store
 
             store = get_event_store()
             event = EventEnvelope(
@@ -286,7 +286,7 @@ class DualWriteMessageBus(MessageBus):
 
 def _default_context_resolver() -> str | None:
     """Resolve current context_id from session."""
-    from chat.session_adapter import session
+    from runtime.session.adapter import session
 
     asset = session.get("asset")
     if asset and hasattr(asset, "symbol"):

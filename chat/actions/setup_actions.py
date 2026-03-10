@@ -14,7 +14,7 @@ from chat.handlers import (
     send_widget,
 )
 from chat.message_bus import bus
-from chat.session_adapter import session
+from runtime.session.adapter import session
 from chat.session_state import KNOWN_ASSETS, credit_manager, template_registry
 from chat.widget_contracts import validate_widget_payload
 from logging_config import get_logger

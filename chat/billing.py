@@ -12,7 +12,7 @@ from typing import Any, Awaitable, Callable
 
 from chat.database import get_database
 from chat.message_bus import bus
-from chat.session_adapter import session
+from runtime.session.adapter import session
 from chat.session_state import credit_manager, update_profile
 from logging_config import get_logger
 from models.user_profile import SubscriptionTier, UserProfile

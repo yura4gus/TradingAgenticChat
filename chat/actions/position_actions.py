@@ -7,7 +7,7 @@ import uuid
 from chat.action_registry import registry
 from chat.handlers import send_request_state, send_widget
 from chat.message_bus import bus
-from chat.session_adapter import session
+from runtime.session.adapter import session
 from chat.session_state import mcp, save_coin_context
 from context.snapshot import build_snapshot
 from execution.financial_layer import FinancialLayer

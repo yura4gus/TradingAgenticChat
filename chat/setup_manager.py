@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     pass
 
-from chat.session_adapter import session
+from runtime.session.adapter import session
 from logging_config import get_logger
 
 logger = get_logger(__name__)
