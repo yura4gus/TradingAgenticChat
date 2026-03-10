@@ -179,8 +179,10 @@ def get_active_coin_session() -> CoinSession:
 def _sync_coin_session_to_flat(cs: CoinSession) -> None:
     """Sync CoinSession fields into flat session keys.
 
-    This backward-compatibility shim keeps existing handler code working
-    while we incrementally migrate callers to use CoinSession directly.
+    Phase 6: CoinSession is the single source of truth.
+    Only flat keys are synced (for handlers still using ``session.get("positions")``).
+    Legacy ``*_by_coin`` dicts are no longer maintained — all per-coin state
+    lives exclusively in CoinSession.
     """
     session.set("positions", cs.positions)
     session.set("last_snapshot", cs.last_snapshot)
@@ -190,29 +192,13 @@ def _sync_coin_session_to_flat(cs: CoinSession) -> None:
     session.set("flow_state", cs.flow_state)
     session.set("pipeline_summary", cs.pipeline_summary)
 
-    # Keep legacy by_coin dicts in sync for any code that still reads them
-    _sync_by_coin_dict("request_states_by_coin", cs.symbol, cs.request_state)
-    _sync_by_coin_dict("flow_states_by_coin", cs.symbol, cs.flow_state)
-    _sync_by_coin_dict("setup_states_by_coin", cs.symbol, cs.setup_state)
-    _sync_by_coin_dict("state_events_by_coin", cs.symbol, cs.state_events)
-    # Pipeline summaries are a list
-    summaries_by_coin = session.get("pipeline_summaries_by_coin", {}) or {}
-    summaries_by_coin[cs.symbol] = cs.pipeline_summaries
-    session.set("pipeline_summaries_by_coin", summaries_by_coin)
-
-
-def _sync_by_coin_dict(key: str, symbol: str, value: object) -> None:
-    """Helper to update a single by_coin dict entry."""
-    by_coin = session.get(key, {}) or {}
-    by_coin[symbol] = value
-    session.set(key, by_coin)
-
 
 def _sync_flat_to_coin_session(cs: CoinSession) -> None:
     """Capture flat session keys back into the CoinSession.
 
-    Called before saving, so any state written by legacy code (which still
-    uses flat keys) is captured into the CoinSession object.
+    Phase 6: Only captures flat keys (positions, last_snapshot, etc.)
+    that legacy handler code may still write. Per-coin state is authoritative
+    on CoinSession — no longer read from ``*_by_coin`` dicts.
     """
     active_asset: Asset | None = session.get("asset")
     is_active = bool(active_asset and active_asset.symbol == cs.symbol)
@@ -221,25 +207,6 @@ def _sync_flat_to_coin_session(cs: CoinSession) -> None:
         cs.last_snapshot = session.get("last_snapshot")
         cs.pending_plan = session.get("pending_plan")
         cs.trade_setups = session.get("trade_setups", {}) or {}
-
-    # Always sync by_coin state (handlers update these directly)
-    by_coin_keys = {
-        "request_states_by_coin": "request_state",
-        "flow_states_by_coin": "flow_state",
-        "setup_states_by_coin": "setup_state",
-    }
-    for by_coin_key, attr in by_coin_keys.items():
-        by_coin = session.get(by_coin_key, {}) or {}
-        if cs.symbol in by_coin:
-            setattr(cs, attr, by_coin[cs.symbol])
-
-    events_by_coin = session.get("state_events_by_coin", {}) or {}
-    if cs.symbol in events_by_coin:
-        cs.state_events = events_by_coin[cs.symbol]
-
-    summaries_by_coin = session.get("pipeline_summaries_by_coin", {}) or {}
-    if cs.symbol in summaries_by_coin:
-        cs.pipeline_summaries = summaries_by_coin[cs.symbol]
 
 
 async def save_coin_context(symbol: str | None = None) -> None:

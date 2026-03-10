@@ -24,7 +24,15 @@ import { useRequestTraces } from "@/hooks/useRequestTraces";
 import { useBillingState } from "@/hooks/useBillingState";
 import { useSettingsState } from "@/hooks/useSettingsState";
 import { useCoinCache } from "@/hooks/useCoinCache";
-import type { HotCommand, SetupStateItem, PipelineSummaryState } from "@/types/chat";
+import {
+  useRuntimeState,
+  serverAssetLabel as getServerAssetLabel,
+  creditsLabel as getCreditsLabel,
+  commandCosts as getCommandCosts,
+  openSetups,
+  draftSetups,
+} from "@/hooks/useRuntimeState";
+import type { HotCommand } from "@/types/chat";
 
 import { MessageBubble } from "./MessageBubble";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -103,6 +111,9 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
   // --- Derived state ---
   const stateEvents = useMemo(() => collectStateEvents(messages), [messages]);
+
+  // Phase 6: Unified runtime state from backend events
+  const runtimeState = useRuntimeState(stateEvents, activeToken || "");
   const flatMessages = useMemo(
     () => flattenMessages(messages, elements, stateEvents, userMessageAssetRef.current, activeToken || ""),
     [messages, elements, stateEvents, activeToken],
@@ -179,10 +190,11 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   useEffect(() => {
     if (!isContextSwitching) return;
     const token = (activeToken || "").toUpperCase();
-    if (token && settings.serverAssetLabel.toUpperCase().startsWith(token)) {
+    const runtimeAssetLabel = getServerAssetLabel(runtimeState);
+    if (token && runtimeAssetLabel.toUpperCase().startsWith(token)) {
       setIsContextSwitching(false);
     }
-  }, [activeToken, isContextSwitching, settings.serverAssetLabel]);
+  }, [activeToken, isContextSwitching, runtimeState]);
 
   useEffect(() => {
     if (!isContextSwitching) return;
@@ -410,10 +422,13 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     [apiClient, sessionId, pushLocalUserBubble, activeToken, trackOutboundUserMessage],
   );
 
+  // Phase 6: Derive command costs from runtime state
+  const runtimeCommandCosts = useMemo(() => getCommandCosts(runtimeState), [runtimeState]);
+
   const hotCommands = useMemo(
     (): HotCommand[] => {
       const hint = (command: string, fallback: number): string => {
-        const cost = typeof billing.commandCosts[command] === "number" ? billing.commandCosts[command] : fallback;
+        const cost = typeof runtimeCommandCosts[command] === "number" ? runtimeCommandCosts[command] : fallback;
         if (cost <= 0) return "Free";
         return cost === 1 ? "1 credit" : `${cost} credits`;
       };
@@ -429,7 +444,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
         { id: "status", label: "Status", value: "status", costHint: hint("status", 0) },
       ];
     },
-    [billing.commandCosts],
+    [runtimeCommandCosts],
   );
 
   const askActionButtons = useMemo(() => {
@@ -444,32 +459,13 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     return askBtns;
   }, [actions, askUser]);
 
-  const setupState = useMemo(() => {
-    const active = (activeToken || "").toUpperCase();
-    const latest = [...stateEvents].reverse().find(
-      (ev) =>
-        ev.event === "setup_state" &&
-        (!active || !String(ev.assetSymbol || "") || String(ev.assetSymbol || "").toUpperCase() === active),
-    );
-    const setups = Array.isArray(latest?.setups) ? (latest?.setups as SetupStateItem[]) : [];
-    const safeSetups = setups.filter((s) => typeof s?.planId === "string" && s.planId.length > 0);
-    const sorted = [...safeSetups].sort(
-      (a, b) => Date.parse(a.updatedAt || a.createdAt || "") - Date.parse(b.updatedAt || b.createdAt || ""),
-    );
-    const open = sorted.filter((s) => !["cancelled", "expired"].includes(s.status));
-    const drafts = setups.filter((s) => s.status === "draft");
-    return { setups: sorted, open, drafts };
-  }, [stateEvents, activeToken]);
+  // Phase 6: Setup state and pipeline summary from unified runtime state
+  const setupState = useMemo(() => ({
+    open: openSetups(runtimeState),
+    drafts: draftSetups(runtimeState),
+  }), [runtimeState]);
 
-  const pipelineSummary = useMemo(() => {
-    const active = (activeToken || "").toUpperCase();
-    const latest = [...stateEvents].reverse().find(
-      (ev) =>
-        ev.event === "pipeline_run_summary" &&
-        (!active || !String(ev.assetSymbol || "") || String(ev.assetSymbol || "").toUpperCase() === active),
-    );
-    return (latest as PipelineSummaryState | undefined) || null;
-  }, [stateEvents, activeToken]);
+  const pipelineSummary = runtimeState.pipelineSummary;
 
   const commandsBusy = loading || !!pendingRequest;
   const hasStarted = visibleMessages.some((m) => m.type === "user_message");
@@ -550,8 +546,8 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
             </span>
           )}
           {!compact && tokenCount > 0 && <span className="rx-chat__tokens">{tokenCount} tokens</span>}
-          <span className="rx-chat__server-asset" title="Server-side asset context">Server: {settings.serverAssetLabel}</span>
-          <span className="rx-chat__credits" title="Credit balance">Credits: {billing.creditsLabel}</span>
+          <span className="rx-chat__server-asset" title="Server-side asset context">Server: {getServerAssetLabel(runtimeState)}</span>
+          <span className="rx-chat__credits" title="Credit balance">Credits: {getCreditsLabel(runtimeState)}</span>
           {!compact && billing.billingLedger.length > 0 && (
             <div className="rx-chat__billing" title="Recent billing events">
               <span className="rx-chat__billing-title">Billing</span>
@@ -578,8 +574,8 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
                 profileMeta={settings.profileMeta}
                 llmMeta={settings.llmMeta}
                 activeToken={activeToken}
-                serverAssetLabel={settings.serverAssetLabel}
-                creditsLabel={billing.creditsLabel}
+                serverAssetLabel={getServerAssetLabel(runtimeState)}
+                creditsLabel={getCreditsLabel(runtimeState)}
                 billingPanelOpen={billing.billingPanelOpen}
                 onToggleBilling={() => billing.setBillingPanelOpen((v) => !v)}
                 onResetProfile={() => { settings.setSettingsOpen(false); handleSend("reset profile"); }}
