@@ -671,3 +671,13 @@
     text-decoration: underline;
   }
 }
+
+// #8: Bottom-line outcome summary
+.rx-record__outcome {
+  @include text-xs-regular;
+  color: var(--rx-gray-text);
+  padding: 4px 8px 6px 22px;
+  line-height: 1.4;
+  opacity: 0.9;
+  border-top: 1px solid rgba($border-subtle, 0.5);
+}

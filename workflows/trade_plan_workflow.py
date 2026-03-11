@@ -139,6 +139,11 @@ async def _run_trade_plan_body(
         actions,
     )
     await send_setup_state(asset.symbol)
-    await flow.finish("Trade setup ready")
+
+    # #8: Deterministic outcome from trade plan
+    from chat.outcome_builder import build_trade_plan_outcome
+    outcome = build_trade_plan_outcome(asset.symbol, plan)
+
+    await flow.finish("Trade setup ready", outcome=outcome)
 
     return TradePlanResult(success=True, plan=plan, plan_id=plan.plan_id)

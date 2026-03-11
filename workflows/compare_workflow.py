@@ -81,5 +81,6 @@ async def run_compare(
             # Step 3: Generate LLM summary
             await generate_and_send_summary(mcp, "COMPARE", symbol, {"conclusion": data.conclusion})
 
-            await flow.finish("Comparison complete")
+            outcome = data.conclusion[:200] if data.conclusion else f"{symbol} comparison complete."
+            await flow.finish("Comparison complete", outcome=outcome)
             return CompareResult(success=True, conclusion=data.conclusion)

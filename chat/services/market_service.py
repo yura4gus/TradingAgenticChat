@@ -47,7 +47,9 @@ async def handle_sentiment(asset: Asset, profile: UserProfile, params: dict):
                 if summary:
                     await bus.send_message(summary)
 
-            await flow.finish("Market mood ready")
+            # #8: Deterministic outcome
+            from chat.outcome_builder import build_sentiment_outcome
+            await flow.finish("Market mood ready", outcome=build_sentiment_outcome(token, card))
 
 
 async def handle_whale_tracker(asset: Asset, profile: UserProfile, params: dict):
@@ -69,7 +71,9 @@ async def handle_whale_tracker(asset: Asset, profile: UserProfile, params: dict)
                 if summary:
                     await bus.send_message(summary)
 
-            await flow.finish("Whale tracker ready")
+            # #8: Deterministic outcome
+            from chat.outcome_builder import build_whale_outcome
+            await flow.finish("Whale tracker ready", outcome=build_whale_outcome(asset.symbol, card))
 
 
 async def handle_token_safety(asset: Asset, profile: UserProfile, params: dict):
@@ -113,7 +117,10 @@ async def handle_token_safety(asset: Asset, profile: UserProfile, params: dict):
                     batch.add_note(summary)
 
             await batch.send(actions=actions)
-            await flow.finish("Token safety ready")
+
+            # #8: Deterministic outcome
+            from chat.outcome_builder import build_token_safety_outcome
+            await flow.finish("Token safety ready", outcome=build_token_safety_outcome(token, card))
 
 
 async def handle_narrative(asset: Asset, profile: UserProfile, params: dict):
@@ -158,4 +165,4 @@ async def handle_btc_analysis(asset: Asset, profile: UserProfile, params: dict):
                 if summary:
                     await bus.send_message(summary)
 
-            await flow.finish("Analysis ready")
+            await flow.finish("Analysis ready", outcome=f"{symbol} comprehensive analysis ready.")

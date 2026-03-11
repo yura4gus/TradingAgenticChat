@@ -546,11 +546,16 @@ async def emit_request_record(
     source_tracker: Any | None,
     widgets_built: list[str],
     start_time: float,
+    *,
+    outcome: str = "",
 ) -> None:
     """Build and emit a unified RequestRecord from a completed ProcessFlow.
 
     This is called by FlowEmitter.finish() / .fail() to create the
     inspectable process trail that persists in chat history.
+
+    Args:
+        outcome: #8 — Interpretive bottom-line summary (deterministic).
     """
     import time as _time
 
@@ -658,7 +663,7 @@ async def emit_request_record(
         duration_ms=duration_ms,
         stage_durations_ms=stage_durations,
         completion_summary=flow.completion_summary or "",
-        final_outcome=flow.completion_summary or "",
+        final_outcome=outcome or "",
     )
 
     # Emit to frontend

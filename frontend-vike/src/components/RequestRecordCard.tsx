@@ -183,6 +183,11 @@ export function RequestRecordCard({ record, defaultExpanded = false }: RequestRe
           )}
         </div>
       )}
+
+      {/* #8: Bottom-line summary — always visible when available */}
+      {record.finalOutcome && (
+        <div className="rx-record__outcome">{record.finalOutcome}</div>
+      )}
     </div>
   );
 }

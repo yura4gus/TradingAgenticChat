@@ -163,6 +163,11 @@ async def run_dashboard(
                 summary_text = f"Dashboard loaded. **{persona}** is ready to generate a setup."
 
             widgets_built = len([wt for wt in DASHBOARD_ORDER if run.widget_payloads.get(wt)])
-            await flow.finish(f"{widgets_built} widgets built")
+
+            # #8: Deterministic bottom-line outcome from widget data
+            from chat.outcome_builder import build_dashboard_outcome
+            outcome = build_dashboard_outcome(symbol, run.widget_payloads)
+
+            await flow.finish(f"{widgets_built} widgets built", outcome=outcome)
 
             return DashboardResult(success=True, summary_text=summary_text)
