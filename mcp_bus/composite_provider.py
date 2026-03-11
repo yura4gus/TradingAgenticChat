@@ -183,31 +183,22 @@ _DEMO_ASSET_DATA: dict[str, dict] = {
 }
 
 _DEFAULT_ASSET = {
-    "price": 100,
-    "sentiment": 5,
-    "dominance": 1,
+    "price": 0,
+    "sentiment": 0,
+    "dominance": 0,
     "rsi": 50,
     "mood": 50,
-    "mood_label": "Neutral",
+    "mood_label": "N/A",
     "levels": [
-        KeyLevel(price=105, label="R1", level_type="resistance"),
-        KeyLevel(price=100, label="Current", level_type="current"),
-        KeyLevel(price=95, label="S1", level_type="support"),
+        KeyLevel(price=0, label="No data available", level_type="current"),
     ],
     "scenarios": [
         Scenario(
-            name="Base",
-            probability_pct=60,
-            emoji="chart_with_upwards_trend",
-            description="Range-bound",
+            name="N/A",
+            probability_pct=100,
+            emoji="warning",
+            description="No live data — demo placeholder",
         ),
-        Scenario(
-            name="Bear",
-            probability_pct=20,
-            emoji="chart_with_downwards_trend",
-            description="Breakdown risk",
-        ),
-        Scenario(name="Bull", probability_pct=20, emoji="rocket", description="Breakout potential"),
     ],
 }
 
@@ -230,7 +221,26 @@ class CompositeProvider(BaseProvider):
         if llm_result:
             return llm_result
 
-        d = _DEMO_ASSET_DATA.get(asset.upper(), _DEFAULT_ASSET)
+        asset_upper = asset.upper()
+        is_known_demo = asset_upper in _DEMO_ASSET_DATA
+        d = _DEMO_ASSET_DATA.get(asset_upper, _DEFAULT_ASSET)
+        if not is_known_demo:
+            logger.warning(
+                "No demo data for %s — returning placeholder",
+                asset_upper,
+                extra={"event": "demo_data_placeholder", "asset": asset_upper},
+            )
+        else:
+            logger.info(
+                "Returning demo data for %s (no live provider available)",
+                asset_upper,
+                extra={"event": "demo_data_fallback", "asset": asset_upper},
+            )
+        updated_ago = (
+            "demo — static sample data, not real-time"
+            if is_known_demo
+            else "demo — no data available for this asset"
+        )
         return BtcAnalysisCard(
             asset=asset,
             current_price=d["price"],
@@ -241,7 +251,7 @@ class CompositeProvider(BaseProvider):
             mood_label=d["mood_label"],
             key_levels=d["levels"],
             scenarios=d["scenarios"],
-            meta=CardMeta(confidence=25, updated_ago="demo — no live data", data_source="demo"),
+            meta=CardMeta(confidence=10 if not is_known_demo else 25, updated_ago=updated_ago, data_source="demo"),
         )
 
     async def get_portfolio_analysis(self, user_id: str) -> PortfolioAnalysisCard:
@@ -252,6 +262,10 @@ class CompositeProvider(BaseProvider):
         if llm_result:
             return llm_result
 
+        logger.info(
+            "Returning demo portfolio data (no live provider available)",
+            extra={"event": "demo_data_fallback", "asset": "PORTFOLIO"},
+        )
         return PortfolioAnalysisCard(
             total_value_usd=47_230,
             mtd_change_pct=12.4,
@@ -272,7 +286,7 @@ class CompositeProvider(BaseProvider):
                     action="Reduce ETH by 3%", reason="Add SOL (lower correlation)"
                 ),
             ],
-            meta=CardMeta(confidence=25, updated_ago="demo — no live data", data_source="demo"),
+            meta=CardMeta(confidence=25, updated_ago="demo — static sample data, not real-time", data_source="demo"),
         )
 
     async def get_auto_widgets(self, asset: str) -> dict:

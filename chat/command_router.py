@@ -194,14 +194,16 @@ async def route_command(
             if target_asset.symbol != asset.symbol:
                 request_meta = {**request_meta, "__asset_symbol": target_asset.symbol}
 
+        # AST-1: Handlers in _ASSET_EXTRACT_ROUTES use target_asset (text-extracted),
+        # others use the session asset.
         handler_map: dict[str, Callable[..., Awaitable[None]]] = {
             "help":          lambda: dispatch_help(
                 asset, send_widget, send_request_state, request_kind, request_id, render_command_catalog_html,
             ),
             "dashboard":     lambda: handle_dashboard(asset, profile, request_meta),
-            "analyze":       lambda: handle_btc_analysis(asset, profile, request_meta),
-            "snapshot":      lambda: handle_analyze(asset, profile, request_meta),
-            "trade_plan":    lambda: handle_trade_plan(asset, profile, request_meta),
+            "analyze":       lambda: handle_btc_analysis(target_asset, profile, request_meta),
+            "snapshot":      lambda: handle_analyze(target_asset, profile, request_meta),
+            "trade_plan":    lambda: handle_trade_plan(target_asset, profile, request_meta),
             "status":        lambda: handle_status(request_meta),
             "orders":        lambda: handle_orders_status(asset, params=request_meta),
             "settings":      lambda: dispatch_settings(
@@ -215,14 +217,14 @@ async def route_command(
             "credits":       lambda: dispatch_credits(
                 profile, asset, send_request_state, request_kind, request_id,
             ),
-            "ideas":         lambda: handle_trade_ideas(asset, profile, request_meta),
-            "compare":       lambda: handle_compare(asset, profile, request_meta),
-            "risk":          lambda: handle_risk_warning(asset, profile, request_meta),
+            "ideas":         lambda: handle_trade_ideas(target_asset, profile, request_meta),
+            "compare":       lambda: handle_compare(target_asset, profile, request_meta),
+            "risk":          lambda: handle_risk_warning(target_asset, profile, request_meta),
             "audit":         lambda: handle_decision_trace(asset, profile, request_meta),
             "model":         lambda: handle_model_info(request_meta),
-            "market_mood":   lambda: handle_sentiment(asset, profile, request_meta),
-            "whale_tracker": lambda: handle_whale_tracker(asset, profile, request_meta),
-            "daily_alpha":   lambda: handle_daily_alpha(asset, profile, request_meta),
+            "market_mood":   lambda: handle_sentiment(target_asset, profile, request_meta),
+            "whale_tracker": lambda: handle_whale_tracker(target_asset, profile, request_meta),
+            "daily_alpha":   lambda: handle_daily_alpha(target_asset, profile, request_meta),
             "token_safety":  lambda: handle_token_safety(target_asset, profile, request_meta),
         }
 
