@@ -92,10 +92,54 @@ except Exception:
     logger.debug("v2 gateway not mounted (optional)")
 
 
-# Health endpoint
+# Health endpoints
 @app.get("/health")
 async def health():
     return {"status": "ok"}
+
+
+@app.get("/health/ready")
+async def health_ready():
+    """Deep readiness check — verifies Redis, storage backend, and MCP connectivity."""
+    checks: dict[str, str] = {}
+
+    # Check storage backend (Redis or Memory)
+    try:
+        from runtime.session.state import _backend
+
+        if hasattr(_backend, "_redis"):
+            await _backend._redis.ping()
+            checks["redis"] = "ok"
+        else:
+            checks["storage"] = "memory (ok)"
+    except Exception as e:
+        checks["redis"] = f"error: {str(e)[:100]}"
+
+    # Check MCP availability
+    try:
+        from runtime.session.state import mcp
+
+        checks["mcp"] = "ok" if mcp else "not configured"
+    except Exception as e:
+        checks["mcp"] = f"error: {str(e)[:100]}"
+
+    # Check LLM provider availability
+    try:
+        from llm.provider import create_provider
+
+        provider = create_provider()
+        checks["llm"] = f"ok ({provider.name})"
+    except Exception as e:
+        checks["llm"] = f"error: {str(e)[:100]}"
+
+    all_ok = all("error" not in v for v in checks.values())
+    status_code = 200 if all_ok else 503
+    from starlette.responses import JSONResponse
+
+    return JSONResponse(
+        {"status": "ready" if all_ok else "degraded", "checks": checks},
+        status_code=status_code,
+    )
 
 
 # Chat profiles endpoint (replaces @cl.set_chat_profiles)

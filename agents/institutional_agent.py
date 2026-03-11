@@ -6,11 +6,9 @@ Suitable for portfolio-scale allocations with long-term thesis.
 
 from __future__ import annotations
 
-import uuid
-
 from agents.base import BaseAgent
 from context.snapshot import ContextSnapshot
-from models.trade_plan import EntryOrder, OrderSide, TakeProfitLevel, TradePlan
+from models.trade_plan import EntryOrder, OrderSide, TakeProfitLevel
 from models.user_profile import UserProfile
 
 
@@ -30,18 +28,12 @@ Institutional specific rules:
 - Consider on-chain accumulation/distribution cycles
 """
 
-    def _demo_plan(self, snapshot: ContextSnapshot, profile: UserProfile) -> TradePlan:
+    def _demo_plan(self, snapshot, profile):
         p = self._base_plan_params(snapshot, profile)
         price, atr, side = p["price"], p["atr"], p["side"]
         supports, resistances = p["supports"], p["resistances"]
-
-        # Institutional: wide stops, 3-tranche DCA
+        indicators = p["indicators"]
         stop_distance = atr * 4.0
-        position_size = p["risk_amount"] / stop_distance if stop_distance > 0 else 0
-        allocation_pct = min(
-            (position_size * price / p["portfolio_value"]) * 100,
-            profile.risk_config.max_position_size_pct,
-        )
 
         if side == OrderSide.BUY:
             entry1 = price * 0.99
@@ -64,31 +56,21 @@ Institutional specific rules:
                 supports[2] if len(supports) > 2 else price * 0.55,
             ]
 
-        avg_entry = entry1 * 0.4 + entry2 * 0.35 + entry3 * 0.25
-        actual_stop_dist = abs(avg_entry - stop)
-        rr = abs(tp_prices[-1] - avg_entry) / actual_stop_dist if actual_stop_dist > 0 else 0
-        indicators = snapshot.technical.get("indicators", {})
-
-        return TradePlan(
-            plan_id=str(uuid.uuid4()),
-            snapshot_id=snapshot.snapshot_id,
-            asset=snapshot.asset,
-            side=side,
+        return self._template_demo_plan(
+            snapshot, profile,
+            atr_multiplier=4.0,
             timeframe="1M",
-            allocation_pct=round(allocation_pct, 2),
-            allocation_risk_units=round(p["risk_pct"], 2),
             entries=[
                 EntryOrder(price=round(entry1, 2), size_pct=40.0),
                 EntryOrder(price=round(entry2, 2), size_pct=35.0),
                 EntryOrder(price=round(entry3, 2), size_pct=25.0),
             ],
-            stop_loss=round(stop, 2),
+            stop=round(stop, 2),
             take_profits=[
                 TakeProfitLevel(price=round(tp_prices[0], 2), close_pct=30.0, label="TP1"),
                 TakeProfitLevel(price=round(tp_prices[1], 2), close_pct=35.0, label="TP2"),
                 TakeProfitLevel(price=round(tp_prices[2], 2), close_pct=35.0, label="TP3"),
             ],
-            expected_rr=round(rr, 2),
             thesis=(
                 f"Institutional {'accumulation' if side == OrderSide.BUY else 'distribution'} "
                 f"on {snapshot.asset}. Macro cycle: {p['trend']}. "

@@ -118,6 +118,11 @@ export function useChatSession() {
 
       socketRef.current = socket;
 
+      // F-19: Set max listeners to prevent EventEmitter warnings (14 listeners registered)
+      if (typeof socket.setMaxListeners === "function") {
+        socket.setMaxListeners(20);
+      }
+
       // All handlers delegate to handlersRef.current for latest state
       socket.on("connect", () => {
         handlersRef.current.setConnected(true);

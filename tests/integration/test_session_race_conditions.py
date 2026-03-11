@@ -351,11 +351,11 @@ def test_save_coin_context_not_called_on_progress_update(store):
     sys.modules.pop("chat.handlers", None)
     sys.modules.pop("runtime.session.state", None)
     handlers = importlib.import_module("chat.handlers")
-    state_emitters = importlib.import_module("chat.handlers.state_emitters")
+    request_emitter = importlib.import_module("chat.handlers.request_emitter")
 
     store["asset"] = SimpleNamespace(symbol="ETH")
 
-    state_emitters.save_coin_context = AsyncMock()
+    request_emitter.save_coin_context = AsyncMock()
 
     asyncio.run(
         handlers.send_request_state(
@@ -367,7 +367,7 @@ def test_save_coin_context_not_called_on_progress_update(store):
     )
 
     # save_coin_context should NOT be called for in_progress
-    state_emitters.save_coin_context.assert_not_awaited()
+    request_emitter.save_coin_context.assert_not_awaited()
 
 
 def test_save_coin_context_called_on_done_status(store):
@@ -375,11 +375,11 @@ def test_save_coin_context_called_on_done_status(store):
     sys.modules.pop("chat.handlers", None)
     sys.modules.pop("runtime.session.state", None)
     handlers = importlib.import_module("chat.handlers")
-    state_emitters = importlib.import_module("chat.handlers.state_emitters")
+    request_emitter = importlib.import_module("chat.handlers.request_emitter")
 
     store["asset"] = SimpleNamespace(symbol="ETH")
 
-    state_emitters.save_coin_context = AsyncMock()
+    request_emitter.save_coin_context = AsyncMock()
 
     asyncio.run(
         handlers.send_request_state(
@@ -390,7 +390,7 @@ def test_save_coin_context_called_on_done_status(store):
         )
     )
 
-    state_emitters.save_coin_context.assert_awaited_once_with("ETH")
+    request_emitter.save_coin_context.assert_awaited_once_with("ETH")
 
 
 # ---------------------------------------------------------------------------
