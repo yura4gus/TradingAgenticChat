@@ -45,7 +45,7 @@ import { TokenTabs } from "./TokenTabs";
 import { Sidebar } from "./Sidebar";
 import { WelcomeScreen } from "./WelcomeScreen";
 import { MenuIcon } from "./MenuIcon";
-import { RequestTraceCardView, LiveIndicator } from "./RequestTraceCard";
+import { RequestTraceCardView } from "./RequestTraceCard";
 import { ProcessFlowCard } from "./ProcessFlowCard";
 import { RequestRecordCard } from "./RequestRecordCard";
 import { SettingsPanel } from "./SettingsPanel";
@@ -700,9 +700,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
               onRestart={handleRestartTrace}
             />
           )}
-          {!processFlow && traces.activeRequestTrace && traces.showBottomLiveIndicator && (
-            <LiveIndicator trace={traces.activeRequestTrace} />
-          )}
+          {/* #1: Legacy LiveIndicator removed — V2 ProcessFlowCard covers live state */}
 
           {askUser && askUser.spec.type === "action" && askActionButtons.length > 0 && (
             <div className="rx-chat__actions">

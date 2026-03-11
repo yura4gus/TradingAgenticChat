@@ -92,6 +92,12 @@ function DoneFlowCard({ flow }: { flow: ProcessFlowState }) {
   const title = flow.completionHeader || flow.taskHeader;
   const steps = flow.completedSteps;
 
+  // #2: Show compact meta summary when no RequestRecordCard is available
+  const metaParts: string[] = [];
+  if (steps.length > 0) metaParts.push(`${steps.length} step${steps.length > 1 ? "s" : ""}`);
+  if (flow.completionSummary) metaParts.push(flow.completionSummary);
+  const metaLine = metaParts.join(" \u00b7 ");
+
   return (
     <div
       className="rx-process-flow rx-process-flow--done"
@@ -101,7 +107,10 @@ function DoneFlowCard({ flow }: { flow: ProcessFlowState }) {
       <div className="rx-process-flow__head">
         <span className="rx-process-flow__dot rx-process-flow__dot--done" />
         <span className="rx-process-flow__title">{title}</span>
-        <span className="rx-process-flow__status">Complete</span>
+        {metaLine
+          ? <span className="rx-process-flow__count">{metaLine}</span>
+          : <span className="rx-process-flow__status">Complete</span>
+        }
       </div>
       {steps.length > 0 && (
         <ul className="rx-process-flow__steps">

@@ -507,16 +507,33 @@ async def emit_process_step_event(flow: Any) -> None:
     _buffer_state_event(asset_symbol, payload)
     await bus.send_state(payload)
 
-    # --- Update request lifecycle state ---
-    if asset_symbol and flow.request_id and flow.status in ("done", "stopped"):
+    # #2/#7: Request lifecycle completion is now handled by
+    # complete_request_lifecycle() AFTER request_record emission.
+    # This ensures the record is emitted before cleanup.
+
+
+# ---------------------------------------------------------------------------
+# Request lifecycle completion (#2/#7)
+# ---------------------------------------------------------------------------
+
+
+async def complete_request_lifecycle(request_id: str, asset_symbol: str) -> None:
+    """Mark request as completed in the CoinSession and persist.
+
+    Must be called AFTER emit_request_record() to ensure the record
+    is persisted before intermediate events are cleaned up.
+    """
+    resolved = (asset_symbol or "").upper()
+    if not resolved or not request_id:
+        return
+    try:
         from runtime.session.state import get_coin_session
 
-        cs = get_coin_session(asset_symbol)
-        cs.complete_request(flow.request_id)
-        try:
-            await save_coin_context(asset_symbol)
-        except Exception:
-            logger.debug("Failed to persist coin context for %s", asset_symbol)
+        cs = get_coin_session(resolved)
+        cs.complete_request(request_id)
+        await save_coin_context(resolved)
+    except Exception:
+        logger.debug("Failed to complete request lifecycle for %s/%s", resolved, request_id)
 
 
 # ---------------------------------------------------------------------------

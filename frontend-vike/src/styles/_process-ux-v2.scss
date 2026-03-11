@@ -345,8 +345,28 @@
   &:hover { color: $base-weak; }
 }
 
+// #1: Done state — static, no live/active animations
 .rx-process-flow--done {
   opacity: 0.85;
+
+  .rx-process-flow__dot,
+  .rx-process-flow__step-mark,
+  .rx-process-flow__step-label,
+  .rx-process-flow__live-dot {
+    animation: none !important;
+    -webkit-text-fill-color: initial;
+  }
+
+  .rx-process-flow__step-label {
+    background: none;
+    -webkit-background-clip: initial;
+    background-clip: initial;
+  }
+
+  // Restore dot backgrounds after animation reset
+  .rx-process-flow__dot--done { background: $success-strong; }
+  .rx-process-flow__dot--failed { background: $critic-strong; }
+  .rx-process-flow__dot--stopped { background: $warning-strong; }
 }
 
 .rx-process-flow--bottom {

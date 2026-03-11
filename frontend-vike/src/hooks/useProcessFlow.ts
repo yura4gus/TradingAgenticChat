@@ -34,7 +34,20 @@ function reduceProcessFlow(
 
   // Track flows by requestId — last event wins
   const flows = new Map<string, ProcessFlowState>();
+  // #1: Track terminal requestIds so stale active events after done are ignored
+  const terminalIds = new Set<string>();
   let hasV2Events = false;
+
+  // Pre-scan: collect all requestIds that reached a terminal state
+  for (const ev of stateEvents) {
+    if (ev.event === "process_step") {
+      const rid = String(ev.requestId || "");
+      const status = String(ev.overallStatus || "");
+      if (rid && (status === "done" || status === "failed" || status === "stopped")) {
+        terminalIds.add(rid);
+      }
+    }
+  }
 
   for (const ev of stateEvents) {
     if (ev.isHydration) continue;
@@ -47,6 +60,13 @@ function reduceProcessFlow(
       hasV2Events = true;
       const requestId = String(ev.requestId || "");
       if (!requestId) continue;
+
+      const overallStatus = (ev.overallStatus as ProcessFlowState["overallStatus"]) || "active";
+
+      // #1: Drop stale active events for requests that already reached terminal state
+      if (overallStatus === "active" && terminalIds.has(requestId)) {
+        continue;
+      }
 
       const step = ev.step as ProcessStepPayload | null;
       const completedSteps = Array.isArray(ev.completedSteps)
@@ -64,7 +84,7 @@ function reduceProcessFlow(
         activeStep: step || null,
         completedSteps,
         agentsActive,
-        overallStatus: (ev.overallStatus as ProcessFlowState["overallStatus"]) || "active",
+        overallStatus,
         completionSummary: ev.completionSummary ? String(ev.completionSummary) : null,
         completionHeader: ev.completionHeader ? String(ev.completionHeader) : null,
         anchorMessageId,
@@ -133,9 +153,11 @@ function reduceProcessFlow(
 
   if (flows.size === 0) return null;
 
-  // Return the most recent flow (prefer active over done)
+  // #1: Return the most recent flow. Only prefer an active flow if it belongs
+  // to a *different* requestId than a terminal one (i.e. a genuinely new request).
+  // For the *same* requestId, done always wins over stale active (handled above).
   const all = Array.from(flows.values());
-  const activeFlows = all.filter((f) => f.overallStatus === "active" || f.overallStatus === "stopped");
+  const activeFlows = all.filter((f) => f.overallStatus === "active");
   if (activeFlows.length > 0) {
     return activeFlows[activeFlows.length - 1];
   }
