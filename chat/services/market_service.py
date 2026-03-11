@@ -142,7 +142,8 @@ async def handle_narrative(asset: Asset, profile: UserProfile, params: dict):
                 if summary:
                     await bus.send_message(summary)
 
-            await flow.finish("Narrative pulse ready")
+            from chat.outcome_builder import build_narrative_outcome
+            await flow.finish("Narrative pulse ready", outcome=build_narrative_outcome(asset.symbol, card))
 
 
 async def handle_btc_analysis(asset: Asset, profile: UserProfile, params: dict):

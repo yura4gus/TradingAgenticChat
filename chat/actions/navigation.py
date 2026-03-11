@@ -231,36 +231,8 @@ async def on_hot_command(action):
         _log_action_intent(command, "status", "handle_status")
         await handle_status(params)
         return
-    if command == "model":
-        request_id, params = _action_request_meta("model", asset.symbol)
-        _log_action_intent(command, "model", "handle_model_info")
-        await handle_model_info(params)
-        return
-    if command == "reset profile":
-        request_id, params = _action_request_meta("profiling", asset.symbol)
-        _log_action_intent(command, "reset_profile", "run_onboarding")
-        await send_request_state(
-            "Preparing profile",
-            progress=35,
-            request_kind="profiling",
-            request_id=request_id,
-            asset_symbol=asset.symbol,
-        )
-        profile = await run_onboarding()
-        await update_profile(profile)
-        await send_profile_state(profile)
-        await send_credits_state(profile)
-        profile_html = render_profile_update_html(profile)
-        await send_widget(profile_html, "PROFILE_UPDATE")
-        await send_request_state(
-            "Done",
-            status="done",
-            progress=100,
-            request_kind="profiling",
-            request_id=request_id,
-            asset_symbol=asset.symbol,
-        )
-        return
+    # "model" and "reset profile" removed from hot actions (UX Polish #7).
+    # They remain accessible via help/commands catalog and template routing.
 
     _log_action_intent(command, "unknown", "on_hot_command")
 

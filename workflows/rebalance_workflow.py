@@ -75,5 +75,6 @@ async def run_rebalance(
                     "Execution via OKX DEX — coming in next release."
                 )
 
-            await flow.finish("Rebalance complete")
+            from chat.outcome_builder import build_rebalance_outcome
+            await flow.finish("Rebalance complete", outcome=build_rebalance_outcome(asset.symbol, card))
             return RebalanceResult(success=True, has_suggestions=has_suggestions)

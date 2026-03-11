@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 
+from activities.llm_summary import generate_and_send_summary
 from activities.process_flow import process_flow
 from chat.billing import run_billed
 from chat.handlers.state_emitters import (
@@ -54,7 +55,7 @@ async def handle_status(params: dict | None = None):
                     context="no active positions",
                 )
                 await bus.send_message("No active positions for this asset.")
-                await flow.finish("No positions")
+                await flow.finish("No positions", outcome="No active positions.")
                 return
 
             await send_flow_state(
@@ -72,7 +73,13 @@ async def handle_status(params: dict | None = None):
                 await send_widget(html, "POSITION_STATUS", position.asset)
                 await flow.complete(step_id, widget_type="POSITION_STATUS")
 
-            await flow.finish(f"{len(items)} positions shown")
+            await generate_and_send_summary(mcp, "POSITION_STATUS", symbol, {
+                "count": len(items),
+                "assets": [getattr(p, "asset", "") for _, p in items],
+            })
+
+            from chat.outcome_builder import build_status_outcome
+            await flow.finish(f"{len(items)} positions shown", outcome=build_status_outcome(positions))
 
 
 async def handle_global_feed(params: dict | None = None):
@@ -103,8 +110,7 @@ async def handle_global_feed(params: dict | None = None):
                     await bus.send_message(
                         f"**SETUP** — {card.asset} {card.side} — {item['age']}\n\n"
                         f'"{card.thesis_short}"\n'
-                        f"Entry: ${card.entry_price:,.0f} | SL: {card.sl_pct}%\n"
-                        f"Conf: {card.confidence}"
+                        f"Entry: ${card.entry_price:,.0f} | SL: {card.sl_pct}%"
                     )
 
                 await flow.complete(step_id)
@@ -122,7 +128,14 @@ async def handle_global_feed(params: dict | None = None):
 
             if actions:
                 await bus.ask_action("Apply setup to order panel?", actions)
-            await flow.finish(f"{total} feed items shown")
+
+            await generate_and_send_summary(mcp, "GLOBAL_FEED", "", {
+                "total_items": total,
+                "types": [item["type"] for item in feed_items],
+            })
+
+            from chat.outcome_builder import build_feed_outcome
+            await flow.finish(f"{total} feed items shown", outcome=build_feed_outcome(feed_items))
 
 
 async def handle_model_info(params: dict | None = None):
@@ -132,7 +145,7 @@ async def handle_model_info(params: dict | None = None):
             await flow.step("snapshot")
             await send_llm_state()
             await flow.complete("snapshot")
-            await flow.finish("Model info ready")
+            await flow.finish("Model info ready", outcome="LLM provider info displayed.")
 
 
 async def handle_natural_language(
@@ -311,7 +324,7 @@ async def handle_natural_language(
                     if answer:
                         await bus.send_message(answer)
                         await flow.complete("reviewing")
-                        await flow.finish("Follow-up ready")
+                        await flow.finish("Follow-up ready", outcome=f"{target_asset.symbol} follow-up answered.")
                         return
 
                 await bus.send_message(
@@ -319,7 +332,7 @@ async def handle_natural_language(
                     "Try a direct action like `orders ETH`, `modify plan`, `cancel all ETH`, or `plan`."
                 )
                 await flow.complete("reviewing")
-                await flow.finish("Follow-up ready")
+                await flow.finish("Follow-up ready", outcome="Could not map to a direct command.")
 
 
 async def handle_profiling(asset: Asset, profile: UserProfile, params: dict):
@@ -338,7 +351,7 @@ async def handle_profiling(asset: Asset, profile: UserProfile, params: dict):
             html = _render_profile(new_profile)
             await send_widget(html, "PROFILE_UPDATE")
             await flow.complete("analyzing", widget_type="PROFILE_UPDATE")
-            await flow.finish("Profile ready")
+            await flow.finish("Profile ready", outcome="Trading profile updated.")
 
 
 async def handle_profile_recast(asset: Asset, profile: UserProfile, params: dict):

@@ -75,7 +75,9 @@ async def handle_orders_status(asset, profile: UserProfile = None, params: dict 
                 symbol,
                 orders.__dict__ if hasattr(orders, "__dict__") else {},
             )
-            await flow.finish("Orders status ready")
+
+            from chat.outcome_builder import build_orders_outcome
+            await flow.finish("Orders status ready", outcome=build_orders_outcome(symbol, orders))
 
 
 async def handle_decision_trace(asset, profile: UserProfile = None, params: dict = None):
@@ -121,7 +123,9 @@ async def handle_decision_trace(asset, profile: UserProfile = None, params: dict
             await flow.complete("summary", widget_type="DECISION_TRACE")
 
             await generate_and_send_summary(mcp, "DECISION_TRACE", symbol, trace.__dict__)
-            await flow.finish("Decision trace ready")
+
+            from chat.outcome_builder import build_decision_trace_outcome
+            await flow.finish("Decision trace ready", outcome=build_decision_trace_outcome(symbol, trace))
 
 
 async def handle_orders_status_template(asset: Asset, profile: UserProfile, params: dict):
@@ -150,8 +154,16 @@ async def handle_level_monitoring(asset: Asset, profile: UserProfile, params: di
             await send_widget(html, "LEVELS", asset.symbol)
             await flow.complete("levels", widget_type="LEVELS")
 
+            await generate_and_send_summary(mcp, "LEVELS", asset.symbol, {
+                "current_price": str(card.current_price),
+                "nearest_support": str(card.nearest_support),
+                "nearest_resistance": str(card.nearest_resistance),
+            })
+
             await bus.send_message("Level alert system — coming in next release.")
-            await flow.finish("Levels ready")
+
+            from chat.outcome_builder import build_levels_outcome
+            await flow.finish("Levels ready", outcome=build_levels_outcome(asset.symbol, card))
 
 
 async def handle_decision_audit_template(asset: Asset, profile: UserProfile, params: dict):

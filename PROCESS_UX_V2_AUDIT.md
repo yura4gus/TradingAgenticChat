@@ -629,3 +629,268 @@ Phase 3 (P2 enhancement):
 | `plan for ETH on 4H` | #6: clean process flow, record |
 | Стартовый запрос из пустого чата | #3: process_flow + record |
 | Повторный запрос после первого | #2: оба records в истории |
+
+---
+
+# POST-IMPLEMENTATION AUDIT — Технический долг и улучшения
+
+> **Дата:** 2026-03-11
+> **Контекст:** Все 3 фазы из оригинального аудита реализованы. Ниже — новый аудит:
+> оставшийся технический долг, неэффективности и предложения по улучшению.
+
+---
+
+## A. `state_emitters.py` — 1033 строки, нужен split
+
+### Проблема
+
+`chat/handlers/state_emitters.py` вырос до **1033 строк** с **24+ функциями**
+из 7 разных групп ответственности. Файл стал god-module — сложно навигировать,
+тестировать и поддерживать.
+
+### Текущие группы ответственности
+
+| Группа | Функции | Строки (≈) |
+|--------|---------|------------|
+| Widget emission | `emit_widget()`, `send_widget()`, `send_widget_grid()` + helpers | ~250 |
+| Request state (legacy) | `send_request_state()`, `send_process_state()` | ~90 |
+| Process step (V2) | `emit_process_step_event()` | ~50 |
+| Request record | `emit_request_record()`, `build_request_record()` | ~120 |
+| Request lifecycle | `complete_request_lifecycle()` | ~30 |
+| Profile/session state | `emit_profile_state()`, `emit_session_state()`, helpers | ~200 |
+| Flow/UI helpers | `send_message()`, `send_action_card()`, misc | ~300 |
+
+### Предложение: split на 5 модулей
+
+```
+chat/handlers/
+  state_emitters/
+    __init__.py           # Re-exports для backward compat
+    widget_emitters.py    # Widget emission (~250 строк)
+    process_emitters.py   # V2 process_step + request_record (~200 строк)
+    request_state.py      # Legacy send_request_state (~90 строк, → deprecate)
+    profile_emitters.py   # Profile/session state (~200 строк)
+    ui_helpers.py         # send_message, send_action_card, misc (~300 строк)
+```
+
+**Backward compat:** `__init__.py` реэкспортирует все публичные функции →
+существующие `from chat.handlers.state_emitters import X` продолжают работать.
+
+**Приоритет:** P1 — рефакторинг, не блокирует функциональность.
+
+---
+
+## B. Legacy `send_request_state()` — 23+ мертвых вызова
+
+### Проблема
+
+После перехода на V2 `process_flow` / `FlowEmitter`, старый путь
+`send_request_state()` → `send_process_state()` **дублирует** V2 events
+или стреляет в пустоту (frontend уже не слушает legacy events для
+покрытых сценариев).
+
+### Остаточные вызовы (23 штуки)
+
+| Файл | Количество вызовов |
+|------|--------------------|
+| `chat/command_dispatchers.py` | 9 |
+| `chat/command_router.py` | 8 |
+| `chat/actions/setup_actions.py` | 10 |
+| `chat/actions/position_actions.py` | 6 |
+| `chat/actions/navigation.py` | 3 |
+| `activities/widget_assembly.py` | 1 |
+
+### Предложение
+
+1. **Удалить** все `send_request_state()` вызовы из файлов, чьи handlers
+   уже покрыты `process_flow` (command_router, command_dispatchers).
+2. **Мигрировать** оставшиеся (setup_actions, position_actions, navigation)
+   на `process_flow` или lightweight `FlowEmitter` usage.
+3. **Deprecate** функцию `send_request_state()` в state_emitters.py.
+4. После полной миграции — удалить функцию и legacy `process_state` event.
+
+**Приоритет:** P1 — dead code, потенциал двойной эмиссии.
+
+---
+
+## C. `flow.finish()` без `outcome=` — 18 handlers
+
+### Проблема
+
+Phase 3 добавила deterministic outcome builders, но **18 handlers**
+всё ещё вызывают `flow.finish()` без `outcome=` параметра → пользователь
+не видит bottom-line summary для этих сценариев.
+
+### Handlers без outcome
+
+| Файл | Handler | Предложенный outcome |
+|------|---------|---------------------|
+| `portfolio_service.py` | `handle_portfolio_analysis` | Portfolio value + top position + P&L |
+| `portfolio_service.py` | `handle_risk_overview` | Risk level + exposure summary |
+| `market_service.py` | `handle_narrative` | Headline from narrative pulse |
+| `trade_service.py` | `handle_trade_ideas` | # ideas + top pick direction |
+| `trade_service.py` | `handle_pre_trade` | Pre-trade checklist verdict |
+| `trade_service.py` | `handle_confirm_execute` | Order placed / rejected |
+| `summary_service.py` | `handle_status` | Portfolio brief |
+| `summary_service.py` | `handle_global_feed` | # feed items + key event |
+| `summary_service.py` | `handle_model_info` | Model name + version |
+| `summary_service.py` | `handle_natural_language` (2x) | Follow-up summary |
+| `summary_service.py` | `handle_profiling` | Profile type |
+| `orders_service.py` | `handle_orders_status` | # orders + net exposure |
+| `orders_service.py` | `handle_decision_trace` | Decision verdict |
+| `orders_service.py` | `handle_level_monitoring` | # levels tracked |
+| `rebalance_workflow.py` | rebalance handler | Rebalance result |
+
+### Предложение
+
+Добавить deterministic outcome builders в `chat/outcome_builder.py`:
+- `build_portfolio_outcome()`
+- `build_orders_outcome()`
+- `build_trade_ideas_outcome()`
+- `build_feed_outcome()`
+- `build_narrative_outcome()`
+- `build_rebalance_outcome()`
+
+**Приоритет:** P2 — UX polish, не critical.
+
+---
+
+## D. Frontend dead code — 2 артефакта
+
+### Проблема
+
+После Phase 1 (удаление LiveIndicator render из ChatView) остались orphaned
+артефакты:
+
+| Файл | Артефакт | Статус |
+|------|----------|--------|
+| `hooks/useRequestTraces.ts:186` | `showBottomLiveIndicator` | Computed, exported, **не используется** |
+| `components/RequestTraceCard.tsx:128-148` | `LiveIndicator` component | Exported, **не импортируется нигде** |
+
+### Предложение
+
+1. Удалить `showBottomLiveIndicator` из `useRequestTraces.ts` return value
+2. Удалить `LiveIndicator` component из `RequestTraceCard.tsx`
+3. Clean up related interfaces
+
+**Приоритет:** P2 — dead code cleanup.
+
+---
+
+## E. Missing `process_flow` coverage — 5 action handlers
+
+### Проблема
+
+Несколько action callbacks в `app.py` выполняют тяжёлую работу но
+**не включены** в `_FLOW_ACTIONS` → нет process history для этих действий.
+
+### Missing actions
+
+| Action | Файл | Что делает |
+|--------|------|-----------|
+| `move_stop_breakeven` | `position_actions.py` | Modify stop loss |
+| `partial_close` | `position_actions.py` | Partial position close |
+| `cancel_position` | `position_actions.py` | Cancel orders |
+| `cancel_plan` | `setup_actions.py` | Cancel trading setup |
+| `close_setup` | `setup_actions.py` | Close setup wizard |
+
+### Предложение
+
+Добавить эти actions в `_FLOW_ACTIONS` set в `app.py`:
+```python
+_FLOW_ACTIONS = {
+    # ... existing ...
+    "move_stop_breakeven", "partial_close", "cancel_position",
+    "cancel_plan", "close_setup",
+}
+```
+
+**Приоритет:** P1 — пользователь не видит process trail для этих actions.
+
+---
+
+## F. `analysis_service.py` / `dashboard_service.py` — handler_span без process_flow
+
+### Проблема
+
+5 handlers используют только `handler_span` (трacing) вместо `process_flow`:
+- `handle_analyze()`, `handle_asset_snapshot()`, `handle_quick_research()`,
+  `handle_compare()` — все в `analysis_service.py`
+- `handle_dashboard()` — в `dashboard_service.py`
+
+Эти handlers **делегируют** в workflows (analysis_workflow, dashboard_workflow),
+которые создают свой `process_flow`. Это корректно — handler_span для tracing,
+process_flow внутри workflow.
+
+### Статус: OK — не требует действий
+
+Handlers-делегаторы правильно не создают `process_flow` — это делает workflow.
+Двойной `process_flow` был бы ошибкой.
+
+---
+
+## G. Архитектурные улучшения
+
+### G1. Типизация outcome builders
+
+Текущие outcome builders принимают `Any` типы. Предложение:
+```python
+# Вместо:
+def build_dashboard_outcome(symbol: str, widget_payloads: dict[str, Any]) -> str:
+
+# Типизировать:
+def build_dashboard_outcome(symbol: str, widget_payloads: dict[str, WidgetPayload]) -> str:
+```
+
+### G2. Request record persistence
+
+`RequestRecord` эмитится через Socket.IO но **не персистится на бэкенде**
+(только frontend `useRequestRecords` хранит в memory). При page reload —
+records теряются.
+
+**Предложение:** сохранять records в `CoinSession.request_records` (поле уже
+существует в models) и восстанавливать при hydration.
+
+### G3. Cost tracking accuracy
+
+`CostBreakdown` заполняется частично — `llm_cost`, `data_cost`, `agent_cost`
+часто нулевые. Нужно интегрировать реальные cost signals из billing system
+в `build_request_record()`.
+
+---
+
+## Сводная матрица улучшений
+
+| # | Улучшение | Приоритет | Effort | Блокируется |
+|---|-----------|-----------|--------|-------------|
+| A | Split state_emitters.py на 5 модулей | P1 | L | — |
+| B | Удалить 23+ legacy send_request_state | P1 | M | — |
+| C | Добавить outcome= в 18 handlers | P2 | M | — |
+| D | Удалить frontend dead code (2 items) | P2 | S | — |
+| E | Добавить 5 actions в _FLOW_ACTIONS | P1 | S | — |
+| F | analysis/dashboard handler_span | OK | — | — |
+| G1 | Типизация outcome builders | P3 | S | — |
+| G2 | Request record backend persistence | P1 | M | — |
+| G3 | Cost tracking accuracy | P2 | M | — |
+
+**S** = small (< 1h), **M** = medium (1-3h), **L** = large (3-6h)
+
+---
+
+## Рекомендованный порядок реализации
+
+```
+Phase 4 (P1 — cleanup):
+  E — добавить 5 missing actions в _FLOW_ACTIONS        ← 15 min fix
+  B — удалить legacy send_request_state вызовы           ← systematic cleanup
+  D — удалить frontend dead code                         ← 10 min fix
+  A — split state_emitters.py                            ← большой рефакторинг
+
+Phase 5 (P2 — polish):
+  C — outcome= для оставшихся 18 handlers                ← outcome builders
+  G3 — cost tracking accuracy                            ← billing integration
+
+Phase 6 (P1 — architecture):
+  G2 — request record backend persistence                ← hydration support
+  G1 — типизация outcome builders                        ← type safety
+```

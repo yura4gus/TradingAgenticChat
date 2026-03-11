@@ -57,24 +57,21 @@ class CardHeader:
 
 @dataclass
 class CardMeta:
-    """Widget footer metadata."""
+    """Widget footer metadata.
+
+    Source/confidence/freshness data is now shown exclusively in the
+    process-history / RequestRecord block, NOT inside widget cards.
+    ``to_html`` intentionally returns an empty string so that existing
+    callers that still pass ``CardMeta`` keep working without changes.
+    """
 
     sources: int = 0
     confidence: int = 0
     updated_ago: str = ""
 
-    def to_html(self) -> str:
-        if not any([self.sources, self.confidence, self.updated_ago]):
-            return ""
-        parts = ['<div class="rx-widget__meta">']
-        if self.sources:
-            parts.append(f'  <span class="rx-meta__sources">{self.sources} sources</span>')
-        if self.confidence:
-            parts.append(f'  <span class="rx-meta__confidence">Conf: {self.confidence}%</span>')
-        if self.updated_ago:
-            parts.append(f'  <span class="rx-meta__updated">{_esc(self.updated_ago)}</span>')
-        parts.append("</div>")
-        return "\n".join(parts)
+    def to_html(self) -> str:  # noqa: D401
+        """Disabled — provenance info moved to process history block."""
+        return ""
 
 
 @dataclass

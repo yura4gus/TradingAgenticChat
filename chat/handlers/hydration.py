@@ -74,7 +74,14 @@ async def send_full_hydration(symbol: str) -> int:
     # 2. Replay state events — only terminal (done/stopped) events
     replayed += await send_coin_state_replay(symbol)
 
-    # 3. Mark hydration complete
+    # 3. Replay persisted request records (G2: survive compaction)
+    for record in cs.request_records:
+        payload = dict(record)
+        payload["isHydration"] = True
+        await bus.send_state(payload)
+        replayed += 1
+
+    # 4. Mark hydration complete
     cs.hydration_state = "full"
     payload = {
         "event": "hydration_complete",

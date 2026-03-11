@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from activities.llm_summary import generate_and_send_summary
 from activities.process_flow import process_flow
 from activities.session_updates import ensure_snapshot
 from activities.trade_setup import build_confirm_data, store_trade_setup
@@ -139,6 +140,14 @@ async def _run_trade_plan_body(
         actions,
     )
     await send_setup_state(asset.symbol)
+
+    await generate_and_send_summary(mcp, "SETUP", asset.symbol, {
+        "side": plan.side,
+        "entry": str(plan.entry_price),
+        "stop_loss": str(plan.stop_loss),
+        "take_profit": str(plan.take_profit),
+        "plan_id": plan.plan_id,
+    })
 
     # #8: Deterministic outcome from trade plan
     from chat.outcome_builder import build_trade_plan_outcome

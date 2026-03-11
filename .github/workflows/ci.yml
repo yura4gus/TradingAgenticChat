@@ -34,6 +34,19 @@ jobs:
       - name: Run tests
         run: python -m pytest -q --tb=short
 
+      - name: Security scan with bandit
+        if: matrix.python-version == '3.11'
+        run: |
+          pip install bandit
+          bandit -r activities agents chat context credits execution integrations llm mcp_bus models onboarding runtime templates trading_chat widgets workflows -f json -o bandit-report.json --severity-level medium || true
+          bandit -r activities agents chat context credits execution integrations llm mcp_bus models onboarding runtime templates trading_chat widgets workflows --severity-level high
+
+      - name: Dependency audit
+        if: matrix.python-version == '3.11'
+        run: |
+          pip install pip-audit
+          pip-audit --severity high || true
+
       - name: Upload coverage
         if: matrix.python-version == '3.11'
         uses: actions/upload-artifact@v4
@@ -69,3 +82,6 @@ jobs:
 
       - name: Build widget (ESM + CJS + UMD)
         run: npm run build:widget
+
+      - name: npm audit
+        run: npm audit --audit-level=high || true

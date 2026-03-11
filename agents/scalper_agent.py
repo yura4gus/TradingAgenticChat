@@ -7,11 +7,9 @@ Priorities: speed, precision, tight risk control.
 
 from __future__ import annotations
 
-import uuid
-
 from agents.base import BaseAgent
 from context.snapshot import ContextSnapshot
-from models.trade_plan import EntryOrder, OrderSide, TakeProfitLevel, TradePlan
+from models.trade_plan import EntryOrder, OrderSide, TakeProfitLevel
 from models.user_profile import UserProfile
 
 
@@ -30,58 +28,35 @@ Scalper-specific rules:
 - Consider liquidation clusters for stop placement
 """
 
-    def _demo_plan(self, snapshot: ContextSnapshot, profile: UserProfile) -> TradePlan:
+    def _demo_plan(self, snapshot, profile):
         p = self._base_plan_params(snapshot, profile)
         price, atr, side = p["price"], p["atr"], p["side"]
-        _supports, _resistances = p["supports"], p["resistances"]
-
-        # Scalper: tight stops (1 ATR), quick targets
+        indicators = p["indicators"]
         stop_distance = atr * 1.0
-        position_size = p["risk_amount"] / stop_distance if stop_distance > 0 else 0
-        allocation_pct = min(
-            (position_size * price / p["portfolio_value"]) * 100,
-            profile.risk_config.max_position_size_pct,
-        )
 
         if side == OrderSide.BUY:
-            entry_price = price * 0.998  # Close to market
+            entry_price = price * 0.998
             stop = entry_price - stop_distance
-            tp_prices = [
-                entry_price + stop_distance * 1.5,
-                entry_price + stop_distance * 2.0,
-                entry_price + stop_distance * 3.0,
-            ]
+            tp_prices = [entry_price + stop_distance * m for m in (1.5, 2.0, 3.0)]
         else:
             entry_price = price * 1.002
             stop = entry_price + stop_distance
-            tp_prices = [
-                entry_price - stop_distance * 1.5,
-                entry_price - stop_distance * 2.0,
-                entry_price - stop_distance * 3.0,
-            ]
+            tp_prices = [entry_price - stop_distance * m for m in (1.5, 2.0, 3.0)]
 
-        rr = abs(tp_prices[-1] - entry_price) / stop_distance if stop_distance > 0 else 0
-
-        indicators = snapshot.technical.get("indicators", {})
         rsi = indicators.get("RSI_14", "N/A")
         macd = indicators.get("MACD_signal", "N/A")
 
-        return TradePlan(
-            plan_id=str(uuid.uuid4()),
-            snapshot_id=snapshot.snapshot_id,
-            asset=snapshot.asset,
-            side=side,
+        return self._template_demo_plan(
+            snapshot, profile,
+            atr_multiplier=1.0,
             timeframe="15m",
-            allocation_pct=round(allocation_pct, 2),
-            allocation_risk_units=round(p["risk_pct"], 2),
             entries=[EntryOrder(price=round(entry_price, 2), size_pct=100.0)],
-            stop_loss=round(stop, 2),
+            stop=round(stop, 2),
             take_profits=[
                 TakeProfitLevel(price=round(tp_prices[0], 2), close_pct=50.0, label="TP1"),
                 TakeProfitLevel(price=round(tp_prices[1], 2), close_pct=30.0, label="TP2"),
                 TakeProfitLevel(price=round(tp_prices[2], 2), close_pct=20.0, label="TP3"),
             ],
-            expected_rr=round(rr, 2),
             thesis=(
                 f"Scalp {'long' if side == OrderSide.BUY else 'short'} on {snapshot.asset}. "
                 f"Trend: {p['trend']}. RSI: {rsi}. MACD: {macd}. "

@@ -23,29 +23,30 @@ class CommandEntry:
 
 
 # Canonical list — order defines display order in the help widget.
+# Primary commands first (most-used), then secondary.
 COMMAND_CATALOG: list[CommandEntry] = [
+    # --- Primary (8) ---
     CommandEntry("Dashboard", "Auto-widget overview for current asset", "Free", "dashboard", "dashboard", "dashboard"),
+    CommandEntry("Analyze", "Technical analysis with key levels and scenarios", "5 cr", "analyze", "analyze", "analyze", is_free=False),
     CommandEntry("Market Mood", "Sentiment and momentum pulse", "1 cr", "market mood", "market_mood", "sentiment", is_free=False),
-    CommandEntry("Show Whales", "Whale flows and notable transactions", "2 cr", "show whales", "whale_tracker", "WHALE_TRACKER", is_free=False),
-    CommandEntry("Today's Alpha", "Curated trade setups for today", "2 cr", "today's alpha", "daily_alpha", "SETUP", is_free=False),
-    CommandEntry("Analyze", "Comprehensive analysis card", "5 cr", "analyze", "analyze", "analyze", is_free=False),
-    CommandEntry("Snapshot", "Raw full context snapshot", "5 cr", "snapshot", "snapshot", "analyze", is_free=False),
     CommandEntry("Plan", "Generate trade plan with entry/SL/TP", "5 cr", "plan", "trade_plan", "trade_plan", is_free=False),
     # token_safety uses a dynamic trigger — see build_catalog_tuples()
+    CommandEntry("Whales", "Whale flows and notable transactions", "2 cr", "show whales", "whale_tracker", "WHALE_TRACKER", is_free=False),
     CommandEntry("Ideas", "AI-generated trade ideas", "1 cr", "ideas", "ideas", "ideas", is_free=False),
-    CommandEntry("Compare", "Token comparison and relative edge", "2 cr", "compare", "compare", "compare", is_free=False),
     CommandEntry("Orders", "Active orders and fill status", "Free", "orders", "orders", "orders"),
     CommandEntry("Risk", "Risk warnings and exposure checks", "Free", "risk", "risk", "risk"),
-    CommandEntry("Audit", "Decision trace and reasoning factors", "Free", "audit", "audit", "audit"),
+    # --- Secondary ---
+    CommandEntry("Daily Alpha", "Curated trade setups for today", "2 cr", "today's alpha", "daily_alpha", "SETUP", is_free=False),
+    CommandEntry("Compare", "Token comparison and relative edge", "2 cr", "compare", "compare", "compare", is_free=False),
     CommandEntry("Feed", "Global market and on-chain events", "Free", "feed", "feed", "feed"),
+    CommandEntry("Audit", "Decision trace and reasoning factors", "Free", "audit", "audit", "audit"),
     CommandEntry("Status", "Open positions and position state", "Free", "status", "status", "status"),
-    CommandEntry("Model", "Current LLM/provider information", "Free", "model", "model", "model"),
-    CommandEntry("Reset Profile", "Re-run onboarding and profile setup", "Free", "reset profile", "reset_profile", "reset_profile"),
+    CommandEntry("Snapshot", "Raw full context snapshot", "5 cr", "snapshot", "snapshot", "analyze", is_free=False),
 ]
 
 # Separate entry for token_safety (trigger depends on current asset symbol)
 TOKEN_SAFETY_ENTRY = CommandEntry(
-    "Is {token} Safe?",
+    "Token Check: {token}",
     "On-chain safety deep dive and risk flags",
     "3 cr",
     "is {token} safe",

@@ -182,6 +182,7 @@ Required JSON schema:
 
         supports = ta.get("support_levels", [price * 0.95])
         resistances = ta.get("resistance_levels", [price * 1.05])
+        indicators = ta.get("indicators", {})
 
         return {
             "price": price,
@@ -193,4 +194,69 @@ Required JSON schema:
             "risk_amount": risk_amount,
             "supports": supports,
             "resistances": resistances,
+            "indicators": indicators,
         }
+
+    def _template_demo_plan(
+        self,
+        snapshot: ContextSnapshot,
+        profile: UserProfile,
+        *,
+        atr_multiplier: float,
+        timeframe: str,
+        entries: list[EntryOrder],
+        stop: float,
+        take_profits: list[TakeProfitLevel],
+        thesis: str,
+        invalidation: str,
+        cancel_conditions: list[str],
+        allocation_pct_override: float | None = None,
+        allocation_risk_override: float | None = None,
+    ) -> TradePlan:
+        """Template method for building demo plans — eliminates duplication across agents.
+
+        Handles allocation calculation, R:R computation, and TradePlan construction.
+        Each persona overrides ``_demo_plan()`` to compute entries, stop, TPs,
+        thesis text, then delegates to this method for the final assembly.
+        """
+        p = self._base_plan_params(snapshot, profile)
+        stop_distance = p["atr"] * atr_multiplier
+
+        # Allocation calculation (common to all agents except researcher)
+        if allocation_pct_override is not None:
+            allocation_pct = allocation_pct_override
+        else:
+            position_size = p["risk_amount"] / stop_distance if stop_distance > 0 else 0
+            allocation_pct = min(
+                (position_size * p["price"] / p["portfolio_value"]) * 100,
+                profile.risk_config.max_position_size_pct,
+            )
+
+        risk_units = allocation_risk_override if allocation_risk_override is not None else p["risk_pct"]
+
+        # R:R calculation — weighted average entry vs last TP
+        if len(entries) == 1:
+            avg_entry = entries[0].price
+        else:
+            total_size = sum(e.size_pct for e in entries)
+            avg_entry = sum(e.price * e.size_pct for e in entries) / max(total_size, 1)
+        actual_stop_dist = abs(avg_entry - stop)
+        last_tp = take_profits[-1].price if take_profits else avg_entry
+        rr = abs(last_tp - avg_entry) / actual_stop_dist if actual_stop_dist > 0 else 0
+
+        return TradePlan(
+            plan_id=str(uuid.uuid4()),
+            snapshot_id=snapshot.snapshot_id,
+            asset=snapshot.asset,
+            side=p["side"],
+            timeframe=timeframe,
+            allocation_pct=round(allocation_pct, 2),
+            allocation_risk_units=round(risk_units, 2),
+            entries=entries,
+            stop_loss=round(stop, 2),
+            take_profits=take_profits,
+            expected_rr=round(rr, 2),
+            thesis=thesis,
+            invalidation=invalidation,
+            cancel_conditions=cancel_conditions,
+        )

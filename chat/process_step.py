@@ -206,6 +206,7 @@ class ProcessFlow:
     def to_event_payload(self) -> dict[str, Any]:
         """Serialize to the process_step event payload for the frontend."""
         active = self.active_step
+        is_terminal = self.status in ("done", "failed", "stopped")
         return {
             "event": "process_step",
             "requestId": self.request_id,
@@ -218,4 +219,5 @@ class ProcessFlow:
             "overallStatus": self.status,
             "completionSummary": self.completion_summary,
             "completionHeader": self.completion_header,
+            "isTerminal": is_terminal,
         }

@@ -1,65 +1,52 @@
-import { useState, useCallback } from "react";
-import type { StateEvent } from "@/types/chat";
+import { useState, useMemo } from "react";
+import type { RuntimeState } from "@/types/runtime";
 
-export function useSettingsState() {
+/**
+ * useSettingsState — derives settings panel data from RuntimeState.
+ *
+ * Phase 2: Consolidated with useRuntimeState. No longer processes events
+ * independently — all state derivation happens in the RuntimeState reducer.
+ * This hook now only manages the UI toggle and derives display values.
+ */
+export function useSettingsState(runtimeState?: RuntimeState) {
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [serverAssetLabel, setServerAssetLabel] = useState("--");
-  const [profileMeta, setProfileMeta] = useState<{
-    style: string;
-    riskProfile: string;
-    subscriptionTier: string;
-  }>({ style: "--", riskProfile: "--", subscriptionTier: "--" });
-  const [llmMeta, setLlmMeta] = useState<{
-    provider: string;
-    model: string;
-    available: string;
-    hint: string;
-  }>({
-    provider: "unknown",
-    model: "unknown",
-    available: "Claude, Qwen, Demo",
-    hint: "Set LLM_PROVIDER env var to switch (auto/claude/qwen/demo)",
-  });
 
-  const processSettingsEvents = useCallback((events: StateEvent[]) => {
-    let latestAssetLabel: string | null = null;
-    for (const ev of events) {
-      if (ev.event === "asset_state") {
-        const symbol = String(ev.symbol || "").toUpperCase();
-        const pair = String(ev.pair || "").toUpperCase();
-        latestAssetLabel = symbol && pair ? `${symbol} (${pair})` : symbol || null;
-      }
-      if (ev.event === "profile_state") {
-        setProfileMeta({
-          style: String(ev.style || "--"),
-          riskProfile: String(ev.riskProfile || "--"),
-          subscriptionTier: String(ev.subscriptionTier || "--"),
-        });
-      }
-      if (ev.event === "llm_state") {
-        const available = Array.isArray(ev.available)
-          ? ev.available.map((x) => String(x)).join(", ")
-          : String(ev.available || "Claude, Qwen, Demo");
-        setLlmMeta({
-          provider: String(ev.provider || "unknown"),
-          model: String(ev.model || "unknown"),
-          available,
-          hint: String(ev.hint || ""),
-        });
-      }
+  const profileMeta = useMemo(() => {
+    if (!runtimeState?.profileState) {
+      return { style: "--", riskProfile: "--", subscriptionTier: "--" };
     }
-    if (latestAssetLabel) {
-      setServerAssetLabel(latestAssetLabel);
+    const p = runtimeState.profileState;
+    return {
+      style: p.style || "--",
+      riskProfile: p.riskProfile || "--",
+      subscriptionTier: p.subscriptionTier || "--",
+    };
+  }, [runtimeState?.profileState]);
+
+  const llmMeta = useMemo(() => {
+    if (!runtimeState?.llmState) {
+      return {
+        provider: "unknown",
+        model: "unknown",
+        available: "Claude, Qwen, Demo",
+        hint: "Set LLM_PROVIDER env var to switch (auto/claude/qwen/demo)",
+      };
     }
-  }, []);
+    const l = runtimeState.llmState;
+    return {
+      provider: l.provider || "unknown",
+      model: l.model || "unknown",
+      available: Array.isArray(l.available)
+        ? l.available.join(", ")
+        : String(l.available || "Claude, Qwen, Demo"),
+      hint: l.hint || "",
+    };
+  }, [runtimeState?.llmState]);
 
   return {
     settingsOpen,
     setSettingsOpen,
-    serverAssetLabel,
-    setServerAssetLabel,
     profileMeta,
     llmMeta,
-    processSettingsEvents,
   };
 }

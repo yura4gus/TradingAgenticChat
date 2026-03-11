@@ -37,23 +37,11 @@ import type { HotCommand } from "@/types/chat";
 
 import { useRequestRecords } from "@/hooks/useRequestRecords";
 
-import { MessageBubble } from "./MessageBubble";
-import { ErrorBoundary } from "./ErrorBoundary";
-import { ChatInput } from "./ChatInput";
-import { ConnectionStatus } from "./ConnectionStatus";
-import { TokenTabs } from "./TokenTabs";
 import { Sidebar } from "./Sidebar";
-import { WelcomeScreen } from "./WelcomeScreen";
-import { MenuIcon } from "./MenuIcon";
-import { RequestTraceCardView } from "./RequestTraceCard";
-import { ProcessFlowCard } from "./ProcessFlowCard";
-import { RequestRecordCard } from "./RequestRecordCard";
-import { SettingsPanel } from "./SettingsPanel";
-import { BillingPanel } from "./BillingPanel";
-import { HotCommands } from "./HotCommands";
 import { SetupTracker } from "./SetupTracker";
-import { ExecutionRail } from "./ExecutionRail";
-import { PipelineSummary } from "./PipelineSummary";
+import { ChatHeader } from "./ChatHeader";
+import { ChatMessages } from "./ChatMessages";
+import { ChatFooter } from "./ChatFooter";
 
 /**
  * ChatView — full-screen chat interface with sidebar.
@@ -97,7 +85,6 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
   // --- Hooks ---
   const billing = useBillingState([]);
-  const settings = useSettingsState();
   const coinCache = useCoinCache();
   const connectFnRef = useRef(connect);
 
@@ -122,6 +109,8 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
   // Phase 6: Unified runtime state from backend events
   const runtimeState = useRuntimeState(stateEvents, activeToken || "");
+  // Phase 2: Settings derived from runtimeState (consolidated from useSettingsState)
+  const settings = useSettingsState(runtimeState);
   const flatMessages = useMemo(
     () => flattenMessages(messages, elements, stateEvents, userMessageAssetRef.current, activeToken || ""),
     [messages, elements, stateEvents, activeToken],
@@ -197,10 +186,9 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     messagesEndRef.current?.scrollIntoView({ behavior: "auto", block: "end" });
   }, [messages, actions, askUser, stateEvents]);
 
-  // --- Process state events for billing/settings ---
+  // --- Process state events for billing ---
   useEffect(() => {
     billing.processCreditsEvents(stateEvents);
-    settings.processSettingsEvents(stateEvents);
 
     // LOG-1 + LOG-4: Clear pending request on any done event.
     // requestId matching removed — frontend and backend IDs are different.
@@ -216,7 +204,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
         }
       }
     }
-  }, [stateEvents, activeToken, pendingRequest, billing.processCreditsEvents, settings.processSettingsEvents]);
+  }, [stateEvents, activeToken, pendingRequest, billing.processCreditsEvents]);
 
   // Context switching detection
   useEffect(() => {
@@ -559,161 +547,41 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       )}
 
       <div className="rx-chat">
-        <header className={compact ? "rx-chat__header rx-chat__header--compact" : "rx-chat__header"}>
-          {!compact && (
-            <div className="rx-chat__header-left">
-              <button className="rx-chat__menu-btn" onClick={() => setSidebarOpen(!sidebarOpen)} title="Toggle sidebar">
-                <MenuIcon />
-              </button>
-              <h1 className="rx-chat__title">RateXAI</h1>
-              <ConnectionStatus connected={!!connected} />
-            </div>
-          )}
-          {compact && (
-            <div className="rx-chat__header-left">
-              <h1 className="rx-chat__title">RateXAI</h1>
-              <ConnectionStatus connected={!!connected} />
-            </div>
-          )}
+        <ChatHeader
+          compact={compact}
+          connected={!!connected}
+          activeToken={activeToken}
+          tokenCount={tokenCount}
+          runtimeState={runtimeState}
+          isContextSwitching={isContextSwitching}
+          setupState={setupState}
+          billing={billing}
+          settings={settings}
+          onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
+          onTokenSelect={handleTokenSelect}
+          onSetupPanelToggle={() => setSetupPanelOpen((v) => !v)}
+          onSend={handleSend}
+        />
 
-          <TokenTabs activeToken={activeToken} onSelect={handleTokenSelect} />
-          {isContextSwitching && (
-            <span className="rx-chat__context-sync" aria-live="polite">
-              <span className="rx-chat__context-sync-dot" />
-              Updating context
-            </span>
-          )}
-          {!compact && tokenCount > 0 && <span className="rx-chat__tokens">{tokenCount} tokens</span>}
-          <span className="rx-chat__server-asset" title="Server-side asset context">Server: {getServerAssetLabel(runtimeState)}</span>
-          <span className="rx-chat__credits" title="Credit balance">Credits: {getCreditsLabel(runtimeState)}</span>
-          {setupState.open.length > 0 && (
-            <button
-              className="rx-chat__setup-indicator"
-              onClick={() => setSetupPanelOpen((v) => !v)}
-              title={`${setupState.open.length} active setup${setupState.open.length > 1 ? "s" : ""}`}
-            >
-              {setupState.open.length} setup{setupState.open.length > 1 ? "s" : ""}
-            </button>
-          )}
-          {!compact && billing.billingLedger.length > 0 && (
-            <div className="rx-chat__billing" title="Recent billing events">
-              <span className="rx-chat__billing-title">Billing</span>
-              <span className="rx-chat__billing-item">
-                {(() => {
-                  const last = billing.billingLedger[billing.billingLedger.length - 1] || {};
-                  const amount = Number(last.amount || 0);
-                  const charge = amount > 0 ? `-${amount}` : "free";
-                  const cmd = String(last.command || last.task_type || "task");
-                  const bal = Number(last.balance_after ?? NaN);
-                  const balText = Number.isFinite(bal) ? `bal ${bal}` : "";
-                  return `${cmd} ${charge}${balText ? ` \u2022 ${balText}` : ""}`;
-                })()}
-              </span>
-            </div>
-          )}
-          <div className="rx-chat__settings-wrap">
-            <button className="rx-chat__settings-btn" onClick={() => settings.setSettingsOpen((v) => !v)} title="Settings">
-              &bull;&bull;&bull;
-            </button>
-            {settings.settingsOpen && (
-              <SettingsPanel
-                onClose={() => settings.setSettingsOpen(false)}
-                profileMeta={settings.profileMeta}
-                llmMeta={settings.llmMeta}
-                activeToken={activeToken}
-                serverAssetLabel={getServerAssetLabel(runtimeState)}
-                creditsLabel={getCreditsLabel(runtimeState)}
-                billingPanelOpen={billing.billingPanelOpen}
-                onToggleBilling={() => billing.setBillingPanelOpen((v) => !v)}
-                onResetProfile={() => { settings.setSettingsOpen(false); handleSend("reset profile"); }}
-              />
-            )}
-            {billing.billingPanelOpen && (
-              <BillingPanel
-                onClose={() => billing.setBillingPanelOpen(false)}
-                billingFilterSource={billing.billingFilterSource}
-                setBillingFilterSource={billing.setBillingFilterSource}
-                billingFilterTask={billing.billingFilterTask}
-                setBillingFilterTask={billing.setBillingFilterTask}
-                billingChargedOnly={billing.billingChargedOnly}
-                setBillingChargedOnly={billing.setBillingChargedOnly}
-                billingSources={billing.billingSources}
-                billingTasks={billing.billingTasks}
-                filteredBillingRows={billing.filteredBillingRows}
-                onResetFilters={billing.resetBillingFilters}
-                onCopyJson={billing.copyBillingJson}
-                onExportJson={billing.exportBillingJson}
-              />
-            )}
-          </div>
-        </header>
-
-        <main className={hasStarted ? "rx-chat__messages rx-chat__messages--started" : "rx-chat__messages"}>
-          {visibleMessages.length === 0 && connected && (
-            <WelcomeScreen onSuggestion={handleSend} onAction={runHotCommand} activeToken={activeToken || DEFAULT_ASSET} />
-          )}
-          {visibleMessages.length === 0 && !connected && (
-            <div className="rx-chat__thinking">
-              <span className="rx-chat__thinking-icon" />
-              <span className="rx-chat__thinking-text">Connecting...</span>
-            </div>
-          )}
-
-          {visibleMessages.map((msg) => (
-            <React.Fragment key={`msg-${msg.id}`}>
-              <ErrorBoundary>
-                <MessageBubble message={msg} elements={elements} onActionClick={handleMessageAction} />
-              </ErrorBoundary>
-
-              {/* V2: ProcessFlowCard anchored to user message (active or done) */}
-              {processFlow && processFlow.anchorMessageId === msg.id && (
-                processFlow.overallStatus !== "active" && requestRecords.has(processFlow.requestId)
-                  ? <RequestRecordCard record={requestRecords.get(processFlow.requestId)!} />
-                  : <ProcessFlowCard flow={processFlow} position="inline" />
-              )}
-
-              {/* Legacy: RequestTraceCard (used when no V2 events exist) */}
-              {!processFlow && traces.activeRequestTrace && traces.activeTraceAnchorMessageId === msg.id ? (
-                <div className="rx-trace-anchor">
-                  <RequestTraceCardView
-                    trace={traces.activeRequestTrace}
-                    isExpanded={traces.expandedTraceIds.has(traces.activeRequestTrace.requestId)}
-                    onToggleExpand={handleTraceToggle}
-                    onRestart={handleRestartTrace}
-                  />
-                </div>
-              ) : null}
-            </React.Fragment>
-          ))}
-
-          {/* V2: Bottom flow card when no inline anchor matched */}
-          {processFlow && !processFlow.anchorMessageId && (
-            <ProcessFlowCard flow={processFlow} position="bottom" />
-          )}
-
-          {/* Legacy: Bottom trace card when no V2 events */}
-          {!processFlow && traces.activeRequestTrace && !traces.activeTraceAnchorMessageId && (
-            <RequestTraceCardView
-              trace={traces.activeRequestTrace}
-              isExpanded={traces.expandedTraceIds.has(traces.activeRequestTrace.requestId)}
-              onToggleExpand={handleTraceToggle}
-              onRestart={handleRestartTrace}
-            />
-          )}
-          {/* #1: Legacy LiveIndicator removed — V2 ProcessFlowCard covers live state */}
-
-          {askUser && askUser.spec.type === "action" && askActionButtons.length > 0 && (
-            <div className="rx-chat__actions">
-              {askActionButtons.map((action) => (
-                <button key={action.id} className="rx-chat__action-btn" title={action.tooltip} onClick={() => handleAskAction(action)}>
-                  {action.label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          <div ref={messagesEndRef} />
-        </main>
+        <ChatMessages
+          visibleMessages={visibleMessages}
+          elements={elements}
+          connected={!!connected}
+          hasStarted={hasStarted}
+          activeToken={activeToken}
+          processFlow={processFlow}
+          requestRecords={requestRecords}
+          traces={traces}
+          askUser={askUser}
+          askActionButtons={askActionButtons}
+          messagesEndRef={messagesEndRef}
+          onMessageAction={handleMessageAction}
+          onAskAction={handleAskAction}
+          onSend={handleSend}
+          onAction={runHotCommand}
+          onTraceToggle={handleTraceToggle}
+          onRestartTrace={handleRestartTrace}
+        />
 
         {/* Phase 6: Setup panel as popup overlay (not fixed block) */}
         {setupPanelOpen && setupState.open.length > 0 && (
@@ -728,25 +596,18 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
           </div>
         )}
 
-        {/* Phase 7: Compact footer — only HotCommands + ChatInput */}
-        <footer className="rx-chat__footer">
-          {hasStarted && (
-            <HotCommands
-              hotCommands={hotCommands}
-              onRunCommand={runHotCommand}
-              disabled={commandsBusy}
-              draftsCount={setupState.drafts.length}
-            />
-          )}
-
-          <ChatInput
-            onSend={handleSend}
-            onStop={handleStop}
-            disabled={inputDisabled}
-            loading={loading}
-            executionPresets={hasStarted ? { onPreset: runExecutionPreset, disabled: commandsBusy } : undefined}
-          />
-        </footer>
+        <ChatFooter
+          hasStarted={hasStarted}
+          hotCommands={hotCommands}
+          commandsBusy={commandsBusy}
+          draftsCount={setupState.drafts.length}
+          inputDisabled={inputDisabled}
+          loading={loading}
+          executionPresets={{ onPreset: runExecutionPreset, disabled: commandsBusy }}
+          onRunCommand={runHotCommand}
+          onSend={handleSend}
+          onStop={handleStop}
+        />
       </div>
     </div>
   );
