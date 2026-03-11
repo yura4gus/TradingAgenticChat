@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 
 from logging_config import get_logger
+from mcp_bus.http_pool import get_client
 
 logger = get_logger(__name__)
 
@@ -95,13 +96,13 @@ async def fetch_ohlcv(symbol: str, interval: str = "1h", limit: int = 200) -> li
         return cached[0]
 
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.get(
-                f"{_BINANCE_BASE}/klines",
-                params={"symbol": pair, "interval": interval, "limit": limit},
-            )
-            resp.raise_for_status()
-            data = resp.json()
+        client = get_client()
+        resp = await client.get(
+            f"{_BINANCE_BASE}/klines",
+            params={"symbol": pair, "interval": interval, "limit": limit},
+        )
+        resp.raise_for_status()
+        data = resp.json()
         _ohlcv_cache[cache_key] = (data, time.time())
         return data
     except Exception as exc:
@@ -120,13 +121,13 @@ async def fetch_24h_ticker(symbol: str) -> dict[str, Any] | None:
         return cached[0]
 
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.get(
-                f"{_BINANCE_BASE}/ticker/24hr",
-                params={"symbol": pair},
-            )
-            resp.raise_for_status()
-            data = resp.json()
+        client = get_client()
+        resp = await client.get(
+            f"{_BINANCE_BASE}/ticker/24hr",
+            params={"symbol": pair},
+        )
+        resp.raise_for_status()
+        data = resp.json()
         _ticker_cache[pair] = (data, time.time())
         return data
     except Exception as exc:
@@ -141,10 +142,10 @@ async def fetch_fear_greed() -> dict[str, Any] | None:
         return _fng_cache[0]
 
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.get(_FEAR_GREED_URL, params={"limit": 7})
-            resp.raise_for_status()
-            raw = resp.json()
+        client = get_client()
+        resp = await client.get(_FEAR_GREED_URL, params={"limit": 7})
+        resp.raise_for_status()
+        raw = resp.json()
         if not raw.get("data"):
             return None
         result = {
@@ -166,13 +167,13 @@ async def fetch_orderbook_snapshot(symbol: str, limit: int = 100) -> dict[str, A
     if not pair:
         return None
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.get(
-                f"{_BINANCE_BASE}/depth",
-                params={"symbol": pair, "limit": limit},
-            )
-            resp.raise_for_status()
-            return resp.json()
+        client = get_client()
+        resp = await client.get(
+            f"{_BINANCE_BASE}/depth",
+            params={"symbol": pair, "limit": limit},
+        )
+        resp.raise_for_status()
+        return resp.json()
     except Exception as exc:
         logger.warning("Binance orderbook failed for %s: %s", symbol, exc)
         return None
@@ -184,13 +185,13 @@ async def fetch_recent_trades(symbol: str, limit: int = 1000) -> list[dict] | No
     if not pair:
         return None
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.get(
-                f"{_BINANCE_BASE}/trades",
-                params={"symbol": pair, "limit": limit},
-            )
-            resp.raise_for_status()
-            return resp.json()
+        client = get_client()
+        resp = await client.get(
+            f"{_BINANCE_BASE}/trades",
+            params={"symbol": pair, "limit": limit},
+        )
+        resp.raise_for_status()
+        return resp.json()
     except Exception as exc:
         logger.warning("Binance trades failed for %s: %s", symbol, exc)
         return None

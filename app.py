@@ -513,9 +513,16 @@ def _handle_shutdown(signum: int, _frame: object) -> None:
     )
     try:
         loop = asyncio.get_running_loop()
-        loop.create_task(shutdown_storage())
+        loop.create_task(_shutdown_all())
     except RuntimeError:
-        asyncio.run(shutdown_storage())
+        asyncio.run(_shutdown_all())
+
+
+async def _shutdown_all() -> None:
+    """Shut down all shared resources."""
+    from mcp_bus.http_pool import close_pool
+    await close_pool()
+    await shutdown_storage()
 
 
 _signal.signal(_signal.SIGTERM, _handle_shutdown)

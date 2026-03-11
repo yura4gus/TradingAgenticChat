@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 
 from logging_config import get_logger
+from mcp_bus.http_pool import get_client
 
 logger = get_logger(__name__)
 
@@ -101,10 +102,10 @@ async def fetch_live_price(symbol: str) -> dict[str, Any] | None:
     }
 
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.get(url, params=params)
-            resp.raise_for_status()
-            raw = resp.json()
+        client = get_client()
+        resp = await client.get(url, params=params)
+        resp.raise_for_status()
+        raw = resp.json()
 
         md = raw.get("market_data", {})
         result: dict[str, Any] = {
