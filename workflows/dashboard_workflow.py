@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from activities.llm_summary import generate_summary_if_available
+from activities.process_flow import process_flow
 from activities.widget_assembly import (
     assemble_pipeline_widgets,
     finalize_pipeline_run,
@@ -17,7 +18,6 @@ from activities.widget_assembly import (
 from agents.base import BaseAgent
 from chat.handlers.hydration import chat_pipeline
 from chat.handlers.state_emitters import (
-    send_request_state,
     send_widget,
 )
 from runtime.requests.context import workflow_span
@@ -71,88 +71,98 @@ async def run_dashboard(
 
     Steps:
     1. Run pipeline to fetch all widget data
-    2. Assemble widgets progressively with progress emission
+    2. Assemble widgets progressively with step-by-step emission
     3. Finalize pipeline metrics and save context
     4. Generate LLM summary
 
     Returns DashboardResult with summary text for the service to present.
     """
     symbol = asset.symbol
-    async with workflow_span("dashboard", symbol, request_id, request_kind) as ctx:
-        styles_sent = False
+    async with workflow_span("dashboard", symbol, request_id, request_kind):
+        async with process_flow(request_id, request_kind, symbol) as flow:
+            styles_sent = False
 
-        async def _send_dashboard_widget(html: str, widget_type: str) -> None:
-            nonlocal styles_sent
-            await send_widget(html, widget_type, symbol)
-            styles_sent = True
+            await flow.step("snapshot")  # → "Building Market Context"
 
-        await send_request_state(
-            "Preparing market snapshot",
-            progress=16,
-            request_kind=request_kind,
-            request_id=request_id,
-        )
+            try:
+                run = await chat_pipeline.run_dashboard(mcp=mcp, asset_symbol=symbol)
+            except Exception as exc:
+                await handle_pipeline_error("dashboard", symbol, exc)
+                return DashboardResult(success=False, summary_text="")
 
-        try:
-            run = await chat_pipeline.run_dashboard(mcp=mcp, asset_symbol=symbol)
-        except Exception as exc:
-            await handle_pipeline_error("dashboard", symbol, exc)
-            return DashboardResult(success=False, summary_text="")
+            await flow.complete("snapshot")
 
-        plan = chat_pipeline.planner.build("dashboard")
-        stage_by_widget = {job.widget_type: job.stage_label for job in plan.widget_jobs}
+            plan = chat_pipeline.planner.build("dashboard")
 
-        # Override renderers to inject include_styles on first widget
-        def _make_styled_renderer(renderer, wt):
-            def _render(payload, **kwargs):
-                nonlocal styles_sent
-                result = renderer(payload, include_styles=not styles_sent)
-                styles_sent = True
-                return result
+            # Override renderers to inject include_styles on first widget
+            def _make_styled_renderer(renderer, wt):
+                def _render(payload, **kwargs):
+                    nonlocal styles_sent
+                    result = renderer(payload, include_styles=not styles_sent)
+                    styles_sent = True
+                    return result
 
-            return _render
+                return _render
 
-        styled_renderers = {
-            wt: _make_styled_renderer(r, wt) for wt, r in DASHBOARD_RENDERERS.items()
-        }
-
-        assembly_ms = await assemble_pipeline_widgets(
-            run,
-            styled_renderers,
-            DASHBOARD_ORDER,
-            stage_by_widget,
-            request_id=request_id,
-            request_kind=request_kind,
-            asset_symbol=symbol,
-            base_progress=16,
-            progress_range=76,
-            send_widget_fn=lambda html, wt: send_widget(html, wt, symbol),
-        )
-
-        await finalize_pipeline_run(
-            run,
-            "dashboard",
-            symbol,
-            assembly_ms,
-            log_source_label="Dashboard",
-        )
-
-        # Generate LLM dashboard summary
-        summary_text = ""
-        if mcp.has_llm_research:
-            summary_context = {
-                wt: getattr(p, "model_dump", lambda: {})(mode="json")
-                if hasattr(p, "model_dump")
-                else {}
-                for wt, p in run.widget_payloads.items()
+            styled_renderers = {
+                wt: _make_styled_renderer(r, wt) for wt, r in DASHBOARD_RENDERERS.items()
             }
-            summary_text = await generate_summary_if_available(
-                mcp, "DASHBOARD", symbol, summary_context
-            ) or ""
 
-        if not summary_text:
-            agent: BaseAgent = session.get("trade_agent")
-            persona = agent.persona_name if agent else "Agent"
-            summary_text = f"Dashboard loaded. **{persona}** is ready to generate a setup."
+            # Step-by-step widget assembly with V2 process flow
+            t_asm = __import__("time").perf_counter()
+            widget_step_map = {
+                "QUICK_STATS": "quick_stats",
+                "MARKET_MOOD": "market_mood",
+                "FLOW_PRESSURE": "flow_pressure",
+                "LEVELS": "levels",
+                "INDICATORS": "indicators",
+                "WHALE_TRACKER": "whale_tracker",
+            }
 
-        return DashboardResult(success=True, summary_text=summary_text)
+            for widget_type in DASHBOARD_ORDER:
+                payload = run.widget_payloads.get(widget_type)
+                if payload is None:
+                    continue
+                from chat.widget_contracts import validate_widget_payload
+
+                payload = validate_widget_payload(widget_type, payload)
+                step_id = widget_step_map.get(widget_type, widget_type.lower())
+                await flow.step(step_id)
+                renderer = styled_renderers[widget_type]
+                await send_widget(renderer(payload), widget_type, symbol)
+                await flow.complete(step_id, widget_type=widget_type)
+
+            assembly_ms = int((__import__("time").perf_counter() - t_asm) * 1000)
+
+            await finalize_pipeline_run(
+                run,
+                "dashboard",
+                symbol,
+                assembly_ms,
+                log_source_label="Dashboard",
+            )
+
+            # Generate LLM dashboard summary
+            summary_text = ""
+            if mcp.has_llm_research:
+                await flow.step("summary")
+                summary_context = {
+                    wt: getattr(p, "model_dump", lambda: {})(mode="json")
+                    if hasattr(p, "model_dump")
+                    else {}
+                    for wt, p in run.widget_payloads.items()
+                }
+                summary_text = await generate_summary_if_available(
+                    mcp, "DASHBOARD", symbol, summary_context
+                ) or ""
+                await flow.complete("summary")
+
+            if not summary_text:
+                agent: BaseAgent = session.get("trade_agent")
+                persona = agent.persona_name if agent else "Agent"
+                summary_text = f"Dashboard loaded. **{persona}** is ready to generate a setup."
+
+            widgets_built = len([wt for wt in DASHBOARD_ORDER if run.widget_payloads.get(wt)])
+            await flow.finish(f"{widgets_built} widgets built")
+
+            return DashboardResult(success=True, summary_text=summary_text)

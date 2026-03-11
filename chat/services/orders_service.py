@@ -6,10 +6,9 @@ Phase 8: Wrapped with ``handler_span`` for structured observability.
 from __future__ import annotations
 
 from activities.llm_summary import fetch_with_llm_fallback, generate_and_send_summary
+from activities.process_flow import process_flow
 from chat.handlers.state_emitters import (
-    _request_meta,
     send_flow_state,
-    send_request_state,
     send_widget,
 )
 from chat.message_bus import bus
@@ -37,61 +36,46 @@ async def handle_orders_status(asset, profile: UserProfile = None, params: dict 
             asset_symbol=asset_sym,
             context="checking active orders",
         )
-        await send_request_state(
-            "Collecting context",
-            progress=30,
-            request_kind=ctx.request_kind,
-            request_id=ctx.request_id,
-        )
 
-        if mcp.has_llm_research:
-            await send_request_state(
-                "AI checking orders",
-                progress=55,
-                request_kind=ctx.request_kind,
-                request_id=ctx.request_id,
+        async with process_flow(ctx.request_id, ctx.request_kind, symbol) as flow:
+            await flow.step("snapshot")
+
+            from widgets.html.orders_status import OrderInfo, OrdersStatusData
+
+            def _raw_to_orders(raw):
+                order_list = [OrderInfo(**o) for o in raw.get("orders", [])]
+                return OrdersStatusData(
+                    asset=raw.get("asset", symbol),
+                    orders=order_list,
+                    total_pending=raw.get("total_pending", 0),
+                    total_filled=raw.get("total_filled", 0),
+                    avg_fill_price=raw.get("avg_fill_price", 0),
+                )
+
+            orders = await fetch_with_llm_fallback(
+                mcp,
+                "ORDERS_STATUS",
+                symbol,
+                "ORDERS_STATUS",
+                f"Generate realistic order status data for {symbol}.",
+                None,
+                lambda: MockScenarios(asset=symbol).orders_status(),
+                raw_to_model=_raw_to_orders,
             )
+            await flow.complete("snapshot")
 
-        from widgets.html.orders_status import OrderInfo, OrdersStatusData
+            await flow.step("analyzing")
+            html = render_orders_status_html(orders)
+            await send_widget(html, "ORDERS_STATUS", symbol)
+            await flow.complete("analyzing", widget_type="ORDERS_STATUS")
 
-        def _raw_to_orders(raw):
-            order_list = [OrderInfo(**o) for o in raw.get("orders", [])]
-            return OrdersStatusData(
-                asset=raw.get("asset", symbol),
-                orders=order_list,
-                total_pending=raw.get("total_pending", 0),
-                total_filled=raw.get("total_filled", 0),
-                avg_fill_price=raw.get("avg_fill_price", 0),
+            await generate_and_send_summary(
+                mcp,
+                "ORDERS_STATUS",
+                symbol,
+                orders.__dict__ if hasattr(orders, "__dict__") else {},
             )
-
-        orders = await fetch_with_llm_fallback(
-            mcp,
-            "ORDERS_STATUS",
-            symbol,
-            "ORDERS_STATUS",
-            f"Generate realistic order status data for {symbol}.",
-            None,
-            lambda: MockScenarios(asset=symbol).orders_status(),
-            raw_to_model=_raw_to_orders,
-        )
-
-        html = render_orders_status_html(orders)
-        await send_widget(html, "ORDERS_STATUS", symbol)
-
-        await generate_and_send_summary(
-            mcp,
-            "ORDERS_STATUS",
-            symbol,
-            orders.__dict__ if hasattr(orders, "__dict__") else {},
-        )
-
-        await send_request_state(
-            "Analysis ready",
-            status="done",
-            progress=100,
-            request_kind=ctx.request_kind,
-            request_id=ctx.request_id,
-        )
+            await flow.finish("Orders status ready")
 
 
 async def handle_decision_trace(asset, profile: UserProfile = None, params: dict = None):
@@ -99,60 +83,45 @@ async def handle_decision_trace(asset, profile: UserProfile = None, params: dict
     _asset = asset if isinstance(asset, Asset) else None
     async with handler_span("decision_trace", _asset, params, fallback_kind="audit") as ctx:
         symbol = asset.symbol if isinstance(asset, Asset) else asset
-        await send_request_state(
-            "Collecting context",
-            progress=30,
-            request_kind=ctx.request_kind,
-            request_id=ctx.request_id,
-        )
 
-        if mcp.has_llm_research:
-            await send_request_state(
-                "AI building decision trace",
-                progress=55,
-                request_kind=ctx.request_kind,
-                request_id=ctx.request_id,
+        async with process_flow(ctx.request_id, ctx.request_kind, symbol) as flow:
+            await flow.step("snapshot")
+
+            from widgets.html.decision_trace import DecisionTraceData, TraceSignal
+
+            def _raw_to_trace(raw):
+                signals = [TraceSignal(**s) for s in raw.get("signals", [])]
+                return DecisionTraceData(
+                    asset=raw.get("asset", symbol),
+                    decision=raw.get("decision", "HOLD"),
+                    confidence=raw.get("confidence", 50),
+                    signals=signals,
+                    critical_factors=raw.get("critical_factors", []),
+                    risk_flags=raw.get("risk_flags", []),
+                    plan_id=raw.get("plan_id", ""),
+                )
+
+            trace = await fetch_with_llm_fallback(
+                mcp,
+                "DECISION_TRACE",
+                symbol,
+                "DECISION_TRACE",
+                f"Generate a realistic decision audit trace for {symbol}. "
+                "Show what signals an AI trading agent would use to make a decision.",
+                None,
+                lambda: MockScenarios(asset=symbol).decision_trace(),
+                raw_to_model=_raw_to_trace,
             )
+            await flow.complete("snapshot")
 
-        from widgets.html.decision_trace import DecisionTraceData, TraceSignal
+            await flow.step("summary")
+            trace = validate_widget_payload("DECISION_TRACE", trace)
+            html = render_decision_trace_html(trace)
+            await send_widget(html, "DECISION_TRACE", symbol)
+            await flow.complete("summary", widget_type="DECISION_TRACE")
 
-        def _raw_to_trace(raw):
-            signals = [TraceSignal(**s) for s in raw.get("signals", [])]
-            return DecisionTraceData(
-                asset=raw.get("asset", symbol),
-                decision=raw.get("decision", "HOLD"),
-                confidence=raw.get("confidence", 50),
-                signals=signals,
-                critical_factors=raw.get("critical_factors", []),
-                risk_flags=raw.get("risk_flags", []),
-                plan_id=raw.get("plan_id", ""),
-            )
-
-        trace = await fetch_with_llm_fallback(
-            mcp,
-            "DECISION_TRACE",
-            symbol,
-            "DECISION_TRACE",
-            f"Generate a realistic decision audit trace for {symbol}. "
-            "Show what signals an AI trading agent would use to make a decision.",
-            None,
-            lambda: MockScenarios(asset=symbol).decision_trace(),
-            raw_to_model=_raw_to_trace,
-        )
-
-        trace = validate_widget_payload("DECISION_TRACE", trace)
-        html = render_decision_trace_html(trace)
-        await send_widget(html, "DECISION_TRACE", symbol)
-
-        await generate_and_send_summary(mcp, "DECISION_TRACE", symbol, trace.__dict__)
-
-        await send_request_state(
-            "Analysis ready",
-            status="done",
-            progress=100,
-            request_kind=ctx.request_kind,
-            request_id=ctx.request_id,
-        )
+            await generate_and_send_summary(mcp, "DECISION_TRACE", symbol, trace.__dict__)
+            await flow.finish("Decision trace ready")
 
 
 async def handle_orders_status_template(asset: Asset, profile: UserProfile, params: dict):
@@ -171,34 +140,18 @@ async def handle_position_management(asset: Asset, profile: UserProfile, params:
 async def handle_level_monitoring(asset: Asset, profile: UserProfile, params: dict):
     """Template: level monitoring / alerts."""
     async with handler_span("level_monitoring", asset, params, fallback_kind="analyze") as ctx:
-        await send_request_state(
-            "Collecting context",
-            progress=25,
-            request_kind=ctx.request_kind,
-            request_id=ctx.request_id,
-            asset_symbol=asset.symbol,
-        )
-        await bus.send_step_output("Levels", f"Fetching key levels for {asset.symbol}...")
-        card = await mcp.get_levels(asset.symbol)
+        async with process_flow(ctx.request_id, ctx.request_kind, asset.symbol) as flow:
+            await flow.step("snapshot")
+            card = await mcp.get_levels(asset.symbol)
+            await flow.complete("snapshot")
 
-        html = render_levels_html(card)
-        await send_request_state(
-            "Building levels widget",
-            progress=78,
-            request_kind=ctx.request_kind,
-            request_id=ctx.request_id,
-            asset_symbol=asset.symbol,
-        )
-        await send_widget(html, "LEVELS", asset.symbol)
-        await bus.send_message("Level alert system — coming in next release.")
-        await send_request_state(
-            "Done",
-            status="done",
-            progress=100,
-            request_kind=ctx.request_kind,
-            request_id=ctx.request_id,
-            asset_symbol=asset.symbol,
-        )
+            await flow.step("levels")
+            html = render_levels_html(card)
+            await send_widget(html, "LEVELS", asset.symbol)
+            await flow.complete("levels", widget_type="LEVELS")
+
+            await bus.send_message("Level alert system — coming in next release.")
+            await flow.finish("Levels ready")
 
 
 async def handle_decision_audit_template(asset: Asset, profile: UserProfile, params: dict):

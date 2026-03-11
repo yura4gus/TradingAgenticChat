@@ -613,13 +613,34 @@ class AgentOrchestrator:
         plan: PipelinePlan,
         trace: PipelineTrace,
         tasks: dict[str, Any],
+        *,
+        agent_emit_fn: Any = None,
     ) -> dict[str, Any]:
-        """Run multiple coroutines in parallel with per-task tracing."""
+        """Run multiple coroutines in parallel with per-task tracing.
+
+        If ``agent_emit_fn`` is provided, it is called with agent IDs before
+        parallel execution starts and with an empty list when all complete.
+        This enables real-time agent visibility on the frontend.
+        """
         keys = list(tasks.keys())
         coros = list(tasks.values())
         t0 = time.perf_counter()
 
+        # Emit agent visibility before parallel execution
+        if agent_emit_fn is not None:
+            try:
+                await agent_emit_fn(keys)
+            except Exception:
+                pass
+
         raw_results = await asyncio.gather(*coros, return_exceptions=True)
+
+        # Clear agent visibility after parallel execution
+        if agent_emit_fn is not None:
+            try:
+                await agent_emit_fn([])
+            except Exception:
+                pass
 
         results = {}
         for key, result in zip(keys, raw_results):

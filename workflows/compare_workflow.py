@@ -1,6 +1,6 @@
 """Compare workflow — side-by-side asset comparison with LLM fallback.
 
-Phase 8: Wrapped with ``workflow_span`` for structured observability.
+Phase 7+8: Wrapped with ``workflow_span`` for structured observability.
 """
 
 from __future__ import annotations
@@ -8,8 +8,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from activities.llm_summary import fetch_with_llm_fallback, generate_and_send_summary
+from activities.process_flow import process_flow
 from chat.handlers.state_emitters import (
-    send_request_state,
     send_widget,
 )
 from runtime.requests.context import workflow_span
@@ -41,54 +41,45 @@ async def run_compare(
     Returns CompareResult.
     """
     async with workflow_span("compare", symbol, request_id, request_kind):
-        await send_request_state(
-            "Collecting context",
-            progress=30,
-            request_kind=request_kind,
-            request_id=request_id,
-        )
+        async with process_flow(request_id, request_kind, symbol) as flow:
+            # Step 1: Fetch comparison data
+            await flow.step("snapshot")
 
-        data = None
-        if mcp.has_llm_research:
-            await send_request_state(
-                "AI comparing assets",
-                progress=55,
-                request_kind=request_kind,
-                request_id=request_id,
-            )
-            from widgets.html.compare import CompareAsset, CompareData
+            data = None
+            if mcp.has_llm_research:
+                from widgets.html.compare import CompareAsset, CompareData
 
-            def _raw_to_compare(raw):
-                return CompareData(
-                    asset_a=CompareAsset(**raw["asset_a"]),
-                    asset_b=CompareAsset(**raw["asset_b"]),
-                    conclusion=raw.get("conclusion", ""),
-                    better_for_style=raw.get("better_for_style", {}),
+                def _raw_to_compare(raw):
+                    return CompareData(
+                        asset_a=CompareAsset(**raw["asset_a"]),
+                        asset_b=CompareAsset(**raw["asset_b"]),
+                        conclusion=raw.get("conclusion", ""),
+                        better_for_style=raw.get("better_for_style", {}),
+                    )
+
+                data = await fetch_with_llm_fallback(
+                    mcp,
+                    "COMPARE",
+                    symbol,
+                    "COMPARE",
+                    f"Compare {symbol} with its natural peer. Use realistic market data.",
+                    None,
+                    lambda: MockScenarios(asset=symbol).compare_data(),
+                    raw_to_model=_raw_to_compare,
                 )
+            else:
+                data = MockScenarios(asset=symbol).compare_data()
 
-            data = await fetch_with_llm_fallback(
-                mcp,
-                "COMPARE",
-                symbol,
-                "COMPARE",
-                f"Compare {symbol} with its natural peer. Use realistic market data.",
-                None,
-                lambda: MockScenarios(asset=symbol).compare_data(),
-                raw_to_model=_raw_to_compare,
-            )
-        else:
-            data = MockScenarios(asset=symbol).compare_data()
+            await flow.complete("snapshot")
 
-        await send_request_state(
-            "Building compare widget",
-            progress=80,
-            request_kind=request_kind,
-            request_id=request_id,
-        )
+            # Step 2: Render compare widget
+            await flow.step("analyzing")
+            html = render_compare_html(data)
+            await send_widget(html, "COMPARE", symbol)
+            await flow.complete("analyzing", widget_type="COMPARE")
 
-        html = render_compare_html(data)
-        await send_widget(html, "COMPARE", symbol)
+            # Step 3: Generate LLM summary
+            await generate_and_send_summary(mcp, "COMPARE", symbol, {"conclusion": data.conclusion})
 
-        await generate_and_send_summary(mcp, "COMPARE", symbol, {"conclusion": data.conclusion})
-
-        return CompareResult(success=True, conclusion=data.conclusion)
+            await flow.finish("Comparison complete")
+            return CompareResult(success=True, conclusion=data.conclusion)

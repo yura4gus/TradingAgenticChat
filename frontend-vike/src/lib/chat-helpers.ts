@@ -122,6 +122,15 @@ export function collectStateEvents(steps: any[]): StateEvent[] {
             seen.add(key);
           }
 
+          // V2 process_step events: dedup by requestId + overallStatus + step.id
+          if (ev === "process_step" && rid) {
+            const stepId = payload.step?.id || "";
+            const overall = payload.overallStatus || "";
+            const key = `ps2:${rid}:${stepId}:${overall}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+          }
+
           // LOG-5: Skip non-terminal hydrated events to prevent stale dedup collisions
           const isHydrated = !!payload.isHydration;
           const isTerminal = status === "done" || status === "stopped" || status === "failed";
