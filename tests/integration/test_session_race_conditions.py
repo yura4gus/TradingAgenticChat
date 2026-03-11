@@ -176,7 +176,7 @@ def test_coin_switch_prefers_replay_over_fallback_resend(store):
     store["asset"] = eth
     store["profile"] = MagicMock()
     # Phase 6: Set up per-coin state via CoinSession (no more by_coin dicts)
-    from chat.session_state import get_coin_session
+    from runtime.session.state import get_coin_session
     btc_cs = get_coin_session("BTC")
     btc_cs.request_state = {
         "requestId": "r-btc",
@@ -333,7 +333,7 @@ def test_buffer_state_event_handles_concurrent_writes(store):
         handlers._buffer_state_event("ETH", {"event": "process_state", "idx": i})
 
     # Phase 6: Verify via CoinSession (single source of truth)
-    from chat.session_state import get_coin_session
+    from runtime.session.state import get_coin_session
     cs = get_coin_session("ETH")
     # Should have been trimmed to 160 max
     assert len(cs.state_events) == 160

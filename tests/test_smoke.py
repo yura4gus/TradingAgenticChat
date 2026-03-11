@@ -103,7 +103,7 @@ def test_template_handlers_registered():
 
 def test_singletons_created():
     """Singletons are instantiated at import time."""
-    from chat.session_state import credit_manager, mcp, rate_limiter, template_registry
+    from runtime.session.state import credit_manager, mcp, rate_limiter, template_registry
 
     assert credit_manager is not None
     assert mcp is not None
