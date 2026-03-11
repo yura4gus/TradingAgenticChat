@@ -188,26 +188,16 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     billing.processCreditsEvents(stateEvents);
     settings.processSettingsEvents(stateEvents);
 
-    // LOG-1: Clear pending request on done — match by requestId when available
-    for (const ev of stateEvents) {
-      if (ev.event === "request_state" || ev.event === "process_state") {
+    // LOG-1 + LOG-4: Clear pending request on done — requestId match only.
+    // Previous timestamp-based fallback removed (was redundant and could
+    // cause premature clearing from unrelated events).
+    if (pendingRequest?.requestId) {
+      for (const ev of stateEvents) {
+        if (ev.event !== "request_state" && ev.event !== "process_state") continue;
         if (String(ev.status || "") !== "done") continue;
-        const evAsset = String(ev.assetSymbol || "").toUpperCase();
-        const active = (activeToken || "").toUpperCase();
-        const sameAsset = !active || !evAsset || evAsset === active;
-        if (!sameAsset) continue;
-
-        if (pendingRequest?.requestId && ev.requestId) {
-          // Precise match: only clear if requestId matches
-          if (String(ev.requestId) === pendingRequest.requestId) {
-            setPendingRequest(null);
-          }
-        } else if (pendingRequest) {
-          // Fallback: timestamp-based clearing for legacy events
-          const evTime = Date.parse(String(ev.createdAt || ""));
-          if (evTime && evTime >= pendingRequest.startedAt) {
-            setPendingRequest(null);
-          }
+        if (String(ev.requestId) === pendingRequest.requestId) {
+          setPendingRequest(null);
+          break;
         }
       }
     }
@@ -233,17 +223,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     return () => clearTimeout(timeout);
   }, [isContextSwitching]);
 
-  // Clear pending request after assistant response
-  useEffect(() => {
-    if (!pendingRequest) return;
-    const hasAssistantAfterPending = visibleMessages.some(
-      (m) => m.type !== "user_message" && Date.parse(m.createdAt || "") >= pendingRequest.startedAt,
-    );
-    if (hasAssistantAfterPending && !loading) {
-      setPendingRequest(null);
-    }
-  }, [visibleMessages, loading, pendingRequest]);
-
+  // LOG-4: Safety net — clear pendingRequest after 30s even if no done event arrives
   useEffect(() => {
     if (!pendingRequest) return;
     const timeout = setTimeout(() => setPendingRequest(null), 30000);
@@ -677,7 +657,8 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
             </React.Fragment>
           ))}
 
-          {traces.activeRequestTrace && (
+          {/* LOG-7: Only render bottom trace card when no inline anchor was matched */}
+          {traces.activeRequestTrace && !traces.activeTraceAnchorMessageId && (
             <RequestTraceCardView
               trace={traces.activeRequestTrace}
               isExpanded={traces.expandedTraceIds.has(traces.activeRequestTrace.requestId)}

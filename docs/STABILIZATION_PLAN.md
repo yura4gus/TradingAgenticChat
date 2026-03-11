@@ -1,7 +1,7 @@
 # Product Stabilization Plan
 
 **Date**: 2026-03-11
-**Status**: Audit complete, plan ready for execution
+**Status**: COMPLETE — all 31 issues resolved across 3 commits
 **Scope**: Full-stack audit across 280+ source files (225 Python, 55 TypeScript/TSX)
 
 ---
@@ -462,3 +462,26 @@ When stabilization is complete, the system must pass these behavioral tests:
 11. `frontend-vike/src/hooks/useWidgetAction.ts` — Listener cleanup
 12. `frontend-vike/src/hooks/useCoinCache.ts` — Schema validation
 13. `frontend-vike/src/lib/ChatProvider.tsx` — Per-instance API client
+
+---
+
+## 8. Resolution Log
+
+### Commit 1: `0c9aad3` — Stabilization: fix 31 issues across 5 phases
+All execution plan items (Phases 1-5) implemented.
+
+### Commit 2: `81872be` — AST-1: Wire target_asset into handler lambdas
+Text-based asset extraction wired into all handler lambdas in command_router.
+
+### Commit 3: Deferred issues cleanup
+Issues that were identified but not in the original execution plan:
+
+| ID | Resolution | Notes |
+|----|-----------|-------|
+| AST-2 | **FIXED** | Widget HTML now wrapped with `data-asset` and `data-widget-type` attributes for frontend filtering |
+| AST-4 | **FIXED** | Demo data fallback now logs warning; `_DEFAULT_ASSET` uses zero/N-A placeholders instead of fake prices; `meta.updated_ago` distinguishes known-asset demo from unknown-asset placeholder |
+| AST-5 | **ACCEPTED** | `DEFAULT_ASSET = "BTC"` is correctly centralized in `constants.ts`; all 20+ usages reference the constant. Changing the default would require a broader frontend refactor and backend alignment |
+| LOG-4 | **FIXED** | Triple done-clearing simplified: removed timestamp fallback and assistant-message fallback; now requestId match only + 30s safety timeout |
+| LOG-7 | **FIXED** | Bottom trace card only renders when no inline anchor match exists, preventing duplicate rendering |
+| WDG-1 | **FIXED** | `flattenMessages()` now falls back to `DEFAULT_ASSET` when `activeAsset` is empty, ensuring all messages get an asset tag |
+| FE-5 (drawer) | **N/A** | Drawer uses pure React (no manual DOM listeners) — no leak exists |

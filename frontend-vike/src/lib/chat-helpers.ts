@@ -1,4 +1,5 @@
 import type { FlatMessage, StateEvent } from "@/types/chat";
+import { DEFAULT_ASSET } from "@/lib/constants";
 
 export function flattenMessages(
   steps: any[],
@@ -43,10 +44,13 @@ export function flattenMessages(
     const widgetHtmlList = widgetHtmlByStepId.get(step.id) ?? [];
     const hasWidget = widgetHtmlList.length > 0;
     const createdAt = step.createdAt ?? new Date().toISOString();
+    // WDG-1: Ensure every message gets an asset tag — fall back to DEFAULT_ASSET
+    // when activeAsset is empty (no tab selected)
     const inferredAsset =
       String(widgetAssetByStepId.get(step.id) || "").toUpperCase()
       || String(userMessageAssetMap[String(step.id)] || "").toUpperCase()
-      || fallbackAsset;
+      || fallbackAsset
+      || DEFAULT_ASSET;
 
     if (step.type === "user_message") {
       result.push({

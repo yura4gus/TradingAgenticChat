@@ -100,6 +100,12 @@ async def send_widget(
                 },
             )
 
+    # AST-2: Tag widget HTML with data-asset attribute for frontend filtering.
+    # Wraps the HTML so the frontend can detect the widget's intended asset
+    # and hide/show it when the user switches tabs.
+    if resolved_asset and isinstance(html, str) and html.strip():
+        html = f'<div data-asset="{resolved_asset}" data-widget-type="{widget_type}">{html}</div>'
+
     logger.info(
         "Widget rendered",
         extra={"event": "widget_rendered", "widget_type": widget_type, "asset": asset},
