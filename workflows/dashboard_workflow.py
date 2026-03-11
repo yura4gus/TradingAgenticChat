@@ -1,4 +1,7 @@
-"""Dashboard workflow — progressive widget streaming with pipeline metrics."""
+"""Dashboard workflow — progressive widget streaming with pipeline metrics.
+
+Phase 7+8: Wrapped with ``workflow_span`` for structured observability.
+"""
 
 from __future__ import annotations
 
@@ -17,6 +20,7 @@ from chat.handlers.state_emitters import (
     send_request_state,
     send_widget,
 )
+from runtime.requests.context import workflow_span
 from runtime.session.adapter import session
 from chat.session_state import mcp
 from models.asset import Asset
@@ -74,80 +78,81 @@ async def run_dashboard(
     Returns DashboardResult with summary text for the service to present.
     """
     symbol = asset.symbol
-    styles_sent = False
+    async with workflow_span("dashboard", symbol, request_id, request_kind) as ctx:
+        styles_sent = False
 
-    async def _send_dashboard_widget(html: str, widget_type: str) -> None:
-        nonlocal styles_sent
-        await send_widget(html, widget_type, symbol)
-        styles_sent = True
-
-    await send_request_state(
-        "Preparing market snapshot",
-        progress=16,
-        request_kind=request_kind,
-        request_id=request_id,
-    )
-
-    try:
-        run = await chat_pipeline.run_dashboard(mcp=mcp, asset_symbol=symbol)
-    except Exception as exc:
-        await handle_pipeline_error("dashboard", symbol, exc)
-        return DashboardResult(success=False, summary_text="")
-
-    plan = chat_pipeline.planner.build("dashboard")
-    stage_by_widget = {job.widget_type: job.stage_label for job in plan.widget_jobs}
-
-    # Override renderers to inject include_styles on first widget
-    def _make_styled_renderer(renderer, wt):
-        def _render(payload, **kwargs):
+        async def _send_dashboard_widget(html: str, widget_type: str) -> None:
             nonlocal styles_sent
-            result = renderer(payload, include_styles=not styles_sent)
+            await send_widget(html, widget_type, symbol)
             styles_sent = True
-            return result
 
-        return _render
+        await send_request_state(
+            "Preparing market snapshot",
+            progress=16,
+            request_kind=request_kind,
+            request_id=request_id,
+        )
 
-    styled_renderers = {
-        wt: _make_styled_renderer(r, wt) for wt, r in DASHBOARD_RENDERERS.items()
-    }
+        try:
+            run = await chat_pipeline.run_dashboard(mcp=mcp, asset_symbol=symbol)
+        except Exception as exc:
+            await handle_pipeline_error("dashboard", symbol, exc)
+            return DashboardResult(success=False, summary_text="")
 
-    assembly_ms = await assemble_pipeline_widgets(
-        run,
-        styled_renderers,
-        DASHBOARD_ORDER,
-        stage_by_widget,
-        request_id=request_id,
-        request_kind=request_kind,
-        asset_symbol=symbol,
-        base_progress=16,
-        progress_range=76,
-        send_widget_fn=lambda html, wt: send_widget(html, wt, symbol),
-    )
+        plan = chat_pipeline.planner.build("dashboard")
+        stage_by_widget = {job.widget_type: job.stage_label for job in plan.widget_jobs}
 
-    await finalize_pipeline_run(
-        run,
-        "dashboard",
-        symbol,
-        assembly_ms,
-        log_source_label="Dashboard",
-    )
+        # Override renderers to inject include_styles on first widget
+        def _make_styled_renderer(renderer, wt):
+            def _render(payload, **kwargs):
+                nonlocal styles_sent
+                result = renderer(payload, include_styles=not styles_sent)
+                styles_sent = True
+                return result
 
-    # Generate LLM dashboard summary
-    summary_text = ""
-    if mcp.has_llm_research:
-        summary_context = {
-            wt: getattr(p, "model_dump", lambda: {})(mode="json")
-            if hasattr(p, "model_dump")
-            else {}
-            for wt, p in run.widget_payloads.items()
+            return _render
+
+        styled_renderers = {
+            wt: _make_styled_renderer(r, wt) for wt, r in DASHBOARD_RENDERERS.items()
         }
-        summary_text = await generate_summary_if_available(
-            mcp, "DASHBOARD", symbol, summary_context
-        ) or ""
 
-    if not summary_text:
-        agent: BaseAgent = session.get("trade_agent")
-        persona = agent.persona_name if agent else "Agent"
-        summary_text = f"Dashboard loaded. **{persona}** is ready to generate a setup."
+        assembly_ms = await assemble_pipeline_widgets(
+            run,
+            styled_renderers,
+            DASHBOARD_ORDER,
+            stage_by_widget,
+            request_id=request_id,
+            request_kind=request_kind,
+            asset_symbol=symbol,
+            base_progress=16,
+            progress_range=76,
+            send_widget_fn=lambda html, wt: send_widget(html, wt, symbol),
+        )
 
-    return DashboardResult(success=True, summary_text=summary_text)
+        await finalize_pipeline_run(
+            run,
+            "dashboard",
+            symbol,
+            assembly_ms,
+            log_source_label="Dashboard",
+        )
+
+        # Generate LLM dashboard summary
+        summary_text = ""
+        if mcp.has_llm_research:
+            summary_context = {
+                wt: getattr(p, "model_dump", lambda: {})(mode="json")
+                if hasattr(p, "model_dump")
+                else {}
+                for wt, p in run.widget_payloads.items()
+            }
+            summary_text = await generate_summary_if_available(
+                mcp, "DASHBOARD", symbol, summary_context
+            ) or ""
+
+        if not summary_text:
+            agent: BaseAgent = session.get("trade_agent")
+            persona = agent.persona_name if agent else "Agent"
+            summary_text = f"Dashboard loaded. **{persona}** is ready to generate a setup."
+
+        return DashboardResult(success=True, summary_text=summary_text)

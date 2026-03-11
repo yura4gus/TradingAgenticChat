@@ -1,6 +1,6 @@
-"""Structured handler context — entry/exit logging with correlation IDs.
+"""Structured handler & workflow context — entry/exit logging with correlation IDs.
 
-Every handler invocation is wrapped with structured context that
+Every handler/workflow invocation is wrapped with structured context that
 includes ``trace_id``, ``sid``, ``asset``, ``request_id``, and ``handler``
 in every log line emitted during execution.
 
@@ -9,18 +9,22 @@ Backward-compatible import: ``chat.handler_context``
 
 Usage::
 
-    from runtime.requests.context import handler_span
+    from runtime.requests.context import handler_span, workflow_span
 
     async def handle_sentiment(asset, profile, params):
         async with handler_span("sentiment", asset, params) as ctx:
             request_id = ctx.request_id
             # ... all log lines inside get structured context ...
 
-The context manager:
-  1. Extracts ``request_id`` and ``request_kind`` from params
-  2. Logs a structured entry event
-  3. Yields a ``HandlerContext`` with the extracted metadata
-  4. Logs a structured exit event (with duration and success/failure)
+    async def run_dashboard(asset, profile, request_id, request_kind):
+        async with workflow_span("dashboard", asset.symbol, request_id, request_kind) as ctx:
+            # ... structured logging context available ...
+
+The context managers:
+  1. Extract/bind ``request_id``, ``request_kind``, ``asset_symbol``, ``session_id``
+  2. Log a structured entry event
+  3. Yield a ``HandlerContext`` with the extracted metadata
+  4. Log a structured exit event (with duration and success/failure)
 """
 
 from __future__ import annotations
@@ -140,6 +144,80 @@ async def handler_span(
         logger.info(
             "handler.exit %s [%s] status=%s elapsed=%.1fms",
             handler_name,
+            request_id,
+            status,
+            elapsed_ms,
+            extra=extra,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Workflow span — structured entry/exit for workflow functions
+# ---------------------------------------------------------------------------
+
+
+@asynccontextmanager
+async def workflow_span(
+    workflow_name: str,
+    asset_symbol: str = "",
+    request_id: str = "",
+    request_kind: str = "",
+) -> AsyncIterator[HandlerContext]:
+    """Async context manager that logs workflow entry/exit with structured context.
+
+    Similar to ``handler_span`` but designed for workflow functions that receive
+    already-extracted ``request_id`` and ``request_kind`` directly (not from params).
+
+    Parameters
+    ----------
+    workflow_name:
+        Short name for the workflow (e.g. ``"dashboard"``, ``"trade_plan"``).
+    asset_symbol:
+        The asset symbol (e.g. ``"BTC"``).
+    request_id:
+        The request ID for correlation.
+    request_kind:
+        The request kind (e.g. ``"dashboard"``, ``"analyze"``).
+    """
+    ctx = HandlerContext(
+        handler=f"workflow:{workflow_name}",
+        request_id=request_id,
+        request_kind=request_kind or workflow_name,
+        asset_symbol=asset_symbol or "-",
+        trace_id=get_trace_id(),
+        sid=get_current_sid(),
+    )
+
+    t0 = time.monotonic()
+    logger.info(
+        "workflow.enter %s [%s] asset=%s",
+        workflow_name,
+        request_id,
+        asset_symbol,
+        extra={**ctx.log_extra(), "event": "workflow_enter"},
+    )
+
+    error: BaseException | None = None
+    try:
+        yield ctx
+    except BaseException as exc:
+        error = exc
+        raise
+    finally:
+        elapsed_ms = (time.monotonic() - t0) * 1000
+        status = "error" if error else "ok"
+        extra = {
+            **ctx.log_extra(),
+            "event": "workflow_exit",
+            "elapsed_ms": round(elapsed_ms, 1),
+            "status": status,
+        }
+        if error:
+            extra["error"] = str(error)[:200]
+
+        logger.info(
+            "workflow.exit %s [%s] status=%s elapsed=%.1fms",
+            workflow_name,
             request_id,
             status,
             elapsed_ms,
