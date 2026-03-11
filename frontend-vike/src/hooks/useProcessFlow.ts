@@ -153,14 +153,31 @@ function reduceProcessFlow(
 
   if (flows.size === 0) return null;
 
-  // #1: Return the most recent flow. Only prefer an active flow if it belongs
-  // to a *different* requestId than a terminal one (i.e. a genuinely new request).
-  // For the *same* requestId, done always wins over stale active (handled above).
+  // #5: If any flow reached terminal state, never return a stale active flow
+  // for the same requestId. Only prefer active flows from genuinely new requests
+  // whose requestId is NOT in the terminal set.
   const all = Array.from(flows.values());
-  const activeFlows = all.filter((f) => f.overallStatus === "active");
-  if (activeFlows.length > 0) {
-    return activeFlows[activeFlows.length - 1];
+
+  // Find latest terminal flow
+  const terminalFlows = all.filter(
+    (f) => f.overallStatus === "done" || f.overallStatus === "failed" || f.overallStatus === "stopped",
+  );
+  const latestTerminal = terminalFlows.length > 0 ? terminalFlows[terminalFlows.length - 1] : null;
+
+  // Only consider active flows whose requestId is NOT already terminal
+  const genuinelyActiveFlows = all.filter(
+    (f) => f.overallStatus === "active" && !terminalIds.has(f.requestId),
+  );
+
+  if (genuinelyActiveFlows.length > 0) {
+    return genuinelyActiveFlows[genuinelyActiveFlows.length - 1];
   }
+
+  // No genuinely active flows — return latest terminal
+  if (latestTerminal) {
+    return latestTerminal;
+  }
+
   return all[all.length - 1];
 }
 

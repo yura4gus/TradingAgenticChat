@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import time
 
-from activities.llm_summary import fetch_with_llm_fallback, generate_summary_if_available
+from activities.llm_summary import fetch_with_llm_fallback, generate_and_send_summary, generate_summary_if_available
 from activities.process_flow import process_flow
 from activities.trade_setup import build_confirm_data, store_trade_setup
 from activities.widget_assembly import finalize_pipeline_run, handle_pipeline_error
@@ -200,6 +200,12 @@ async def handle_pre_trade(asset: Asset, profile: UserProfile, params: dict):
                 "**Pre-trade package ready.** Review snapshot and setup, then confirm or cancel.",
                 actions,
             )
+
+            await generate_and_send_summary(mcp, "PRE_TRADE", asset.symbol, {
+                "plan_id": trade_plan_data.plan_id,
+                "side": getattr(trade_plan_data, "side", ""),
+                "entry": str(getattr(trade_plan_data, "entry_price", "")),
+            })
 
             assembly_ms = int((time.perf_counter() - t_asm) * 1000)
             summary_payloads = {"CONFIRM": confirm_data}

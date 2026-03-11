@@ -154,6 +154,12 @@ async def handle_level_monitoring(asset: Asset, profile: UserProfile, params: di
             await send_widget(html, "LEVELS", asset.symbol)
             await flow.complete("levels", widget_type="LEVELS")
 
+            await generate_and_send_summary(mcp, "LEVELS", asset.symbol, {
+                "current_price": str(card.current_price),
+                "nearest_support": str(card.nearest_support),
+                "nearest_resistance": str(card.nearest_resistance),
+            })
+
             await bus.send_message("Level alert system — coming in next release.")
 
             from chat.outcome_builder import build_levels_outcome

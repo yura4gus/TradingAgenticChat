@@ -71,6 +71,11 @@ async def run_analyze(
             await send_widget(html, "SNAPSHOT", asset.symbol)
             await flow.complete("analyzing", widget_type="SNAPSHOT")
 
+            await generate_and_send_summary(mcp, "SNAPSHOT", asset.symbol, {
+                "asset": asset.symbol,
+                "risk_flags": snapshot.risk_flags,
+            })
+
             await flow.finish("Analysis complete", outcome=f"{asset.symbol} snapshot ready.")
             return AnalyzeResult(success=True, snapshot=snapshot)
 

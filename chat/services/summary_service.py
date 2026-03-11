@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 
+from activities.llm_summary import generate_and_send_summary
 from activities.process_flow import process_flow
 from chat.billing import run_billed
 from chat.handlers.state_emitters import (
@@ -72,6 +73,11 @@ async def handle_status(params: dict | None = None):
                 await send_widget(html, "POSITION_STATUS", position.asset)
                 await flow.complete(step_id, widget_type="POSITION_STATUS")
 
+            await generate_and_send_summary(mcp, "POSITION_STATUS", symbol, {
+                "count": len(items),
+                "assets": [getattr(p, "asset", "") for _, p in items],
+            })
+
             from chat.outcome_builder import build_status_outcome
             await flow.finish(f"{len(items)} positions shown", outcome=build_status_outcome(positions))
 
@@ -104,8 +110,7 @@ async def handle_global_feed(params: dict | None = None):
                     await bus.send_message(
                         f"**SETUP** — {card.asset} {card.side} — {item['age']}\n\n"
                         f'"{card.thesis_short}"\n'
-                        f"Entry: ${card.entry_price:,.0f} | SL: {card.sl_pct}%\n"
-                        f"Conf: {card.confidence}"
+                        f"Entry: ${card.entry_price:,.0f} | SL: {card.sl_pct}%"
                     )
 
                 await flow.complete(step_id)
@@ -123,6 +128,11 @@ async def handle_global_feed(params: dict | None = None):
 
             if actions:
                 await bus.ask_action("Apply setup to order panel?", actions)
+
+            await generate_and_send_summary(mcp, "GLOBAL_FEED", "", {
+                "total_items": total,
+                "types": [item["type"] for item in feed_items],
+            })
 
             from chat.outcome_builder import build_feed_outcome
             await flow.finish(f"{total} feed items shown", outcome=build_feed_outcome(feed_items))
