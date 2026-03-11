@@ -178,24 +178,3 @@ export function ProcessFlowCard({ flow, position = "inline" }: ProcessFlowCardPr
   }
 }
 
-// ---------------------------------------------------------------------------
-// Bottom live indicator (shows below widgets when process continues)
-// ---------------------------------------------------------------------------
-
-export function ProcessLiveIndicator({ flow }: { flow: ProcessFlowState }) {
-  if (flow.overallStatus !== "active") return null;
-
-  const label = flow.activeStep?.label || "Processing";
-
-  return (
-    <div className="rx-process-flow__live" role="status" aria-live="polite">
-      <span className="rx-process-flow__live-dot" />
-      <span>{label}</span>
-      {flow.agentsActive.length > 0 && (
-        <span className="rx-process-flow__live-agents">
-          {" \u2022 "}{flow.agentsActive.join(", ")}
-        </span>
-      )}
-    </div>
-  );
-}
