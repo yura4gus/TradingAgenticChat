@@ -2,6 +2,31 @@
 
 All notable changes to TradingAgenticChat are documented in this file.
 
+## [0.6.0] — 2026-03-11
+
+### UX Polish
+
+- **AI Summaries** — added `generate_and_send_summary()` calls to all major handlers (trade plan, analysis, status, global feed, pre-trade, level monitoring) for post-run LLM-powered summaries
+- **Widget source footers disabled** — `CardMeta.to_html()` returns empty string; provenance info moved exclusively to process history / RequestRecordCard
+- **Confidence removed from widget cards** — idea_card shows timeframe instead of confidence %, decision_trace shows decision badge instead of confidence %
+- **Live marker race condition fixed** — `useProcessFlow` reducer now filters stale active flows using `isTerminal` flag from `process_step` events, preventing ghost active indicators
+- **`isTerminal` flag** — `process_step.to_event_payload()` now includes `isTerminal: true` for done/failed/stopped states
+- **Post-run structure** — every handler emits: widget cards → AI summary → process history block (steps/sources/duration/cost) → done state
+
+### Command Surface
+
+- **COMMAND_CATALOG reordered** — 8 primary commands first (Dashboard, Analyze, Market Mood, Plan, Whales, Ideas, Orders, Risk), then 6 secondary
+- **Labels shortened** — "Show Whales" → "Whales", "Today's Alpha" → "Daily Alpha", "Is {token} Safe?" → "Token Check: {token}"
+- **Hot commands trimmed** — removed `model` and `reset profile` from navigation hot actions (still accessible via help catalog and template routing)
+- **WelcomeScreen updated** — 6 quick-start suggestions with shorter labels, added "Trade Ideas"
+
+### Documentation
+
+- **README.md rewritten (v0.6.0)** — 5 ASCII process flow diagrams (Request Lifecycle left→right, Process Flow State Machine top→bottom, Frontend Rendering Pipeline bottom→top, Message Bus Transport, Billing Flow), updated command table, full project structure
+- **docs/architecture.md updated (v0.6.0)** — 6 process flow diagrams including Widget Card Rendering flow, updated package map, Process UX V2 section with terminal state detection, command surface table with all 15 commands
+
+---
+
 ## [0.5.0] — 2026-03-11
 
 ### Architecture
