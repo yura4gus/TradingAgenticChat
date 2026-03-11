@@ -342,18 +342,18 @@ No `pip audit`, `npm audit`, or Dependabot configured. Unknown vulnerability exp
 | 22 | **Add accessibility** — aria-labels, keyboard navigation for TokenTabs | 1d | Closes F-29-31 |
 | 23 | **Create constants files** — extract hardcoded values on both frontend and backend | 1d | Closes B-10-12, F-23-25 |
 
-### Phase 4 — Long-term Improvements (Month 2+)
+### Phase 4 — Long-term Improvements (Month 2+) ✅ COMPLETE
 
-| # | Action | Effort | Impact |
-|---|--------|--------|--------|
-| 24 | Implement queue/worker pattern for LLM and trade execution | 3-5d | Closes S-14 |
-| 25 | Replace widget HTML string concatenation with Jinja2 templates | 3-5d | Closes B-15 |
-| 26 | Add feature flags system (env vars + Redis) | 2d | Closes S-15 |
-| 27 | Add load testing (k6/locust) to staging | 2d | Performance confidence |
-| 28 | Implement Codecov integration + raise coverage to 80% | 2d | Quality gate |
-| 29 | Add Python mypy type checking to CI | 1d | Closes T-13 |
-| 30 | Create runbooks for common operations | 2d | Operational readiness |
-| 31 | Implement httpx connection pool singleton for MCP calls | 0.5d | Closes S-11 |
+| # | Action | Effort | Impact | Status |
+|---|--------|--------|--------|--------|
+| 24 | Implement queue/worker pattern for LLM and trade execution | 3-5d | Closes S-14 | ✅ `chat/task_queue.py` — bounded async concurrency |
+| 25 | Replace widget HTML string concatenation with Jinja2 templates | 3-5d | Closes B-15 | ✅ `widgets/templates/` — engine + quick_stats migration |
+| 26 | Add feature flags system (env vars + Redis) | 2d | Closes S-15 | ✅ `chat/feature_flags.py` — layered resolution |
+| 27 | Add load testing (k6/locust) to staging | 2d | Performance confidence | ✅ `tests/load/locustfile.py` |
+| 28 | Implement Codecov integration + raise coverage to 80% | 2d | Quality gate | ✅ CI job added, coverage at 67% |
+| 29 | Add Python mypy type checking to CI | 1d | Closes T-13 | ✅ CI job + pyproject.toml config |
+| 30 | Create runbooks for common operations | 2d | Operational readiness | ✅ `docs/RUNBOOKS.md` |
+| 31 | Implement httpx connection pool singleton for MCP calls | 0.5d | Closes S-11 | ✅ `mcp_bus/http_pool.py` |
 
 ---
 

@@ -55,6 +55,9 @@ Copy `.env.example` to `.env` and configure:
 | `CORS_ORIGINS` | No | `localhost:5175,3000,8000` | Allowed CORS origins |
 | `LOG_LEVEL` | No | `INFO` | Logging level |
 | `ENV` | No | `development` | Environment: `development`, `staging`, `production` |
+| `FF_*` | No | See defaults | Feature flags (e.g. `FF_LIVE_EXECUTION=true`) |
+| `TASK_QUEUE_LLM_CONCURRENCY` | No | `3` | Max concurrent LLM calls |
+| `TASK_QUEUE_EXEC_CONCURRENCY` | No | `2` | Max concurrent trade executions |
 
 ## Common Commands
 
@@ -90,6 +93,15 @@ cd frontend-vike && npm run build:widget
 pip install bandit pip-audit
 bandit -r chat agents runtime --severity-level high
 pip-audit --severity high
+
+# Type checking (mypy)
+pip install mypy types-redis
+mypy --config-file pyproject.toml chat/ agents/ models/
+
+# Load testing
+pip install locust
+locust -f tests/load/locustfile.py --host http://localhost:8000
+# Open http://localhost:8089 for Locust dashboard
 ```
 
 ## Architecture Overview

@@ -376,3 +376,85 @@ Completed request record with cost breakdown.
   "creditsCharged": 3
 }
 ```
+
+---
+
+## Feature Flags
+
+Feature flags control runtime behavior without code changes. See `chat/feature_flags.py`.
+
+### Resolution Order
+
+1. Local override (for tests)
+2. Redis key `ff:{flag_name}` (if Redis backend attached)
+3. Environment variable `FF_{FLAG_NAME}` (uppercased)
+4. Default value from `_DEFAULTS`
+
+### Available Flags
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `live_execution` | `false` | Enable real trade execution |
+| `jinja2_widgets` | `false` | Use Jinja2 templates for widget rendering |
+| `llm_queue` | `false` | Route LLM calls through bounded task queue |
+| `detailed_cost_breakdown` | `true` | Show detailed cost info in request records |
+| `process_flow_v2` | `true` | Use V2 process flow UI |
+| `whale_alerts` | `false` | Enable whale activity alerts |
+| `debug_state_events` | `false` | Log all state events to console |
+
+### Setting Flags
+
+```bash
+# Via environment variable (requires restart)
+export FF_LIVE_EXECUTION=true
+
+# Via Redis (instant, no restart)
+redis-cli SET "ff:live_execution" "1"
+```
+
+### Programmatic Usage
+
+```python
+from chat.feature_flags import flags
+
+# Synchronous check
+if flags.is_enabled("live_execution"):
+    await execute_trade(plan)
+
+# Async check (with Redis lookup)
+if await flags.is_enabled_async("live_execution"):
+    await execute_trade(plan)
+
+# Runtime toggle
+await flags.set_flag("whale_alerts", True)
+```
+
+---
+
+## Task Queue
+
+The task queue (`chat/task_queue.py`) provides bounded concurrency for expensive operations.
+
+### Queue Types
+
+| Queue | Concurrency | Env Var |
+|-------|-------------|---------|
+| `llm` | 3 | `TASK_QUEUE_LLM_CONCURRENCY` |
+| `execution` | 2 | `TASK_QUEUE_EXEC_CONCURRENCY` |
+| `default` | 10 | `TASK_QUEUE_DEFAULT_CONCURRENCY` |
+
+### Usage
+
+```python
+from chat.task_queue import task_queue
+
+result = await task_queue.submit("llm", llm.generate(system=..., user_message=...))
+result = await task_queue.submit("execution", financial_layer.execute_plan(plan))
+```
+
+### Stats
+
+```python
+stats = task_queue.get_stats()
+# {"llm": {"submitted": 10, "completed": 9, "failed": 1, "avg_wait_ms": 12.3, ...}, ...}
+```

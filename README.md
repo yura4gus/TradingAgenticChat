@@ -333,6 +333,8 @@ TradingAgenticChat/
 │   ├── outcome_builder.py          #   Deterministic outcome summaries (no LLM)
 │   ├── request_record.py           #   RequestRecord — completion metadata
 │   ├── request_lifecycle.py        #   Request state machine (accepted → done/failed)
+│   ├── feature_flags.py            #   Feature flags (env vars + Redis layering)
+│   ├── task_queue.py               #   Async task queue (bounded concurrency for LLM/exec)
 │   ├── process_vocabulary.py       #   Human-readable step labels
 │   ├── actions/                    #   Action handlers (navigation, setup, position, trace)
 │   ├── handlers/
@@ -396,15 +398,20 @@ TradingAgenticChat/
 │   ├── contracts/registry.py       #   WidgetSpec registry (30 types)
 │   ├── builders/widget_builder.py  #   build_widget, build_widget_batch
 │   ├── renderers/                  #   Renderer exports
-│   └── html/                       #   30 HTML renderers (RX design system)
-│       ├── base.py                 #     Base card structure (CardHeader, WidgetCard)
-│       ├── actions.py              #     WidgetAction button system (5 action types)
-│       ├── tokens.py               #     Design tokens (colors, fonts)
-│       ├── styles.py               #     Shared CSS generation
-│       └── *.py                    #     market_mood, setup_card, snapshot, …
+│   ├── html/                       #   30 HTML renderers (RX design system)
+│   │   ├── base.py                 #     Base card structure (CardHeader, WidgetCard)
+│   │   ├── actions.py              #     WidgetAction button system (5 action types)
+│   │   ├── tokens.py               #     Design tokens (colors, fonts)
+│   │   ├── styles.py               #     Shared CSS generation
+│   │   └── *.py                    #     market_mood, setup_card, snapshot, …
+│   └── templates/                  #   Jinja2 template engine (replacing f-string HTML)
+│       ├── __init__.py             #     Template env, filters (format_usd, format_pct)
+│       ├── widget_card.html.j2     #     Base widget card layout
+│       └── quick_stats.html.j2     #     Quick stats widget (migration example)
 │
 ├── mcp_bus/                        # MCP Context Bus — market data aggregation
 │   ├── orchestrator.py             #   MCPOrchestrator (unified data API)
+│   ├── http_pool.py                #   Shared httpx connection pool singleton
 │   ├── market_data.py              #   Market data provider
 │   ├── technical_provider.py       #   TA indicators
 │   ├── onchain_provider.py         #   On-chain data
@@ -501,10 +508,12 @@ TradingAgenticChat/
 │
 ├── tests/
 │   ├── unit/                       #   40+ unit test files
-│   └── integration/                #   16+ integration test files
+│   ├── integration/                #   16+ integration test files
+│   └── load/                       #   Load testing (Locust + k6 config)
 │
 ├── .github/workflows/ci.yml       # GitHub Actions (Python 3.11/3.12)
-└── docs/                           # Architecture & operations docs
+├── .gitlab-ci.yml                 # GitLab CI: lint, test, mypy, codecov, deploy, widget
+└── docs/                           # Architecture, runbooks, development guides
 ```
 
 ## Layer Responsibilities
@@ -603,6 +612,9 @@ Frontend renders:
 | `CORS_ALLOWED_ORIGINS` | Comma-separated origins | `localhost:5175,3000,8000` |
 | `REDIS_URL` | Redis for session persistence | — (in-memory) |
 | `DATABASE_URL` | PostgreSQL for profiles | — (in-memory) |
+| `FF_*` | Feature flags (e.g. `FF_LIVE_EXECUTION=true`) | See `chat/feature_flags.py` |
+| `TASK_QUEUE_LLM_CONCURRENCY` | Max concurrent LLM calls | `3` |
+| `TASK_QUEUE_EXEC_CONCURRENCY` | Max concurrent trade executions | `2` |
 
 All services have stub/demo implementations — the app runs fully without external services.
 
@@ -616,9 +628,11 @@ All services have stub/demo implementations — the app runs fully without exter
 | Design System | RateXAI v1.0 (Work Sans, `#901dea` accent, dark terminal) |
 | LLM | Claude (production) / Qwen (free) / Demo (offline) |
 | Data Models | Pydantic 2.0+ |
-| Linting | Ruff |
-| Testing | pytest + pytest-asyncio (56 test files, 66% coverage min) |
-| CI/CD | GitHub Actions (Python 3.11 + 3.12 matrix) |
+| Templates | Jinja2 (widget HTML rendering, replacing f-strings) |
+| Linting | Ruff + mypy (gradual type checking) |
+| Testing | pytest + pytest-asyncio (57 test files, 66% coverage min) |
+| Load Testing | Locust (HTTP + action endpoints) |
+| CI/CD | GitLab CI (lint, test, mypy, codecov, deploy staging/prod, widget) |
 | Container | Docker multi-stage (python:3.11-slim, non-root) |
 | Deploy | Railway (backend) + Vercel (frontend) |
 
@@ -659,4 +673,12 @@ make lint      # Ruff linter
 make fix       # Auto-fix lint violations
 make test      # pytest (unit + integration)
 make check     # lint + tests (CI gate)
+
+# Type checking
+pip install mypy types-redis
+mypy --config-file pyproject.toml chat/ agents/ models/
+
+# Load testing
+pip install locust
+locust -f tests/load/locustfile.py --host http://localhost:8000
 ```

@@ -2,6 +2,33 @@
 
 All notable changes to TradingAgenticChat are documented in this file.
 
+## [0.7.0] — 2026-03-11
+
+### Infrastructure (Technical Debt Phase 4)
+
+- **httpx connection pool** — `mcp_bus/http_pool.py`: shared `AsyncClient` singleton replaces per-request client creation in `market_data.py` and `price_fetcher.py`; eliminates TCP connection churn, closed on app shutdown
+- **Jinja2 template engine** — `widgets/templates/`: auto-escaped Jinja2 environment with `format_usd`, `format_pct`, `signal_color` filters; base `widget_card.html.j2` layout; `quick_stats.html.j2` as migration example
+- **Feature flags** — `chat/feature_flags.py`: env var (`FF_*`) + Redis layered resolution; sync/async API; 7 predefined flags
+- **Task queue** — `chat/task_queue.py`: in-process async bounded concurrency for LLM (3 slots), execution (2 slots); stats tracking
+- **mypy type checking** — `pyproject.toml` config + GitLab CI job
+- **Codecov integration** — GitLab CI job with coverage XML artifact
+- **Load testing** — `tests/load/locustfile.py` with Locust
+- **Operational runbooks** — `docs/RUNBOOKS.md`: 8 sections (deployment, monitoring, Redis, feature flags, troubleshooting)
+
+### Dependencies
+
+- Added `Jinja2>=3.1.0,<4.0.0` to core dependencies
+
+### Tests
+
+- 25 new tests for Phase 4 modules; 842 total, 66.78% coverage
+
+### Documentation
+
+- Updated README, CHANGELOG, architecture, development guide, API reference, technical debt audit
+
+---
+
 ## [0.6.0] — 2026-03-11
 
 ### UX Polish
