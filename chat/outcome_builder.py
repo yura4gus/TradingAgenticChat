@@ -13,7 +13,22 @@ Usage::
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from models.widgets import (
+        LevelsCard,
+        MarketMoodCard,
+        NarrativePulseCard,
+        PortfolioAnalysisCard,
+        SetupCard,
+        TokenOnchainCard,
+        WhaleTrackerCard,
+    )
+    from widgets.html.decision_trace import DecisionTraceData
+    from widgets.html.idea_card import IdeaData
+    from widgets.html.orders_status import OrdersStatusData
+    from widgets.html.risk_warning import RiskWarningData
 
 
 def _safe(obj: Any, attr: str, default: Any = None) -> Any:
@@ -126,7 +141,7 @@ def build_analysis_outcome(symbol: str, widget_payloads: dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 
 
-def build_sentiment_outcome(symbol: str, card: Any) -> str:
+def build_sentiment_outcome(symbol: str, card: MarketMoodCard) -> str:
     """Build bottom-line from a MarketMoodCard."""
     mood_obj = _safe(card, "mood")
     if not mood_obj:
@@ -144,7 +159,7 @@ def build_sentiment_outcome(symbol: str, card: Any) -> str:
 # ---------------------------------------------------------------------------
 
 
-def build_whale_outcome(symbol: str, card: Any) -> str:
+def build_whale_outcome(symbol: str, card: WhaleTrackerCard) -> str:
     """Build bottom-line from a WhaleTrackerCard."""
     net_flow = _safe(card, "net_flow_24h", 0)
     inflow = _safe(card, "inflow_24h", 0)
@@ -169,7 +184,7 @@ def build_whale_outcome(symbol: str, card: Any) -> str:
 # ---------------------------------------------------------------------------
 
 
-def build_trade_plan_outcome(symbol: str, plan: Any) -> str:
+def build_trade_plan_outcome(symbol: str, plan: SetupCard) -> str:
     """Build bottom-line from a trade plan object."""
     direction = _safe(plan, "direction", "")
     entry = _safe(plan, "entry")
@@ -199,7 +214,7 @@ def build_trade_plan_outcome(symbol: str, plan: Any) -> str:
 # ---------------------------------------------------------------------------
 
 
-def build_token_safety_outcome(symbol: str, card: Any) -> str:
+def build_token_safety_outcome(symbol: str, card: TokenOnchainCard) -> str:
     """Build bottom-line from a TokenOnchainCard."""
     score = _safe(card, "safety_score")
     if score is None:
@@ -220,7 +235,7 @@ def build_token_safety_outcome(symbol: str, card: Any) -> str:
 # ---------------------------------------------------------------------------
 
 
-def build_risk_outcome(symbol: str, warning: Any) -> str:
+def build_risk_outcome(symbol: str, warning: RiskWarningData) -> str:
     """Build bottom-line from risk warning data."""
     level = _safe(warning, "risk_level") or _safe(warning, "severity", "")
     if level:
@@ -233,7 +248,7 @@ def build_risk_outcome(symbol: str, warning: Any) -> str:
 # ---------------------------------------------------------------------------
 
 
-def build_portfolio_outcome(symbol: str, card: Any) -> str:
+def build_portfolio_outcome(symbol: str, card: PortfolioAnalysisCard) -> str:
     """Build bottom-line from a PortfolioAnalysisCard."""
     parts: list[str] = []
 
@@ -260,7 +275,7 @@ def build_portfolio_outcome(symbol: str, card: Any) -> str:
     return ". ".join(p.capitalize() if i == 0 else p for i, p in enumerate(parts)) + "."
 
 
-def build_risk_overview_outcome(symbol: str, card: Any, warning: Any) -> str:
+def build_risk_overview_outcome(symbol: str, card: PortfolioAnalysisCard, warning: RiskWarningData) -> str:
     """Build bottom-line from portfolio + risk warning combo."""
     parts: list[str] = []
 
@@ -284,7 +299,7 @@ def build_risk_overview_outcome(symbol: str, card: Any, warning: Any) -> str:
 # ---------------------------------------------------------------------------
 
 
-def build_narrative_outcome(symbol: str, card: Any) -> str:
+def build_narrative_outcome(symbol: str, card: NarrativePulseCard) -> str:
     """Build bottom-line from a NarrativePulseCard."""
     headline = _safe(card, "headline", "")
     if headline:
@@ -300,7 +315,7 @@ def build_narrative_outcome(symbol: str, card: Any) -> str:
 # ---------------------------------------------------------------------------
 
 
-def build_trade_ideas_outcome(symbol: str, idea: Any) -> str:
+def build_trade_ideas_outcome(symbol: str, idea: IdeaData) -> str:
     """Build bottom-line from trade idea data."""
     side = _safe(idea, "side") or _safe(idea, "direction", "")
     thesis = _safe(idea, "thesis_short") or _safe(idea, "thesis", "")
@@ -326,7 +341,7 @@ def build_trade_ideas_outcome(symbol: str, idea: Any) -> str:
 # ---------------------------------------------------------------------------
 
 
-def build_pre_trade_outcome(symbol: str, snapshot: Any, plan: Any) -> str:
+def build_pre_trade_outcome(symbol: str, snapshot: Any, plan: SetupCard) -> str:
     """Build bottom-line from pre-trade package (snapshot + setup)."""
     parts: list[str] = []
 
@@ -352,7 +367,7 @@ def build_pre_trade_outcome(symbol: str, snapshot: Any, plan: Any) -> str:
 # ---------------------------------------------------------------------------
 
 
-def build_orders_outcome(symbol: str, orders_data: Any) -> str:
+def build_orders_outcome(symbol: str, orders_data: OrdersStatusData) -> str:
     """Build bottom-line from orders status data."""
     total_pending = _safe(orders_data, "total_pending", 0)
     total_filled = _safe(orders_data, "total_filled", 0)
@@ -377,7 +392,7 @@ def build_orders_outcome(symbol: str, orders_data: Any) -> str:
 # ---------------------------------------------------------------------------
 
 
-def build_decision_trace_outcome(symbol: str, trace: Any) -> str:
+def build_decision_trace_outcome(symbol: str, trace: DecisionTraceData) -> str:
     """Build bottom-line from decision audit trace."""
     decision = _safe(trace, "decision", "")
     confidence = _safe(trace, "confidence")
@@ -395,7 +410,7 @@ def build_decision_trace_outcome(symbol: str, trace: Any) -> str:
 # ---------------------------------------------------------------------------
 
 
-def build_levels_outcome(symbol: str, card: Any) -> str:
+def build_levels_outcome(symbol: str, card: LevelsCard) -> str:
     """Build bottom-line from levels/alerts data."""
     levels = _safe(card, "levels") or _safe(card, "key_levels") or []
     count = len(levels) if isinstance(levels, list) else 0
@@ -442,7 +457,7 @@ def build_status_outcome(positions: dict) -> str:
 # ---------------------------------------------------------------------------
 
 
-def build_rebalance_outcome(symbol: str, card: Any) -> str:
+def build_rebalance_outcome(symbol: str, card: PortfolioAnalysisCard) -> str:
     """Build bottom-line from rebalance workflow."""
     suggestions = _safe(card, "rebalance_suggestions") or []
     total_value = _safe(card, "total_value") or _safe(card, "portfolio_value")
