@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import signal as _signal
 import uuid
 
@@ -21,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 
 # Import chat package (registers action callbacks via side-effect)
 import chat.actions  # noqa: F401
+from chat.auth import require_auth, validate_message_length
 from chat.command_router import route_command
 from chat.handlers import (
     send_asset_state,
@@ -31,6 +33,10 @@ from chat.handlers import (
 )
 from chat.message_bus import bus, get_sio_bus
 from chat.runtime_guard import validate_runtime_config
+from logging_config import bind_trace_id, get_logger, setup_logging
+from models.asset import Asset
+from models.user_profile import UserProfile
+from onboarding.flow import create_default_profile
 from runtime.session.adapter import bind_sid, session, unbind_sid
 from runtime.session.state import (
     DEFAULT_ASSET_SYMBOL,
@@ -45,10 +51,6 @@ from runtime.session.state import (
     shutdown_storage,
     update_profile,
 )
-from logging_config import bind_trace_id, get_logger, setup_logging
-from models.asset import Asset
-from models.user_profile import UserProfile
-from onboarding.flow import create_default_profile
 
 setup_logging()
 validate_runtime_config()
@@ -114,6 +116,16 @@ async def project_settings():
 @app.post("/project/action")
 async def handle_action(request: Request):
     data = await request.json()
+
+    # Auth check: validate token from request
+    auth_header = request.headers.get("authorization", "")
+    token = auth_header.removeprefix("Bearer ").strip() if auth_header else ""
+    claims = require_auth({"token": token} if token else data.get("auth"))
+    if claims is None:
+        from fastapi.responses import JSONResponse
+
+        return JSONResponse({"error": "Authentication required"}, status_code=401)
+
     action_data = data.get("action", {})
     action_name = action_data.get("name", "")
     action_payload = action_data.get("payload", {})
@@ -207,11 +219,16 @@ _SEEN_IDS_MAX = 200  # max keys per session before pruning
 
 @sio.on("connect")
 async def on_connect(sid, environ, auth=None):
-    """Client connected — initialize session."""
+    """Client connected — initialize session with auth validation."""
     logger.info("Socket.IO connect", extra={"event": "sio_connect", "sid": sid})
 
-    # Parse auth data from handshake
+    # Validate authentication
     auth = auth or {}
+    claims = require_auth(auth)
+    if claims is None:
+        logger.warning("Socket.IO auth rejected", extra={"event": "sio_auth_rejected", "sid": sid})
+        raise ConnectionRefusedError("Authentication required")
+
     chat_profile = auth.get("chatProfile", "")
     if chat_profile:
         try:
@@ -229,10 +246,18 @@ async def on_connect(sid, environ, auth=None):
     except Exception:
         user_env = {}
 
-    # Map client sessionId → sio sid
+    # Generate server-side session ID (never trust client-provided IDs)
+    server_session_id = secrets.token_urlsafe(32)
     client_session_id = auth.get("sessionId", "")
     if client_session_id:
         _client_session_map[client_session_id] = sid
+
+    # Evict stale entries from _client_session_map to prevent unbounded growth
+    _CLIENT_SESSION_MAP_MAX = 10_000
+    if len(_client_session_map) > _CLIENT_SESSION_MAP_MAX:
+        excess = len(_client_session_map) - (_CLIENT_SESSION_MAP_MAX // 2)
+        for key in list(_client_session_map)[:excess]:
+            _client_session_map.pop(key, None)
 
     # Create session store
     adapter = session
@@ -244,9 +269,10 @@ async def on_connect(sid, environ, auth=None):
     try:
         session.set("chat_profile", chat_profile)
         session.set("user_env", user_env)
-        # CTX-1: Use sid as user_id fallback to prevent anonymous users
-        # from sharing a single "anon" storage namespace
-        session.set("user_id", sid)
+        session.set("server_session_id", server_session_id)
+        # Use authenticated user_id from claims, falling back to server-generated ID
+        user_id = claims.get("sub") or server_session_id
+        session.set("user_id", user_id)
     finally:
         unbind_sid()
 
@@ -343,6 +369,17 @@ async def on_client_message(sid, data):
 
         message = data.get("message", {}) if isinstance(data, dict) else {}
         text = (message.get("content", "") if isinstance(message, dict) else "").strip()
+
+        # Input validation: reject oversized messages
+        length_error = validate_message_length(text)
+        if length_error:
+            await bus.send_message(length_error)
+            return
+
+        # Input validation: reject empty messages
+        if not text:
+            return
+
         text_lower = text.lower()
 
         # FE-3: Idempotency check — reject duplicate messages

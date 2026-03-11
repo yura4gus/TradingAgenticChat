@@ -87,6 +87,20 @@ pytest-312:
     - if: $CI_COMMIT_BRANCH =~ /^(main|develop)$/
   allow_failure: true
 
+security-scan:
+  stage: test
+  image: python:3.11-slim
+  <<: *python-cache
+  script:
+    - pip install bandit pip-audit
+    - bandit -r activities agents chat context credits execution integrations llm mcp_bus models onboarding runtime templates trading_chat widgets workflows --severity-level high
+    - pip install -e ".[dev]"
+    - pip-audit --severity high || true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH =~ /^(main|develop)$/
+  allow_failure: true
+
 frontend-typecheck:
   stage: test
   image: node:20-slim
