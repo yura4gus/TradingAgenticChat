@@ -27,30 +27,30 @@ export function useRequestTraces(
     let queuePtr = 0;
     const assignedUserIds = new Set<string>();
 
-    const nearestUserByTime = (createdAt: string): string | undefined => {
-      const ts = Date.parse(createdAt || "");
-      if (!Number.isFinite(ts)) return userMessageIds[userMessageIds.length - 1];
-      let candidate: string | undefined;
-      for (const um of userMessages) {
-        const uts = Date.parse(um.createdAt || "");
-        if (Number.isFinite(uts) && uts <= ts) {
-          candidate = um.id;
-        }
-      }
-      return candidate || userMessageIds[userMessageIds.length - 1];
-    };
+    // LOG-2: requestId → user message direct mapping (replaces timestamp-based matching)
+    const requestIdToAnchor = new Map<string, string>();
 
-    const allocateAnchor = (createdAt: string): string | undefined => {
+    const allocateAnchor = (requestId: string, _createdAt: string): string | undefined => {
+      // 1. Check if this requestId was already allocated
+      const existing = requestIdToAnchor.get(requestId);
+      if (existing && userMessageIdSet.has(existing)) {
+        return existing;
+      }
+
+      // 2. Queue-based allocation from outbound user message order
       while (queuePtr < queuedUserIds.length) {
         const queued = queuedUserIds[queuePtr++];
         if (queued && !assignedUserIds.has(queued)) {
           assignedUserIds.add(queued);
+          if (requestId) requestIdToAnchor.set(requestId, queued);
           return queued;
         }
       }
-      const byTime = nearestUserByTime(createdAt);
-      if (byTime) assignedUserIds.add(byTime);
-      return byTime;
+
+      // 3. Fallback: last user message (deterministic, no timestamp guessing)
+      const fallback = userMessageIds[userMessageIds.length - 1];
+      if (fallback) assignedUserIds.add(fallback);
+      return fallback;
     };
 
     const processRequestIds = new Set<string>();
@@ -93,7 +93,7 @@ export function useRequestTraces(
         const compact = compactStatusFromStage(stage);
         traces.set(requestId, {
           requestId,
-          anchorMessageId: allocateAnchor(createdAt),
+          anchorMessageId: allocateAnchor(requestId, createdAt),
           requestKind,
           status: String(ev.status || "in_progress"),
           progress: Number(ev.progress || 0),
@@ -128,7 +128,7 @@ export function useRequestTraces(
       }
       traces.set(requestId, {
         ...prev,
-        anchorMessageId: prev.anchorMessageId || allocateAnchor(createdAt),
+        anchorMessageId: prev.anchorMessageId || allocateAnchor(requestId, createdAt),
         requestKind: String(ev.requestKind || prev.requestKind),
         status: nextStatus,
         progress: nextProgress,

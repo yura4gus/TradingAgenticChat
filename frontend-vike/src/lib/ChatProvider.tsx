@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { RecoilRoot } from "recoil";
 import { ChatAPI, ChatContext } from "@/lib/chat-client";
 
@@ -17,16 +17,20 @@ function getServerUrl(): string {
   );
 }
 
-const apiClient = new ChatAPI(getServerUrl(), "webapp");
-
 /**
  * ChatProvider — wraps the app with:
  *   1. RecoilRoot (state management)
  *   2. ChatContext.Provider (API client instance)
  *
+ * FE-8: API client is created per-instance (via useMemo) to avoid shared
+ * state conflicts in multi-instance embed scenarios.
+ *
  * Every component below this can use useChatSession, useChatMessages, etc.
  */
 export function ChatProvider({ children }: { children: React.ReactNode }) {
+  // FE-8: Per-instance API client — stable for the lifetime of this provider
+  const apiClient = useMemo(() => new ChatAPI(getServerUrl(), "webapp"), []);
+
   return (
     <RecoilRoot>
       <ChatContext.Provider value={apiClient}>

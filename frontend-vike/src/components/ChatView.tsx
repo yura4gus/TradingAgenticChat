@@ -80,10 +80,13 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [pendingRequest, setPendingRequest] = useState<{ label: string; startedAt: number } | null>(null);
+  // LOG-1: pendingRequest now carries requestId for precise clearing
+  const [pendingRequest, setPendingRequest] = useState<{ label: string; startedAt: number; requestId?: string } | null>(null);
   const outboundUserMessageOrderRef = useRef<string[]>([]);
   const userMessageAssetRef = useRef<Record<string, string>>({});
   const [isContextSwitching, setIsContextSwitching] = useState(false);
+  // HYD-1 + HYD-3: Guard against overlapping token switch operations
+  const [isSwitching, setIsSwitching] = useState(false);
 
   const activeToken = chatProfile || undefined;
 
@@ -121,7 +124,12 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   const visibleMessages = useMemo(() => {
     const active = (activeToken || "").toUpperCase();
     if (!active) return flatMessages;
-    return flatMessages.filter((m) => String(m.assetSymbol || "").toUpperCase() === active);
+    // WDG-3: In asset-specific mode, exclude messages without an asset tag
+    return flatMessages.filter((m) => {
+      const msgAsset = String(m.assetSymbol || "").toUpperCase();
+      if (!msgAsset) return false;
+      return msgAsset === active;
+    });
   }, [flatMessages, activeToken]);
 
   const traces = useRequestTraces(stateEvents, activeToken, visibleMessages, outboundUserMessageOrderRef);
@@ -142,16 +150,26 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     }
   }, [connect]);
 
-  // Connect on mount, disconnect on unmount
+  // FE-2: StrictMode guard — prevent double connections on double-render
+  const hasConnectedRef = useRef(false);
   useEffect(() => {
+    if (hasConnectedRef.current) return;
+    hasConnectedRef.current = true;
+
     let storedToken: string | undefined;
     try { storedToken = localStorage.getItem("ratexai-last-token") || undefined; } catch {}
     const initEnv: Record<string, string> = {};
     if (storedToken) {
+      // AST-6: Send explicit asset context on initial connect
       initEnv.selected_asset = storedToken;
     }
     connect({ transports: ["websocket"], userEnv: initEnv });
+    // AST-6: Also set chatProfile so frontend and backend align from the start
+    if (storedToken) {
+      setChatProfile(storedToken);
+    }
     return () => {
+      hasConnectedRef.current = false;
       disconnect();
       if (coinCache.connectTimeoutRef.current) {
         clearTimeout(coinCache.connectTimeoutRef.current);
@@ -170,15 +188,24 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     billing.processCreditsEvents(stateEvents);
     settings.processSettingsEvents(stateEvents);
 
-    // Clear pending request on done
+    // LOG-1: Clear pending request on done — match by requestId when available
     for (const ev of stateEvents) {
       if (ev.event === "request_state" || ev.event === "process_state") {
+        if (String(ev.status || "") !== "done") continue;
         const evAsset = String(ev.assetSymbol || "").toUpperCase();
         const active = (activeToken || "").toUpperCase();
         const sameAsset = !active || !evAsset || evAsset === active;
-        if (sameAsset && String(ev.status || "") === "done") {
+        if (!sameAsset) continue;
+
+        if (pendingRequest?.requestId && ev.requestId) {
+          // Precise match: only clear if requestId matches
+          if (String(ev.requestId) === pendingRequest.requestId) {
+            setPendingRequest(null);
+          }
+        } else if (pendingRequest) {
+          // Fallback: timestamp-based clearing for legacy events
           const evTime = Date.parse(String(ev.createdAt || ""));
-          if (!pendingRequest || (evTime && evTime >= pendingRequest.startedAt)) {
+          if (evTime && evTime >= pendingRequest.startedAt) {
             setPendingRequest(null);
           }
         }
@@ -193,12 +220,16 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     const runtimeAssetLabel = getServerAssetLabel(runtimeState);
     if (token && runtimeAssetLabel.toUpperCase().startsWith(token)) {
       setIsContextSwitching(false);
+      setIsSwitching(false); // HYD-1: Unblock switching
     }
   }, [activeToken, isContextSwitching, runtimeState]);
 
   useEffect(() => {
     if (!isContextSwitching) return;
-    const timeout = setTimeout(() => setIsContextSwitching(false), 10000);
+    const timeout = setTimeout(() => {
+      setIsContextSwitching(false);
+      setIsSwitching(false); // HYD-1: Unblock on timeout
+    }, 10000);
     return () => clearTimeout(timeout);
   }, [isContextSwitching]);
 
@@ -275,7 +306,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       const outboundId = uuid();
       userMessageAssetRef.current[outboundId] = (activeToken || DEFAULT_ASSET).toUpperCase();
       trackOutboundUserMessage(outboundId);
-      setPendingRequest({ label: content.trim(), startedAt: Date.now() });
+      setPendingRequest({ label: content.trim(), startedAt: Date.now(), requestId: outboundId });
       sendMessage({ id: outboundId, name: "User", type: "user_message" as const, output: content.trim(), createdAt: new Date().toISOString() }, []);
     },
     [sendMessage, disabled, askUser, trackOutboundUserMessage, activeToken],
@@ -308,7 +339,9 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   // --- Token switching ---
   const handleTokenSelect = useCallback(
     (symbol: string) => {
-      if (symbol === chatProfile) return;
+      // HYD-1 + HYD-3: Block rapid switches that cause state interleaving
+      if (symbol === chatProfile || isSwitching) return;
+      setIsSwitching(true);
       coinCache.switchCountRef.current++;
       coinCache.saveCurrentSession(visibleMessages, chatProfile, sessionId, messages, elements, actions, truncate);
       coinCache.cacheCurrentCoin(chatProfile || DEFAULT_ASSET, messages, elements, actions);
@@ -323,9 +356,10 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
         );
       } else {
         setIsContextSwitching(false);
+        setIsSwitching(false);
       }
     },
-    [chatProfile, setChatProfile, resetClientState, coinCache, visibleMessages, sessionId, messages, elements, actions, setters, apiClient],
+    [chatProfile, setChatProfile, resetClientState, coinCache, visibleMessages, sessionId, messages, elements, actions, setters, apiClient, isSwitching],
   );
 
   const handleNewChat = useCallback(() => {
@@ -343,6 +377,9 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     }, 100);
   }, [coinCache, visibleMessages, chatProfile, sessionId, messages, elements, actions, resetClientState, disconnect]);
 
+  // HYD-2: History restore is separated from context switch.
+  // Restoring messages from sidebar does NOT trigger set_asset_context
+  // unless the asset actually differs from the current one.
   const handleSelectSession = useCallback(
     (selectedSessionId: string) => {
       if (selectedSessionId === (sessionId ?? "current")) {
@@ -353,10 +390,14 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
         if (typeof localStorage === "undefined") return;
         const saved = JSON.parse(localStorage.getItem("ratexai-chat-sessions") || "[]");
         const target = saved.find((s: any) => s.id === selectedSessionId);
-        if (target && target.asset !== chatProfile) {
+        if (!target) return;
+
+        if (target.asset !== chatProfile) {
+          // Different asset — need to switch context
           coinCache.restoreSnapshotToCoinCache(selectedSessionId, target.asset);
           handleTokenSelect(target.asset);
-        } else if (target && target.asset === chatProfile) {
+        } else {
+          // Same asset — restore messages locally without triggering backend
           coinCache.restoreSnapshotDirectly(selectedSessionId, target.asset, { setMessages, setElements, setActions });
         }
       } catch {
@@ -467,7 +508,13 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
   const pipelineSummary = runtimeState.pipelineSummary;
 
-  const commandsBusy = loading || !!pendingRequest;
+  // LOG-6: Unified busy state — derive from runtimeState.activeRequest as primary,
+  // with loading and pendingRequest as fallbacks
+  const commandsBusy = !!(
+    runtimeState.activeRequest?.status === "in_progress"
+    || loading
+    || pendingRequest
+  );
   const hasStarted = visibleMessages.some((m) => m.type === "user_message");
   const inputDisabled = askUser?.spec.type === "text" ? false : disabled;
   const layoutClasses = compact ? "rx-layout rx-layout--compact" : "rx-layout";

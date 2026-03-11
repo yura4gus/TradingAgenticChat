@@ -2,6 +2,8 @@
  * useChatSession — manages Socket.IO connection lifecycle.
  *
  * Phase 5: Extracted from chat-client.ts.
+ * Stabilization: FE-1 + FE-4 — stable callback refs prevent stale closures
+ * and duplicate listener registration on reconnect.
  */
 
 import { useCallback, useContext, useEffect, useMemo, useRef } from "react";
@@ -39,6 +41,31 @@ export function useChatSession() {
   const socketRef = useRef<Socket | null>(null);
   const connectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // FE-4: Stable callback refs — socket handlers always use latest state
+  // without requiring listener re-registration.
+  const handlersRef = useRef({
+    setSession,
+    setConnected,
+    setMessages,
+    setElements,
+    setActions,
+    setLoading,
+    setAskUser,
+    setTokenCount,
+  });
+  useEffect(() => {
+    handlersRef.current = {
+      setSession,
+      setConnected,
+      setMessages,
+      setElements,
+      setActions,
+      setLoading,
+      setAskUser,
+      setTokenCount,
+    };
+  });
+
   // Cleanup pending connect timers
   useEffect(() => {
     return () => {
@@ -58,6 +85,8 @@ export function useChatSession() {
     setConnected(false);
   }, [setSession, setConnected]);
 
+  // FE-1: connectImpl has minimal dependencies — all state mutations go
+  // through handlersRef so socket listeners never become stale.
   const connectImpl = useCallback(
     ({ transports, userEnv }: { transports?: string[]; userEnv: Record<string, string> }) => {
       // Disconnect existing connection
@@ -72,7 +101,6 @@ export function useChatSession() {
 
       // Determine Socket.IO server URL
       const serverUrl = apiClient?.httpEndpoint || window.location.origin;
-      // Strip trailing slash
       const baseUrl = serverUrl.replace(/\/$/, "");
 
       const socket = io(baseUrl, {
@@ -90,20 +118,20 @@ export function useChatSession() {
 
       socketRef.current = socket;
 
+      // All handlers delegate to handlersRef.current for latest state
       socket.on("connect", () => {
-        setConnected(true);
-        setSession({ socket, error: false });
-        // Signal connection_successful (same as @chainlit/react-client)
+        handlersRef.current.setConnected(true);
+        handlersRef.current.setSession({ socket, error: false });
         socket.emit("connection_successful");
       });
 
       socket.on("disconnect", () => {
-        setConnected(false);
+        handlersRef.current.setConnected(false);
       });
 
       socket.on("connect_error", () => {
-        setConnected(false);
-        setSession({ socket, error: true });
+        handlersRef.current.setConnected(false);
+        handlersRef.current.setSession({ socket, error: true });
       });
 
       // ── Message events ──
@@ -111,7 +139,6 @@ export function useChatSession() {
       socket.on("new_message", (msg: any) => {
         if (!msg || !msg.id) return;
 
-        // Normalize: backend sends "content", frontend uses "output"
         const step: IStep = {
           id: msg.id,
           name: msg.author || msg.name || "assistant",
@@ -125,10 +152,9 @@ export function useChatSession() {
           metadata: msg.metadata,
         };
 
-        setMessages((prev) => {
+        handlersRef.current.setMessages((prev) => {
           const idx = prev.findIndex((m) => m.id === step.id);
           if (idx >= 0) {
-            // Update existing message (streaming update)
             const updated = [...prev];
             updated[idx] = { ...updated[idx], ...step };
             return updated;
@@ -136,9 +162,8 @@ export function useChatSession() {
           return [...prev, step];
         });
 
-        // If message has inline elements, add them to element state
         if (msg.elements && Array.isArray(msg.elements)) {
-          setElements((prev) => {
+          handlersRef.current.setElements((prev) => {
             const newEls: IMessageElement[] = [];
             for (const el of msg.elements) {
               if (!prev.some((e) => e.id === el.id)) {
@@ -152,7 +177,7 @@ export function useChatSession() {
 
       socket.on("element", (el: any) => {
         if (!el || !el.id) return;
-        setElements((prev) => {
+        handlersRef.current.setElements((prev) => {
           const idx = prev.findIndex((e) => e.id === el.id);
           if (idx >= 0) {
             const updated = [...prev];
@@ -175,18 +200,23 @@ export function useChatSession() {
           onClick: () => {},
           icon: action.icon,
         };
-        setActions((prev) => {
+        handlersRef.current.setActions((prev) => {
           if (prev.some((a) => a.id === newAction.id)) return prev;
           return [...prev, newAction];
         });
       });
 
+      // FE-6: askUser callback uses socketRef instead of capturing socket
+      // at creation time — survives reconnection.
       socket.on("ask", (ask: any) => {
         if (!ask) return;
-        setAskUser({
+        handlersRef.current.setAskUser({
           callback: (payload) => {
-            socket.emit("client_reply", payload);
-            setAskUser(undefined);
+            const activeSocket = socketRef.current;
+            if (activeSocket?.connected) {
+              activeSocket.emit("client_reply", payload);
+            }
+            handlersRef.current.setAskUser(undefined);
           },
           spec: ask.spec || { type: "text", step_id: "", timeout: 120 },
           parentId: ask.parentId,
@@ -194,42 +224,31 @@ export function useChatSession() {
       });
 
       socket.on("ask_timeout", () => {
-        setAskUser(undefined);
+        handlersRef.current.setAskUser(undefined);
       });
 
       socket.on("task_start", () => {
-        setLoading(true);
+        handlersRef.current.setLoading(true);
       });
 
       socket.on("task_end", () => {
-        setLoading(false);
+        handlersRef.current.setLoading(false);
       });
 
       socket.on("token_count", (count: number) => {
-        setTokenCount(count);
+        handlersRef.current.setTokenCount(count);
       });
 
       socket.on("clear", () => {
-        setMessages([]);
-        setElements([]);
-        setActions([]);
-        setTokenCount(0);
-        setAskUser(undefined);
+        handlersRef.current.setMessages([]);
+        handlersRef.current.setElements([]);
+        handlersRef.current.setActions([]);
+        handlersRef.current.setTokenCount(0);
+        handlersRef.current.setAskUser(undefined);
       });
     },
-    [
-      apiClient,
-      chatProfile,
-      setSessionId,
-      setSession,
-      setConnected,
-      setMessages,
-      setElements,
-      setActions,
-      setLoading,
-      setAskUser,
-      setTokenCount,
-    ],
+    // FE-1: Minimal deps — state setters go through handlersRef
+    [apiClient, chatProfile, setSessionId],
   );
 
   // Debounced connect — prevents rapid reconnections on tab switching
