@@ -549,6 +549,163 @@ async def emit_process_step_event(flow: Any) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Request record emitter (Process UX V2)
+# ---------------------------------------------------------------------------
+
+
+async def emit_request_record(
+    flow: Any,
+    source_tracker: Any | None,
+    widgets_built: list[str],
+    start_time: float,
+) -> None:
+    """Build and emit a unified RequestRecord from a completed ProcessFlow.
+
+    This is called by FlowEmitter.finish() / .fail() to create the
+    inspectable process trail that persists in chat history.
+    """
+    import time as _time
+
+    from chat.process_step import ProcessFlow
+    from chat.request_record import RequestRecord, StepRecord, CostBreakdown
+
+    if not isinstance(flow, ProcessFlow):
+        return
+
+    asset_symbol = _guard_request_asset(flow.request_id, flow.asset_symbol)
+
+    # Build step records
+    steps: list[StepRecord] = []
+    for s in flow.completed_steps:
+        duration = 0
+        if s.started_at and s.completed_at:
+            try:
+                from datetime import datetime, timezone
+
+                t0 = datetime.fromisoformat(s.started_at)
+                t1 = datetime.fromisoformat(s.completed_at)
+                duration = int((t1 - t0).total_seconds() * 1000)
+            except Exception:
+                pass
+        steps.append(
+            StepRecord(
+                id=s.id,
+                label=s.label,
+                status=s.status,
+                agent_name=s.agent_name,
+                widget_type=s.widget_type,
+                duration_ms=duration,
+            )
+        )
+
+    # Source data
+    sources = []
+    agents_used: list[str] = []
+    data_mode = "unknown"
+    if source_tracker is not None:
+        sources = source_tracker.get_sources()
+        agents_used = source_tracker.get_agents()
+        data_mode = source_tracker.get_data_mode()
+
+    # Also include agents from flow if source_tracker didn't capture them
+    if not agents_used and flow.agents_active:
+        agents_used = list(flow.agents_active)
+
+    # Cost breakdown
+    cost_breakdown = CostBreakdown(
+        steps_count=len(steps),
+        agents_count=len(agents_used),
+        providers_count=len(sources),
+        total_tokens=source_tracker.total_tokens if source_tracker else 0,
+    )
+
+    # Try to get real billing data from session ledger
+    try:
+        ledger = list(session.get("credit_ledger", []) or [])
+        for entry in reversed(ledger):
+            if entry.get("request_id") == flow.request_id and entry.get("event_type") == "charge":
+                cost_breakdown.total_credits = entry.get("amount", 0)
+                cost_breakdown.base_cost = entry.get("cost", 0)
+                break
+    except Exception:
+        pass
+
+    # Dynamic cost calculation
+    try:
+        cost_breakdown_dynamic = credit_manager.calculate_dynamic_cost(
+            task_type=flow.request_kind,
+            sources=sources,
+            steps_count=len(steps),
+            agents_count=len(agents_used),
+        )
+        # Use dynamic if no charge was recorded yet
+        if cost_breakdown.total_credits == 0:
+            cost_breakdown = cost_breakdown_dynamic
+    except Exception:
+        pass
+
+    duration_ms = int((_time.monotonic() - start_time) * 1000)
+
+    # Stage durations
+    stage_durations: dict[str, int] = {}
+    for sr in steps:
+        if sr.duration_ms:
+            stage_durations[sr.id] = sr.duration_ms
+
+    record = RequestRecord(
+        request_id=flow.request_id,
+        request_kind=flow.request_kind,
+        asset_symbol=asset_symbol,
+        task_header=flow.task_header,
+        steps=steps,
+        agents_used=agents_used,
+        status=flow.status,
+        sources=sources,
+        data_mode=data_mode,
+        widgets_built=widgets_built,
+        credits_charged=cost_breakdown.total_credits,
+        cost_breakdown=cost_breakdown,
+        started_at=flow.created_at,
+        completed_at=RequestRecord.__dataclass_fields__["completed_at"].default_factory(),
+        duration_ms=duration_ms,
+        stage_durations_ms=stage_durations,
+        completion_summary=flow.completion_summary or "",
+        final_outcome=flow.completion_summary or "",
+    )
+
+    # Emit to frontend
+    payload = record.to_dict()
+    _buffer_state_event(asset_symbol, payload)
+    await bus.send_state(payload)
+
+    # Persist in CoinSession
+    if asset_symbol:
+        try:
+            from runtime.session.state import get_coin_session
+
+            cs = get_coin_session(asset_symbol)
+            cs.append_request_record(payload)
+            await save_coin_context(asset_symbol)
+        except Exception:
+            logger.debug("Failed to persist request record for %s", asset_symbol)
+
+    logger.info(
+        "Request record emitted",
+        extra={
+            "event": "request_record_emitted",
+            "request_id": flow.request_id,
+            "request_kind": flow.request_kind,
+            "asset": asset_symbol,
+            "steps": len(steps),
+            "sources": len(sources),
+            "agents": len(agents_used),
+            "duration_ms": duration_ms,
+            "credits": cost_breakdown.total_credits,
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
 # Flow state emitter (Phase 6: uses typed_session)
 # ---------------------------------------------------------------------------
 

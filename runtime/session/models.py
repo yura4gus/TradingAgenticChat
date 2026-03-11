@@ -56,10 +56,14 @@ class CoinSession:
     # --- Per-coin process traces (Phase 2: replaces session-global process_trace_map) ---
     process_traces: dict[str, dict[str, Any]] = field(default_factory=dict)
 
+    # --- Request records (Process UX V2: unified per-request records) ---
+    request_records: list[dict[str, Any]] = field(default_factory=list)
+
     # --- Limits ---
     MAX_STATE_EVENTS: int = field(default=160, repr=False)
     MAX_PIPELINE_SUMMARIES: int = field(default=20, repr=False)
     MAX_WIDGET_STACK: int = field(default=50, repr=False)
+    MAX_REQUEST_RECORDS: int = field(default=50, repr=False)
 
     @property
     def context_id(self) -> ContextId:
@@ -124,6 +128,11 @@ class CoinSession:
         if len(self.widget_stack) > self.MAX_WIDGET_STACK:
             self.widget_stack = self.widget_stack[-self.MAX_WIDGET_STACK :]
 
+    def append_request_record(self, record: dict[str, Any]) -> None:
+        self.request_records.append(record)
+        if len(self.request_records) > self.MAX_REQUEST_RECORDS:
+            self.request_records = self.request_records[-self.MAX_REQUEST_RECORDS:]
+
     @property
     def pipeline_summary(self) -> dict[str, Any] | None:
         return self.pipeline_summaries[-1] if self.pipeline_summaries else None
@@ -145,6 +154,7 @@ class CoinSession:
             "completion_state": self.completion_state,
             "hydration_state": self.hydration_state,
             "process_traces": self.process_traces,
+            "request_records": self.request_records,
         }
 
     @classmethod
@@ -165,6 +175,7 @@ class CoinSession:
             completion_state=data.get("completion_state", "idle"),
             hydration_state=data.get("hydration_state", "empty"),
             process_traces=data.get("process_traces", {}) or {},
+            request_records=data.get("request_records", []) or [],
         )
 
 

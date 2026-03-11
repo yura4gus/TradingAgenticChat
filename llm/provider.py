@@ -98,6 +98,21 @@ class ClaudeProvider(LLMProvider):
             "output_tokens": response.usage.output_tokens,
         }
 
+        # Track LLM call in active SourceTracker
+        total_tokens = usage.get("input_tokens", 0) + usage.get("output_tokens", 0)
+        try:
+            from chat.source_tracker import get_tracker
+
+            tracker = get_tracker()
+            if tracker:
+                tracker.record_call(
+                    "llm_claude", "llm",
+                    freshness="AI-generated",
+                    tokens=total_tokens,
+                )
+        except Exception:
+            pass
+
         return LLMResponse(
             text=text,
             model=self.model_id,
@@ -178,15 +193,31 @@ class QwenProvider(LLMProvider):
 
         text = data["choices"][0]["message"]["content"]
         usage = data.get("usage", {})
+        llm_usage = {
+            "input_tokens": usage.get("prompt_tokens", 0),
+            "output_tokens": usage.get("completion_tokens", 0),
+        }
+
+        # Track LLM call in active SourceTracker
+        total_tokens = llm_usage["input_tokens"] + llm_usage["output_tokens"]
+        try:
+            from chat.source_tracker import get_tracker
+
+            tracker = get_tracker()
+            if tracker:
+                tracker.record_call(
+                    "llm_qwen", "llm",
+                    freshness="AI-generated",
+                    tokens=total_tokens,
+                )
+        except Exception:
+            pass
 
         return LLMResponse(
             text=text,
             model=self.model_id,
             provider="qwen",
-            usage={
-                "input_tokens": usage.get("prompt_tokens", 0),
-                "output_tokens": usage.get("completion_tokens", 0),
-            },
+            usage=llm_usage,
         )
 
 

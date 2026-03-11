@@ -316,6 +316,24 @@ async def run_billed(
             metadata={"reason": "operation_error"},
         )
         raise
+    # Enrich metadata with dynamic cost breakdown from source tracker
+    enriched_metadata = dict(metadata or {})
+    try:
+        from chat.source_tracker import get_tracker
+
+        tracker = get_tracker()
+        if tracker:
+            sources = tracker.get_sources()
+            agents = tracker.get_agents()
+            enriched_metadata["dynamic_cost"] = {
+                "sources_count": len(sources),
+                "agents_count": len(agents),
+                "total_tokens": tracker.total_tokens,
+                "data_mode": tracker.get_data_mode(),
+            }
+    except Exception:
+        pass
+
     return await charge_task(
         profile,
         task_type,
@@ -323,7 +341,7 @@ async def run_billed(
         command=command,
         request_id=request_id,
         idempotency_key=idempotency_key,
-        metadata=metadata,
+        metadata=enriched_metadata,
     )
 
 

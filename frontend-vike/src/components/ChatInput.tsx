@@ -1,10 +1,16 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 
+interface ExecutionPresetsProps {
+  onPreset: (side: "buy" | "sell", value: string) => void;
+  disabled: boolean;
+}
+
 interface ChatInputProps {
   onSend: (content: string) => void;
   onStop: () => void;
   disabled: boolean;
   loading: boolean;
+  executionPresets?: ExecutionPresetsProps;
 }
 
 /**
@@ -14,12 +20,14 @@ interface ChatInputProps {
  *   - Auto-expanding textarea (up to 6 rows)
  *   - Enter to send, Shift+Enter for newline
  *   - Stop button while the agent is streaming
+ *   - Integrated execution presets (Phase 7: replaces fixed ExecutionRail)
  */
-export function ChatInput({ onSend, onStop, disabled, loading }: ChatInputProps) {
+export function ChatInput({ onSend, onStop, disabled, loading, executionPresets }: ChatInputProps) {
   const [value, setValue] = useState("");
   const [mode, setMode] = useState<"Plan" | "Trade">("Plan");
   const [model, setModel] = useState("RXAI v1");
   const [scenario, setScenario] = useState("Standard");
+  const [showPresets, setShowPresets] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Auto-resize textarea
@@ -56,78 +64,123 @@ export function ChatInput({ onSend, onStop, disabled, loading }: ChatInputProps)
   );
 
   return (
-    <footer className="rx-input">
-      <div className="rx-input__row">
-        <textarea
-          ref={textareaRef}
-          className="rx-input__textarea"
-          placeholder="Ask about token, market analysis, trade setup..."
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          onKeyDown={handleKeyDown}
-          disabled={disabled && !loading}
-          rows={2}
-        />
+    <div className="rx-input-wrap">
+      {/* Execution presets popover (Phase 7) */}
+      {showPresets && executionPresets && (
+        <div className="rx-input__presets">
+          <div className="rx-input__presets-side rx-input__presets-side--sell">
+            <span className="rx-input__presets-label">Sell</span>
+            {["10%", "20%", "50%", "100%"].map((p) => (
+              <button
+                key={`sell-${p}`}
+                className="rx-input__preset-btn rx-input__preset-btn--sell"
+                onClick={() => { executionPresets.onPreset("sell", p); setShowPresets(false); }}
+                disabled={executionPresets.disabled}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+          <div className="rx-input__presets-side rx-input__presets-side--buy">
+            <span className="rx-input__presets-label">Buy</span>
+            {[50, 100, 300, 500, 1000].map((usd) => (
+              <button
+                key={`buy-${usd}`}
+                className="rx-input__preset-btn rx-input__preset-btn--buy"
+                onClick={() => { executionPresets.onPreset("buy", String(usd)); setShowPresets(false); }}
+                disabled={executionPresets.disabled}
+              >
+                ${usd}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
-        {loading ? (
-          <button
-            className="rx-input__btn rx-input__btn--stop"
-            onClick={onStop}
-            title="Stop generation"
-          >
-            <StopIcon />
-          </button>
-        ) : (
-          <button
-            className="rx-input__btn rx-input__btn--send"
-            onClick={handleSubmit}
-            disabled={!value.trim() || disabled}
-            title="Send message"
-          >
-            <SendIcon />
-          </button>
-        )}
-      </div>
+      <footer className="rx-input">
+        <div className="rx-input__row">
+          {executionPresets && (
+            <button
+              type="button"
+              className={`rx-input__trade-btn ${showPresets ? "is-active" : ""}`}
+              onClick={() => setShowPresets((v) => !v)}
+              title="Quick trade presets"
+            >
+              {"\u26A1"}
+            </button>
+          )}
 
-      <div className="rx-input__controls" aria-label="Input utility controls">
-        <div className="rx-input__modes" role="tablist" aria-label="Mode">
-          <button
-            type="button"
-            className={`rx-input__mode ${mode === "Plan" ? "is-active" : ""}`}
-            onClick={() => setMode("Plan")}
-          >
-            Plan
-          </button>
-          <button
-            type="button"
-            className={`rx-input__mode ${mode === "Trade" ? "is-active" : ""}`}
-            onClick={() => setMode("Trade")}
-          >
-            Trade
-          </button>
+          <textarea
+            ref={textareaRef}
+            className="rx-input__textarea"
+            placeholder="Ask about token, market analysis, trade setup..."
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            onKeyDown={handleKeyDown}
+            disabled={disabled && !loading}
+            rows={2}
+          />
+
+          {loading ? (
+            <button
+              className="rx-input__btn rx-input__btn--stop"
+              onClick={onStop}
+              title="Stop generation"
+            >
+              <StopIcon />
+            </button>
+          ) : (
+            <button
+              className="rx-input__btn rx-input__btn--send"
+              onClick={handleSubmit}
+              disabled={!value.trim() || disabled}
+              title="Send message"
+            >
+              <SendIcon />
+            </button>
+          )}
         </div>
 
-        <label className="rx-input__select-wrap" title="Model selector">
-          <select value={model} onChange={(e) => setModel(e.target.value)}>
-            <option>RXAI v1</option>
-            <option>Sonnet</option>
-            <option>Auto</option>
-          </select>
-        </label>
+        <div className="rx-input__controls" aria-label="Input utility controls">
+          <div className="rx-input__modes" role="tablist" aria-label="Mode">
+            <button
+              type="button"
+              className={`rx-input__mode ${mode === "Plan" ? "is-active" : ""}`}
+              onClick={() => setMode("Plan")}
+            >
+              Plan
+            </button>
+            <button
+              type="button"
+              className={`rx-input__mode ${mode === "Trade" ? "is-active" : ""}`}
+              onClick={() => setMode("Trade")}
+            >
+              Trade
+            </button>
+          </div>
 
-        <label className="rx-input__select-wrap" title="Scenario selector">
-          <select value={scenario} onChange={(e) => setScenario(e.target.value)}>
-            <option>Standard</option>
-            <option>Scalp</option>
-            <option>Swing</option>
-          </select>
-        </label>
-      </div>
+          <label className="rx-input__select-wrap" title="Model selector">
+            <select value={model} onChange={(e) => setModel(e.target.value)}>
+              <option>RXAI v1</option>
+              <option>Sonnet</option>
+              <option>Auto</option>
+            </select>
+          </label>
 
-      <div className="rx-input__hint">
-        Enter to send · Shift+Enter for newline
-      </div>
-    </footer>
+          <label className="rx-input__select-wrap" title="Scenario selector">
+            <select value={scenario} onChange={(e) => setScenario(e.target.value)}>
+              <option>Standard</option>
+              <option>Scalp</option>
+              <option>Swing</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="rx-input__hint">
+          Enter to send · Shift+Enter for newline
+        </div>
+      </footer>
+    </div>
   );
 }
 

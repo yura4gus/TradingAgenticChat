@@ -98,6 +98,16 @@ Required JSON schema:
         snapshot: ContextSnapshot,
         profile: UserProfile,
     ) -> TradePlan:
+        # Track agent involvement in active SourceTracker
+        try:
+            from chat.source_tracker import get_tracker
+
+            tracker = get_tracker()
+            if tracker:
+                tracker.record_agent(self.persona_name)
+        except Exception:
+            pass
+
         if isinstance(self.llm, DemoProvider):
             return self._demo_plan(snapshot, profile)
         return await self._llm_plan(snapshot, profile)

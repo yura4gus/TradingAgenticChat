@@ -171,6 +171,50 @@ class CreditManager:
             "| **Execution** | via OKX DEX aggregator |\n"
         )
 
+    def calculate_dynamic_cost(
+        self,
+        task_type: str,
+        sources: list | None = None,
+        steps_count: int = 0,
+        agents_count: int = 0,
+    ) -> object:
+        """Calculate cost breakdown based on actual pipeline work.
+
+        Returns a CostBreakdown instance with dynamic totals.
+        """
+        from chat.request_record import CostBreakdown
+
+        base = self.get_task_cost(task_type).value
+        total_tokens = 0
+        llm_cost = 0
+        data_cost = 0
+
+        if sources:
+            for s in sources:
+                tokens = getattr(s, "tokens_used", 0) or 0
+                total_tokens += tokens
+                stype = getattr(s, "source_type", "")
+                provider = getattr(s, "provider", "")
+                if stype == "llm" or "llm" in provider:
+                    llm_cost += max(1, tokens // 1000)
+                elif stype == "live":
+                    data_cost += 1
+
+        agent_cost = agents_count
+        total = base + llm_cost + data_cost + agent_cost
+
+        return CostBreakdown(
+            total_credits=total,
+            base_cost=base,
+            llm_cost=llm_cost,
+            data_cost=data_cost,
+            agent_cost=agent_cost,
+            steps_count=steps_count,
+            agents_count=agents_count,
+            providers_count=len(sources) if sources else 0,
+            total_tokens=total_tokens,
+        )
+
     def render_first_value_prompt(self, profile: UserProfile) -> str:
         """Render the 'after first value' activation prompt."""
         used = self.get_daily_limit(profile) - profile.credits_balance
