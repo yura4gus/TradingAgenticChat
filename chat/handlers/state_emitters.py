@@ -24,7 +24,7 @@ from chat.handlers.constants import (
 from chat.message_bus import bus
 from chat.request_lifecycle import RequestLifecycle, LifecycleStatus, TERMINAL_STATUSES
 from runtime.session.adapter import session
-from chat.session_state import (
+from runtime.session.state import (
     KNOWN_ASSETS,  # noqa: F401 — re-exported
     credit_manager,
     mcp,
@@ -54,7 +54,7 @@ def _buffer_state_event(asset_symbol: str, payload: dict) -> None:
     if not symbol:
         return
     try:
-        from chat.session_state import get_coin_session
+        from runtime.session.state import get_coin_session
 
         cs = get_coin_session(symbol)
         cs.buffer_state_event(payload)
@@ -109,7 +109,7 @@ async def send_widget(
     resolved_asset = (asset or "").upper()
     if resolved_asset:
         try:
-            from chat.session_state import get_coin_session
+            from runtime.session.state import get_coin_session
 
             cs = get_coin_session(resolved_asset)
             cs.append_widget(
@@ -201,7 +201,7 @@ async def send_request_state(
 
     # --- Phase 1: Completion Gate ---
     if resolved_symbol and request_id:
-        from chat.session_state import get_coin_session
+        from runtime.session.state import get_coin_session
 
         cs = get_coin_session(resolved_symbol)
         # Register new request as active
@@ -234,7 +234,7 @@ async def send_request_state(
     }
     ts.request_state = request_state
     if resolved_symbol:
-        from chat.session_state import get_coin_session
+        from runtime.session.state import get_coin_session
 
         cs = get_coin_session(resolved_symbol)
         cs.request_state = request_state
@@ -243,7 +243,7 @@ async def send_request_state(
 
     # --- Phase 1: Complete request on terminal status ---
     if resolved_symbol and request_id and status in ("done", "stopped"):
-        from chat.session_state import get_coin_session
+        from runtime.session.state import get_coin_session
 
         cs = get_coin_session(resolved_symbol)
         cs.complete_request(request_id)
@@ -295,7 +295,7 @@ def _process_compact_status(stage: str) -> str:
 
 
 def _process_task_header(request_kind: str, asset_symbol: str) -> str:
-    from chat.session_state import DEFAULT_ASSET_SYMBOL
+    from runtime.session.state import DEFAULT_ASSET_SYMBOL
 
     asset = (asset_symbol or DEFAULT_ASSET_SYMBOL).upper()
     spec = _PROCESS_STANDARD.get(request_kind or "", {})
@@ -360,7 +360,7 @@ async def send_process_state(
 
     # --- Phase 1: Completion Gate for process_state ---
     if asset_symbol and request_id:
-        from chat.session_state import get_coin_session
+        from runtime.session.state import get_coin_session
 
         cs = get_coin_session(asset_symbol)
         if not cs.is_request_active(request_id) and status != "done":
@@ -371,7 +371,7 @@ async def send_process_state(
 
     # --- Phase 2: Per-coin process traces ---
     if asset_symbol:
-        from chat.session_state import get_coin_session
+        from runtime.session.state import get_coin_session
 
         cs = get_coin_session(asset_symbol)
         traces = cs.process_traces
@@ -435,7 +435,7 @@ async def send_process_state(
     }
     # Persist traces per-coin (Phase 2) with session fallback
     if asset_symbol:
-        from chat.session_state import get_coin_session
+        from runtime.session.state import get_coin_session
 
         cs = get_coin_session(asset_symbol)
         cs.process_traces = traces
@@ -493,7 +493,7 @@ async def send_flow_state(
 
     ts.flow_state = payload
     if resolved_symbol:
-        from chat.session_state import get_coin_session
+        from runtime.session.state import get_coin_session
 
         cs = get_coin_session(resolved_symbol)
         cs.flow_state = payload
@@ -589,7 +589,7 @@ async def send_pipeline_summary(
 
     ts.pipeline_summary = payload
     if persist and symbol:
-        from chat.session_state import get_coin_session
+        from runtime.session.state import get_coin_session
 
         cs = get_coin_session(symbol)
         cs.append_pipeline_summary(payload)
@@ -707,7 +707,7 @@ async def send_setup_state(asset_symbol: str = "") -> None:
     }
 
     if resolved_symbol:
-        from chat.session_state import get_coin_session
+        from runtime.session.state import get_coin_session
 
         cs = get_coin_session(resolved_symbol)
         cs.setup_state = payload

@@ -1,10 +1,10 @@
 """RateXAI Trading Chat — FastAPI + Socket.IO Application Bootstrap (V8.0).
 
 Thin entry point: lifecycle hooks, chat profiles, and message routing.
-All business logic lives in the ``chat/`` package:
-  - chat/session_state.py — globals, save/restore context, profile
-  - chat/handlers.py      — handle_* functions (dashboard, analyze, etc.)
-  - chat/actions.py       — action callback handlers
+All business logic lives in:
+  - runtime/session/state.py — globals, save/restore context, profile
+  - chat/services/*          — handle_* functions (dashboard, analyze, etc.)
+  - chat/actions/*           — action callback handlers
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ from chat.handlers import (
 from chat.message_bus import bus, get_sio_bus
 from chat.runtime_guard import validate_runtime_config
 from runtime.session.adapter import bind_sid, session, unbind_sid
-from chat.session_state import (
+from runtime.session.state import (
     DEFAULT_ASSET_SYMBOL,
     KNOWN_ASSETS,
     cleanup_session,

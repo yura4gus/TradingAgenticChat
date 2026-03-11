@@ -43,9 +43,9 @@ def session_store():
 def ss():
     """Import and return the session_state module."""
     # Force fresh import each time
-    if "chat.session_state" in sys.modules:
-        del sys.modules["chat.session_state"]
-    mod = importlib.import_module("chat.session_state")
+    if "runtime.session.state" in sys.modules:
+        del sys.modules["runtime.session.state"]
+    mod = importlib.import_module("runtime.session.state")
     # Reset the per-user store (MemoryBackend)
     mod._backend._profiles.clear()
     mod._backend._coin_contexts.clear()

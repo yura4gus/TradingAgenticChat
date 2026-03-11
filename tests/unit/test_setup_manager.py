@@ -32,7 +32,7 @@ def store():
 @pytest.fixture()
 def mgr(store):
     # Ensure session_state backend is mocked
-    import chat.session_state as ss
+    import runtime.session.state as ss
 
     ss._backend = MagicMock()
     ss._backend.save_coin_context = AsyncMock()

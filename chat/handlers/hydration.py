@@ -26,7 +26,7 @@ async def send_coin_state_replay(asset_symbol: str) -> int:
     symbol = (asset_symbol or "").upper()
     if not symbol:
         return 0
-    from chat.session_state import get_coin_session
+    from runtime.session.state import get_coin_session
 
     cs = get_coin_session(symbol)
     replayed = 0
@@ -57,7 +57,7 @@ async def send_full_hydration(symbol: str) -> int:
     Phase 4: All replayed items carry ``isHydration: true`` flag.
     Only terminal state events are replayed (see ``send_coin_state_replay``).
     """
-    from chat.session_state import get_coin_session
+    from runtime.session.state import get_coin_session
 
     cs = get_coin_session(symbol)
     replayed = 0

@@ -16,9 +16,10 @@ Backward-compatible import: ``trading_chat.contracts``
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any
+from typing import Any, Literal, Protocol, TypedDict, runtime_checkable
 
 from pydantic import BaseModel, Field
 
@@ -100,6 +101,108 @@ class EventEnvelope(BaseModel):
     created_at: datetime = Field(default_factory=_utcnow)
 
     model_config = {"frozen": True}
+
+
+# ---------------------------------------------------------------------------
+# Typed contracts — Phase 7: mandatory interface layer
+# ---------------------------------------------------------------------------
+
+
+class RequestMeta(TypedDict, total=False):
+    """Typed envelope for the request metadata dict passed between components.
+
+    Every handler, service, and workflow receives this as ``params``.
+    ``__request_id`` and ``__request_kind`` are always present;
+    ``__asset_symbol`` is populated when an asset context is known.
+    """
+
+    __request_id: str
+    __request_kind: str
+    __asset_symbol: str
+
+
+class ProcessStatePayload(TypedDict, total=False):
+    """Wire shape of a ``process_state`` event emitted to the frontend.
+
+    Typed replacement for the ad-hoc dicts built in ``state_emitters.py``.
+    """
+
+    event: Literal["process_state"]
+    requestId: str
+    requestKind: str
+    status: str
+    progress: int
+    assetSymbol: str
+    stage: str
+    mode: str
+    taskHeader: str
+    compactStatus: str
+    contextLine: str
+    expandedSteps: list[str]
+    widgetAssemblyStates: list[str]
+    finalCompletion: list[str]
+
+
+class HydrationPayload(TypedDict, total=False):
+    """Wire shape of a ``hydration_complete`` event."""
+
+    event: Literal["hydration_complete"]
+    isHydration: Literal[True]
+    assetSymbol: str
+    widgetCount: int
+    eventCount: int
+
+
+@runtime_checkable
+class HandlerFn(Protocol):
+    """Protocol for domain handler functions.
+
+    All handlers accept an asset, a user profile, and an optional request
+    metadata dict.  The ``Protocol`` makes the contract enforceable at
+    type-check time (mypy / pyright).
+    """
+
+    async def __call__(
+        self,
+        asset: Any,
+        profile: Any,
+        params: dict[str, Any] | None = ...,
+    ) -> None: ...
+
+
+@runtime_checkable
+class WorkflowFn(Protocol):
+    """Protocol for workflow entry-point functions.
+
+    Workflows receive the resolved asset, profile, request_id, and
+    request_kind — all extracted from ``RequestMeta`` by the calling handler.
+    """
+
+    async def __call__(
+        self,
+        asset: Any,
+        profile: Any,
+        request_id: str,
+        request_kind: str,
+    ) -> Any: ...
+
+
+@dataclass(frozen=True, slots=True)
+class WorkflowResult:
+    """Generic outcome of a workflow execution.
+
+    Workflows already define their own result types (``DashboardResult``,
+    ``AnalyzeResult``, ``TradePlanResult``).  ``WorkflowResult`` captures
+    the observability envelope around any of them.
+    """
+
+    workflow: str
+    request_id: str
+    asset_symbol: str
+    success: bool
+    elapsed_ms: float
+    error: str | None = None
+    inner: Any = None  # the workflow-specific result object
 
 
 class CommandEnvelope(BaseModel):

@@ -64,7 +64,7 @@ class SetupManager:
     async def _emit_state(asset_symbol: str, flow_context: str) -> None:
         """Emit setup_state + flow_state + save coin context."""
         from chat.handlers import send_flow_state, send_setup_state
-        from chat.session_state import save_coin_context
+        from runtime.session.state import save_coin_context
 
         await send_setup_state(asset_symbol)
         await send_flow_state(
@@ -167,7 +167,7 @@ class SetupManager:
 
         asset_symbol = self._get_asset_symbol(setup)
         from chat.handlers import send_flow_state, send_setup_state
-        from chat.session_state import save_coin_context
+        from runtime.session.state import save_coin_context
 
         await send_setup_state(asset_symbol)
         await send_flow_state(
@@ -210,7 +210,7 @@ class SetupManager:
 
         asset_symbol = self._get_asset_symbol(setup)
         from chat.handlers import send_flow_state, send_setup_state
-        from chat.session_state import save_coin_context
+        from runtime.session.state import save_coin_context
 
         await send_setup_state(asset_symbol)
         await send_flow_state(

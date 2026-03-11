@@ -14,7 +14,7 @@ from chat.handlers.state_emitters import (
     send_request_state,
     send_widget,
 )
-from chat.session_state import save_coin_context
+from runtime.session.state import save_coin_context
 from chat.widget_contracts import validate_widget_payload
 from logging_config import get_logger
 

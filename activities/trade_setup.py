@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from runtime.session.adapter import session
-from chat.session_state import save_coin_context
+from runtime.session.state import save_coin_context
 
 
 def build_setup_entry(plan) -> dict:

@@ -99,7 +99,7 @@ def test_route_context_cancel_in_setup_flow(sample_profile):
     )
 
     # Mock the storage backend to avoid actual persistence
-    import chat.session_state as ss
+    import runtime.session.state as ss
 
     ss._backend = MagicMock()
     ss._backend.save_coin_context = AsyncMock()
