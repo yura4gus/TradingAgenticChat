@@ -45,6 +45,7 @@ class FlowEmitter:
         self._source_tracker = source_tracker
         self._start_time = time.monotonic()
         self._widgets_built: list[str] = []
+        self._outcome: str = ""  # #8: interpretive bottom-line summary
 
     @property
     def flow(self) -> ProcessFlow:
@@ -123,17 +124,38 @@ class FlowEmitter:
         self._flow.set_agents([])
         await self._emit()
 
-    async def finish(self, summary: str | None = None) -> None:
-        """Mark flow as done with clean completion and emit."""
+    async def finish(
+        self,
+        summary: str | None = None,
+        *,
+        outcome: str = "",
+    ) -> None:
+        """Mark flow as done with clean completion and emit.
+
+        Args:
+            summary: Technical completion summary (e.g. "3 steps completed").
+            outcome: #8 — Interpretive bottom-line summary of what the system
+                found (e.g. "BTC bullish with rising whale accumulation").
+
+        Sequence (#2/#7):
+        1. Mark flow done
+        2. Emit process_step(done) to frontend
+        3. Emit request_record (persistent history)
+        4. Complete request lifecycle (cleanup)
+        """
+        if outcome:
+            self._outcome = outcome
         self._flow.finish(summary)
         await self._emit()
         await self._emit_request_record()
+        await self._complete_lifecycle()
 
     async def fail(self, error: str | None = None) -> None:
         """Mark flow as failed and emit."""
         self._flow.fail(error)
         await self._emit()
         await self._emit_request_record()
+        await self._complete_lifecycle()
 
     async def _emit(self) -> None:
         """Send the current flow state to the frontend."""
@@ -146,9 +168,21 @@ class FlowEmitter:
         try:
             from chat.handlers.state_emitters import emit_request_record
 
-            await emit_request_record(self._flow, self._source_tracker, self._widgets_built, self._start_time)
+            await emit_request_record(
+                self._flow, self._source_tracker, self._widgets_built,
+                self._start_time, outcome=self._outcome,
+            )
         except Exception:
             logger.debug("Failed to emit request record for %s", self._flow.request_id)
+
+    async def _complete_lifecycle(self) -> None:
+        """Complete request lifecycle AFTER record emission (#2/#7)."""
+        try:
+            from chat.handlers.state_emitters import complete_request_lifecycle
+
+            await complete_request_lifecycle(self._flow.request_id, self._flow.asset_symbol)
+        except Exception:
+            logger.debug("Failed to complete lifecycle for %s", self._flow.request_id)
 
 
 @asynccontextmanager

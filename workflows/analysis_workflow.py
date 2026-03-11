@@ -71,7 +71,7 @@ async def run_analyze(
             await send_widget(html, "SNAPSHOT", asset.symbol)
             await flow.complete("analyzing", widget_type="SNAPSHOT")
 
-            await flow.finish("Analysis complete")
+            await flow.finish("Analysis complete", outcome=f"{asset.symbol} snapshot ready.")
             return AnalyzeResult(success=True, snapshot=snapshot)
 
 
@@ -139,5 +139,10 @@ async def run_quick_research(
                 await generate_and_send_summary(mcp, "QUICK_RESEARCH", token, summary_context)
 
             widgets_built = len([wt for wt in QUICK_RESEARCH_ORDER if run.widget_payloads.get(wt)])
-            await flow.finish(f"{widgets_built} widgets built")
+
+            # #8: Deterministic outcome from analysis widgets
+            from chat.outcome_builder import build_analysis_outcome
+            outcome = build_analysis_outcome(token, run.widget_payloads)
+
+            await flow.finish(f"{widgets_built} widgets built", outcome=outcome)
             return True

@@ -124,13 +124,33 @@ async def handle_action(request: Request):
 
     from chat.action_registry import registry
 
+    # #3: Actions that perform real work and need process_flow for history
+    _FLOW_ACTIONS = {
+        "confirm_execute", "generate_setup", "apply_setup",
+        "check_position", "show_trace", "show_risk_warning",
+        "show_dashboard", "hot_command",
+        "qa_sentiment", "qa_whale_tracker", "qa_daily_alpha",
+        "qa_btc_analysis", "qa_trade_ideas", "qa_compare", "quick_action",
+    }
+
     if sid:
         bind_sid(sid)
         try:
             trace_id = session.get("trace_id") or uuid.uuid4().hex[:12]
             bind_trace_id(trace_id)
             await sio.emit("task_start", to=sid)
-            await registry.dispatch(action_name, action_payload)
+
+            if action_name in _FLOW_ACTIONS:
+                from activities.process_flow import process_flow
+
+                _asset = session.get("asset")
+                _asset_sym = _asset.symbol if _asset else "BTC"
+                _req_id = uuid.uuid4().hex[:10]
+                async with process_flow(_req_id, action_name, _asset_sym):
+                    await registry.dispatch(action_name, action_payload)
+            else:
+                await registry.dispatch(action_name, action_payload)
+
             await sio.emit("task_end", to=sid)
         except KeyError:
             logger.warning("No handler for action: %s", action_name)

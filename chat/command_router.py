@@ -30,6 +30,14 @@ from logging_config import get_logger
 from models.asset import Asset
 from models.user_profile import UserProfile
 
+# #3: Handlers that already create their own process_flow internally.
+# All other handlers will be wrapped in a process_flow at the router level.
+_SELF_MANAGED_FLOW_INTENTS = {
+    "dashboard", "analyze", "snapshot", "trade_plan", "status", "orders",
+    "feed", "ideas", "compare", "risk", "audit", "model",
+    "market_mood", "whale_tracker", "daily_alpha", "token_safety",
+}
+
 logger = get_logger(__name__)
 
 
@@ -225,6 +233,19 @@ async def route_command(
             logger.warning("No handler mapped for explicit intent: %s", explicit_intent)
             return
 
+        # #3: Wrap handlers that don't manage their own process_flow
+        if explicit_intent not in _SELF_MANAGED_FLOW_INTENTS:
+            from activities.process_flow import process_flow as _pf
+
+            _asset_sym = request_meta.get("__asset_symbol", asset.symbol)
+            _original_op = operation
+
+            async def _wrapped_op() -> None:
+                async with _pf(request_id, request_kind, _asset_sym):
+                    await _original_op()
+
+            operation = _wrapped_op
+
         if route.is_free:
             await record_billing_event(
                 profile, event_type="free", task_type=route.billing_type,
@@ -240,13 +261,30 @@ async def route_command(
 
     # ----- Context intent routing -----
     if context_intent:
-        await dispatch_context_intent(
-            context_intent, text_lower, profile, asset,
-            request_kind=request_kind, request_id=request_id, request_meta=request_meta,
-            asset_from_text=_asset_from_text, log_intent_decision=_log_intent_decision,
-            handle_orders_status=handle_orders_status, handle_decision_trace=handle_decision_trace,
-            handle_status=handle_status, send_request_state=send_request_state,
-        )
+        # #3: Context dispatch handlers that delegate to self-managed handlers
+        # (orders, execution_state) are fine. Others (setup_cancel, setup_confirm,
+        # orders_cancel_all, setup_close, setup_modify) use send_request_state
+        # directly — wrap them with process_flow.
+        _ctx_self_managed = {"orders", "execution_state"}
+        if context_intent in _ctx_self_managed:
+            await dispatch_context_intent(
+                context_intent, text_lower, profile, asset,
+                request_kind=request_kind, request_id=request_id, request_meta=request_meta,
+                asset_from_text=_asset_from_text, log_intent_decision=_log_intent_decision,
+                handle_orders_status=handle_orders_status, handle_decision_trace=handle_decision_trace,
+                handle_status=handle_status, send_request_state=send_request_state,
+            )
+        else:
+            from activities.process_flow import process_flow as _pf
+
+            async with _pf(request_id, request_kind, asset.symbol):
+                await dispatch_context_intent(
+                    context_intent, text_lower, profile, asset,
+                    request_kind=request_kind, request_id=request_id, request_meta=request_meta,
+                    asset_from_text=_asset_from_text, log_intent_decision=_log_intent_decision,
+                    handle_orders_status=handle_orders_status, handle_decision_trace=handle_decision_trace,
+                    handle_status=handle_status, send_request_state=send_request_state,
+                )
         return
 
     # ----- Template matching -----

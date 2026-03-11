@@ -1,596 +1,631 @@
-# Process UX V2 — Audit & Implementation Plan
+# Process UX V2 — Audit по свежим тестам (2026-03-11)
 
-## Audit Summary
-
-Six root-cause issues found across backend emission logic, frontend rendering,
-and UX blocking behavior. Each is traced to specific files and lines.
-
----
-
-## BUG 1: Completion Wording Is Broken
-
-### What happens now
-
-`DoneFlowCard` (ProcessFlowCard.tsx:92) renders:
-
-```
-Analyzing Market Mood for BNB ready3 steps
-```
-
-### Root causes
-
-**1a. `taskHeader` uses active verb form for completion text.**
-
-- `ProcessFlow.create()` → `task_header_for_kind()` (process_vocabulary.py:125)
-- Template: `"Analyzing Market Pulse for {asset}"` — this is an **active verb**
-- `DoneFlowCard` fallback: `flow.completionSummary || `${flow.taskHeader} ready``
-- Result: `"Analyzing Market Pulse for BNB ready"` — broken grammar
-
-**1b. Step count glued to summary text with no separator.**
-
-- ProcessFlowCard.tsx:103-108: `<span>{summary}</span>` immediately followed by
-  `<span>{stepsCount} steps</span>` — no visual separator, no padding, no `·` dot
-
-**1c. `completionSummary` from backend is inconsistent.**
-
-- When handler calls `flow.finish("Market mood ready")` → summary = "Market mood ready"
-- When auto-finish fires (process_flow.py:188): summary = `"3 steps completed"`
-- When `emit_process_step_event` runs legacy dual-write (state_emitters.py:430):
-  `finalCompletion = [f"{task_header} ready"]` — yet another "ready" string
-
-**1d. Missing CSS for ProcessFlowCard.**
-
-- `_process-ux-v2.scss` only has animation rules for `.rx-process-flow__dot--active`,
-  `.rx-process-flow__step.is-active`, and `.rx-process-flow__live-dot`
-- **No structural CSS exists** for `.rx-process-flow`, `.rx-process-flow__head`,
-  `.rx-process-flow__title`, `.rx-process-flow__count`, `.rx-process-flow__steps`,
-  `.rx-process-flow__step`, `.rx-process-flow--done`
-- The card renders as unstyled DOM → text collapses into one line
-
-### Files involved
-
-| File | Lines | Issue |
-|------|-------|-------|
-| `frontend-vike/src/components/ProcessFlowCard.tsx` | 91-111 | DoneFlowCard uses taskHeader (active verb) + "ready" |
-| `chat/process_vocabulary.py` | 68-92 | `_TASK_HEADERS` all use active verbs ("Analyzing…", "Building…") |
-| `activities/process_flow.py` | 186-189 | Auto-finish uses generic "N steps completed" |
-| `chat/handlers/state_emitters.py` | 428-433 | Legacy path builds `"{taskHeader} ready"` again |
-| `frontend-vike/src/styles/_process-ux-v2.scss` | 242-275 | Only animation CSS; structural CSS missing |
+> **Источник:** мануальное тестирование (desktop + mobile, все entry points)
+> **Статус:** 8 конкретных недоработок для финальных правок
+> **Контекст:** process block стал заметно чище, steps/widgets/duration/cost появились,
+> часть сценариев выглядит близко к нужному. Ниже — то, что **ещё не доработано**.
 
 ---
 
-## BUG 2: Duplicate Step Rendering (Dual Emission)
+## Оглавление
 
-### What happens now
-
-Every `process_step` V2 event triggers a **second** `process_state` legacy event
-from the same function call. The frontend receives both, and depending on timing:
-- The same step appears twice
-- The completion state fires twice
-- An already-completed active step re-renders after the result
-
-### Root cause
-
-`emit_process_step_event()` (state_emitters.py:479-548) does **dual-write**:
-
-```python
-# Line 504-508: Emit V2 event
-payload = flow.to_event_payload()
-await bus.send_state(payload)
-
-# Line 510-537: ALSO emit legacy process_state
-legacy_payload = { "event": "process_state", ... }
-await bus.send_state(legacy_payload)
-```
-
-**Additionally**, `route_command()` (command_router.py:178-184) calls
-`send_request_state("Request accepted", ...)` which triggers
-`send_process_state()` — a **third** event before the handler even starts.
-
-So for a single request like "market mood", the frontend receives:
-
-1. `process_state` from `route_command` → "Request accepted"
-2. `process_step` from flow.step("snapshot") → V2 active step
-3. `process_state` from dual-write of #2 → legacy echo
-4. `process_step` from flow.complete("snapshot") → V2 step done
-5. `process_state` from dual-write of #4 → legacy echo
-6. `process_step` from flow.step("market_mood") → V2 active step
-7. `process_state` from dual-write of #6 → legacy echo
-8. `process_step` from flow.complete("market_mood") → V2 step done
-9. `process_state` from dual-write of #8 → legacy echo
-10. `process_step` from flow.finish() → V2 done
-11. `process_state` from dual-write of #10 → legacy done
-
-**11 events for a 2-step flow.** The frontend `useProcessFlow` hook processes
-all of them. While V2 events take precedence (line 75: `if (!hasV2Events && ...)`),
-the legacy events still accumulate in `stateEvents` and can cause:
-- Flash of the same step label from both V2 and legacy paths
-- `completionSummary` mismatch between V2 ("Market mood ready") and legacy
-  (`finalCompletion: ["Analyzing Market Pulse for BNB ready"]`)
-
-### Files involved
-
-| File | Lines | Issue |
-|------|-------|-------|
-| `chat/handlers/state_emitters.py` | 510-537 | Dual-write: every V2 event also sends legacy |
-| `chat/handlers/state_emitters.py` | 428-433 | Legacy `finalCompletion` uses active-verb taskHeader |
-| `chat/command_router.py` | 178-184 | Pre-handler `send_request_state` adds yet another event |
-| `frontend-vike/src/hooks/useProcessFlow.ts` | 39-130 | Processes both V2 and legacy events |
+1. [Убрать live / зеленую точку после завершения](#1-убрать-live--зеленую-точку-после-завершения)
+2. [Process history должен сохраняться в чате](#2-process-history-должен-сохраняться-в-чате)
+3. [Единый стандарт для всех сценариев](#3-единый-стандарт-для-всех-сценариев)
+4. [Desktop и mobile расходятся по содержанию](#4-desktop-и-mobile-расходятся-по-содержанию)
+5. [Sources неполно и не в том месте](#5-sources-неполно-и-не-в-том-месте)
+6. [Whale Pressure = эталон, дотянуть остальные](#6-whale-pressure--эталон-дотянуть-остальные)
+7. [Dashboard теряет history после завершения](#7-dashboard-теряет-history-после-завершения)
+8. [Bottom line summary отсутствует](#8-bottom-line-summary-отсутствует)
 
 ---
 
-## BUG 3: Quick Actions Globally Frozen During Flow
+## 1. Убрать live / зеленую точку после завершения
 
-### What happens now
+### Кейс
 
-All hot command buttons (Dashboard, Market Mood, Ideas, etc.) become disabled
-during any running request, even ones that wouldn't conflict.
+`Analyze market mood for SOL on 4H` — результат выдан, process завершен, но:
+- остается зеленая пульсирующая точка (`.rx-process-flow__dot--active`)
+- остается label "live"
+- выглядит так, будто процесс ещё идет
 
-### Root cause
+### Корневая причина
 
-`commandsBusy` (ChatView.tsx:507-511):
+**ProcessFlowCard.tsx** — `DoneFlowCard` рендерится с `overallStatus === "done"`,
+но `useProcessFlow` может вернуть stale `active` state если:
+1. Последний `process_step` event с `overallStatus: "done"` **не дошел** (dedup/race)
+2. Frontend предпочитает active flow over done flow (useProcessFlow.ts:138-141):
+   ```typescript
+   const activeFlows = all.filter(f => f.overallStatus === "active" || f.overallStatus === "stopped");
+   if (activeFlows.length > 0) return activeFlows[activeFlows.length - 1];
+   ```
+   Если active event пришел после done — flow показывается как active.
+3. Legacy LiveIndicator (ChatView.tsx:703-704) рендерится **параллельно** V2
+   flow card когда `!processFlow` с legacy trace — зеленая точка из `_request-trace.scss:210`
 
-```typescript
-const commandsBusy = !!(
-  runtimeState.activeRequest?.status === "in_progress"
-  || loading
-  || pendingRequest
-);
-```
+**CSS:** `_process-ux-v2.scss:374-377` — анимация `rx-process-pulse` на `.rx-process-flow__dot--active`
+не имеет механизма остановки при переходе в done state.
 
-Three independent conditions, **any one** blocks everything:
+### Файлы
 
-1. `runtimeState.activeRequest` — from `process_state`/`request_state` events
-2. `loading` — from Socket.IO `task_start`/`task_end` events (app.py:366-377)
-3. `pendingRequest` — set locally on send (ChatView.tsx:303), cleared only on
-   matching `requestId` done event (ChatView.tsx:208-216)
+| Файл | Строки | Проблема |
+|------|--------|----------|
+| `frontend-vike/src/hooks/useProcessFlow.ts` | 138-141 | Prefer active over done — stale active wins |
+| `frontend-vike/src/components/ChatView.tsx` | 703-704 | Legacy LiveIndicator рендерится параллельно V2 |
+| `frontend-vike/src/styles/_process-ux-v2.scss` | 374-377 | Анимация active dot не останавливается |
+| `frontend-vike/src/styles/_request-trace.scss` | 201-210 | Legacy live indicator dot CSS |
 
-`HotCommands` receives `disabled={commandsBusy}` (line 756) — a single boolean
-that disables ALL buttons. No per-command granularity.
+### Что нужно сделать
 
-**Timing issue**: `pendingRequest` is cleared only when a `process_state` or
-`request_state` event with status `"done"` and matching `requestId` arrives.
-If the handler uses V2 `process_step` events only (no legacy `request_state`),
-the `pendingRequest` may never clear because the event check on line 210
-only looks for `request_state` and `process_state`, not `process_step`.
-
-**Stacking issue**: Even if event arrives, `pendingRequest.requestId` is set to
-the local `outboundId` (ChatView.tsx:303) which is a frontend UUID — while
-the backend `requestId` comes from `route_command`. They're **different IDs**.
-So the requestId match on line 212 will **never succeed** for chat messages.
-
-This means `pendingRequest` is only cleared by the 30-second safety timeout
-(ChatView.tsx:241-244). During those 30 seconds, all quick actions are dead.
-
-### Files involved
-
-| File | Lines | Issue |
-|------|-------|-------|
-| `frontend-vike/src/components/ChatView.tsx` | 507-511 | `commandsBusy` is global OR of 3 conditions |
-| `frontend-vike/src/components/ChatView.tsx` | 300-304 | `pendingRequest.requestId` = local UUID |
-| `frontend-vike/src/components/ChatView.tsx` | 208-216 | Clearing requires matching requestId (never matches) |
-| `frontend-vike/src/components/ChatView.tsx` | 241-244 | 30s safety timeout = 30s of frozen UI |
-| `frontend-vike/src/components/HotCommands.tsx` | 19 | `disabled` prop is single boolean for all buttons |
-
----
-
-## BUG 4: Upper/Lower Process Layers Conflict
-
-### What happens now
-
-For commands like "Generate trade ideas for BNB on 4H":
-- An active step appears inline (anchored to user message)
-- After the result widget renders, the same step label appears again below
-
-### Root cause
-
-ChatView renders ProcessFlowCard in **three** positions simultaneously:
-
-1. **Inline** (line 672): when `processFlow.anchorMessageId === msg.id` and `overallStatus === "active"`
-2. **Inline completion** (line 677): when `anchorMessageId === msg.id` and `overallStatus !== "active"`
-3. **Bottom** (line 698): when `!processFlow.anchorMessageId`
-4. **Live indicator** (line 703): when `overallStatus === "active"` and anchor exists
-
-The `ProcessLiveIndicator` (line 703-709) shows the active step label **below
-widgets**, while `ActiveFlowCard` shows it **inline above widgets**. If both
-conditions match, the user sees the same step label twice.
-
-Additionally, the legacy `RequestTraceCard` path (lines 684-693, 712-722) can
-also render simultaneously if `!processFlow` evaluates to false in one check
-but true in another due to timing of state updates.
-
-### Files involved
-
-| File | Lines | Issue |
-|------|-------|-------|
-| `frontend-vike/src/components/ChatView.tsx` | 671-709 | Three render positions for process flow + live indicator |
-| `frontend-vike/src/components/ProcessFlowCard.tsx` | 182-198 | ProcessLiveIndicator duplicates active step label |
+1. **useProcessFlow:** после получения `done` event для requestId — отбрасывать
+   любые stale `active` events для того же requestId. Done = финальный state.
+2. **ChatView:** удалить legacy `LiveIndicator` рендер (строки 703-704) целиком —
+   V2 ProcessFlowCard уже покрывает live state.
+3. **ProcessFlowCard:** убедиться что `DoneFlowCard` **никогда** не рендерит
+   active dot или пульсацию. Класс `.rx-process-flow--done` должен отключать
+   все анимации:
+   ```scss
+   .rx-process-flow--done .rx-process-flow__dot,
+   .rx-process-flow--done .rx-process-flow__step-mark,
+   .rx-process-flow--done .rx-process-flow__step-label {
+     animation: none !important;
+     -webkit-text-fill-color: initial;
+   }
+   ```
+4. **Правило:** live/active markers — **только** на `overallStatus === "active"`.
+   После completion — only static completed state, no active markers.
 
 ---
 
-## BUG 5: Process History Not Normalized for Short Requests
+## 2. Process history должен сохраняться в чате
 
-### What happens now
+### Кейс
 
-Even for clean 2-step flows (market mood, whale tracker), the completed state
-shows technical-looking text instead of clean history.
+Dashboard:
+- в момент выполнения логи видны
+- виджеты приходят
+- после завершения в истории **не остается**: steps, sources, duration, cost, work history
 
-### Root cause
+### Корневая причина
 
-`DoneFlowCard` only shows a single summary line + step count. It does NOT render
-the individual completed steps (ProcessFlowCard.tsx:91-112):
+Цепочка зависимостей ломает persistence:
 
-```tsx
-function DoneFlowCard({ flow }: { flow: ProcessFlowState }) {
-  const summary = flow.completionSummary || `${flow.taskHeader} ready`;
-  const stepsCount = flow.completedSteps.length;
-  return (
-    <div className="rx-process-flow rx-process-flow--done">
-      <div className="rx-process-flow__head">
-        <span className="rx-process-flow__dot rx-process-flow__dot--done" />
-        <span className="rx-process-flow__title">{summary}</span>
-        {stepsCount > 0 && <span className="rx-process-flow__count">{stepsCount} steps</span>}
-      </div>
-    </div>
-  );
-}
-```
+1. **Backend:** `emit_request_record()` (state_emitters.py:527+) эмитит `request_record`
+   event, но **только если** `FlowEmitter.finish()` вызвался корректно с source_tracker.
+   Для dashboard workflow — pipeline может завершиться до `finish()`, или source_tracker
+   пустой → record не формируется.
 
-- No step list in done state
-- Summary text uses active verb from taskHeader
-- The `RequestRecordCard` (which IS the rich inspectable card) only renders if
-  `requestRecords.has(processFlow.requestId)` (ChatView.tsx:678-680), which
-  depends on the `request_record` event arriving in time
+2. **Frontend:** `useRequestRecords.ts` собирает `request_record` events, но:
+   - ChatView (строка 670-671) показывает `RequestRecordCard` **только когда**
+     `processFlow.overallStatus !== "active" && requestRecords.has(processFlow.requestId)`.
+   - Если `request_record` event не пришел — fallback на `ProcessFlowCard` → `DoneFlowCard`,
+     который показывает только title + steps (без sources, cost, duration как отдельный блок).
 
-### Files involved
+3. **State cleanup:** `CoinSession.complete_request()` (state_emitters.py:514-515)
+   может **удалить** intermediate events из `state_events` буфера. При hydration
+   `collectStateEvents()` фильтрует `isHydrated && !isTerminal` (chat-helpers.ts:136-138)
+   → live process events пропадают, и если `request_record` не был сохранен —
+   history block полностью теряется.
 
-| File | Lines | Issue |
-|------|-------|-------|
-| `frontend-vike/src/components/ProcessFlowCard.tsx` | 91-112 | DoneFlowCard shows no step history |
+### Файлы
 
----
+| Файл | Строки | Проблема |
+|------|--------|----------|
+| `chat/handlers/state_emitters.py` | 527+ | `emit_request_record` не гарантированно вызывается |
+| `activities/process_flow.py` | 185-189 | Auto-finish не всегда передает полный контекст |
+| `frontend-vike/src/hooks/useRequestRecords.ts` | 20-53 | Зависит от `request_record` event |
+| `frontend-vike/src/components/ChatView.tsx` | 670-671 | Fallback без record = минимальная карточка |
+| `frontend-vike/src/lib/chat-helpers.ts` | 136-138 | Hydration фильтрует non-terminal events |
 
-## BUG 6: Duplicate Flow Risk in Certain Command Paths
+### Что нужно сделать
 
-### What happens now
+1. **Backend:** гарантировать эмиссию `request_record` event для **каждого** завершенного
+   запроса. `FlowEmitter.__aexit__` (process_flow.py) должен **всегда** вызвать
+   `emit_request_record()` при успешном завершении, даже если source_tracker пустой.
 
-Some commands can trigger double process lifecycles:
+2. **Persistence:** `request_record` event должен сохраняться в `CoinSession.request_records`
+   (уже есть в models.py) **и** переживать `complete_request()` cleanup. Record — это
+   финальный артефакт, не intermediate event.
 
-- `handle_daily_alpha` (trade_service.py:43-57): Opens a `process_flow` for
-  market_mood, then calls `handle_trade_plan` which opens its own `process_flow`
-  via `run_trade_plan`. Two separate flows with potentially different request IDs.
+3. **Frontend fallback:** если `request_record` не пришел, `DoneFlowCard` должен показывать
+   максимум доступной информации из `ProcessFlowState`:
+   ```
+   title · N steps · M widgets · Xms · Y cr
+   ```
+   А не просто title + "Complete".
 
-- `handle_trade_plan` (trade_service.py:59-69): Calls `send_flow_state` AND
-  `run_trade_plan` which internally creates its own `process_flow`. The
-  `send_flow_state` event is a third type of state event (`flow_state`).
-
-- Action callbacks (app.py:114-143): `handle_action` emits its own `task_start`/
-  `task_end` pair. If the action triggers a handler that creates a `process_flow`,
-  you get nested task_start/task_end + process lifecycle.
-
-### Files involved
-
-| File | Lines | Issue |
-|------|-------|-------|
-| `chat/services/trade_service.py` | 43-57 | daily_alpha opens flow then calls trade_plan (nested flows) |
-| `chat/services/trade_service.py` | 59-69 | trade_plan sends flow_state + delegates to workflow |
-| `workflows/trade_plan_workflow.py` | 56-124 | Creates its own process_flow |
-| `app.py` | 132-134 | Action handler wraps with task_start/task_end |
+4. **Минимальный набор в history:**
+   - title
+   - completed steps
+   - widgets count
+   - duration
+   - cost
+   - sources (если доступны)
+   - short summary
 
 ---
 
-## BUG 7: Frontend Dedup Collision Drops Step Completion Events
+## 3. Единый стандарт для всех сценариев
 
-### What happens now
+### Кейс
 
-After the first step completes, subsequent step completions for the same request
-are silently dropped by the frontend deduplication logic. This causes stale
-`completedSteps` lists and can leave the UI showing an old active step.
+Поведение неравномерное:
+- где-то лог остается, где-то исчезает
+- где-то подробная разбивка, где-то ничего
+- из quick actions часто process history **не остается**
 
-### Root cause
+### Корневая причина
 
-`collectStateEvents()` (chat-helpers.ts:126-131) builds the dedup key as:
+**Разные entry points используют разные пути:**
 
-```typescript
-const stepId = payload.step?.id || "";  // NULL when step is null!
-const overall = payload.overallStatus || "";
-const key = `ps2:${rid}:${stepId}:${overall}`;
-```
+| Entry Point | Handler path | Process flow? | Request record? |
+|-------------|-------------|---------------|-----------------|
+| Chat message | `command_router → handler → process_flow` | Да | Зависит от handler |
+| Quick action (HotCommands) | `runHotCommand → handleSend` | Да | Зависит от handler |
+| Dashboard button | `runHotCommand("dashboard")` | Да | Ненадежно (long pipeline) |
+| Action callback | `handle_action → handler` | Иногда | Редко |
+| Welcome screen suggestion | `handleSend` | Да | Зависит от handler |
 
-When `complete_step()` runs on the backend, the `ProcessFlow.active_step` becomes
-`None` (the completed step moves to `completed_steps`, no new active step is created).
-The emitted payload has `step: null`.
+Проблемы:
+1. **Quick actions:** `runHotCommand` вызывает `handleSend` (ChatView.tsx) который
+   идет через тот же socket path, но `pendingRequest` может не сброситься (commandsBusy
+   уже не блокирует, но process flow может не начаться если handler не использует
+   `process_flow` context manager).
 
-So every step completion emits `step: null` → `stepId = ""` → same dedup key:
+2. **Action callbacks:** `app.py` action handler может обойти `process_flow` целиком,
+   оставив только `task_start/task_end` events (не V2 process_step).
 
-| Event | step.id | overallStatus | Dedup key | Accepted? |
-|-------|---------|---------------|-----------|-----------|
-| step("market_mood") | market_mood | active | `ps2:req1:market_mood:active` | YES |
-| complete("market_mood") | (null) | active | `ps2:req1::active` | YES (first) |
-| step("whale_tracker") | whale_tracker | active | `ps2:req1:whale_tracker:active` | YES |
-| complete("whale_tracker") | (null) | active | `ps2:req1::active` | **NO — DROPPED** |
-| finish() | (null) | done | `ps2:req1::done` | YES |
+3. **Нет единого middleware:** каждый handler самостоятельно решает, использовать ли
+   `async with process_flow(...)` или нет. Нет enforce на уровне router.
 
-The second step completion is silently dropped. The frontend never sees the
-updated `completedSteps` that includes whale_tracker.
+### Файлы
 
-### Files involved
+| Файл | Проблема |
+|------|----------|
+| `chat/command_router.py` | Не enforces `process_flow` usage |
+| `chat/services/*.py` | Каждый handler решает сам |
+| `app.py` | Action callbacks обходят process flow |
+| `frontend-vike/src/components/ChatView.tsx` | Нет fallback для non-V2 handlers |
 
-| File | Lines | Issue |
-|------|-------|-------|
-| `frontend-vike/src/lib/chat-helpers.ts` | 126-131 | Dedup key uses `step?.id` which is null on completion |
+### Что нужно сделать
 
-### Fix
+1. **Router-level enforcement:** `command_router.py` должен **оборачивать** каждый
+   handler в `async with process_flow(...)` если handler сам не делает это.
+   Либо: require все handlers использовать process_flow и lint это.
 
-Include the number of completed steps in the dedup key:
+2. **Action callbacks:** `handle_action` в `app.py` должен тоже создавать `process_flow`
+   для любого action который запускает реальную работу.
 
-```typescript
-const stepId = payload.step?.id || "";
-const overall = payload.overallStatus || "";
-const completedCount = Array.isArray(payload.completedSteps) ? payload.completedSteps.length : 0;
-const key = `ps2:${rid}:${stepId}:${overall}:${completedCount}`;
-```
+3. **Единый стандарт:** для ЛЮБОГО entry point:
+   - Chat → process_flow → steps → record
+   - Quick action → process_flow → steps → record
+   - Dashboard → process_flow → steps → record
+   - Action button → process_flow → steps → record
 
-This ensures each step completion produces a unique key.
-
----
-
-## Implementation Plan
-
-### Phase A: Fix Completion Wording (Backend + Frontend)
-
-**A1. Add completion-specific task headers** (process_vocabulary.py)
-
-Add a parallel `_TASK_COMPLETION_HEADERS` dict that uses **noun form** instead of active verbs:
-
-```python
-_TASK_COMPLETION_HEADERS = {
-    "dashboard":     "Dashboard for {asset}",
-    "sentiment":     "Market Mood for {asset}",
-    "whale_tracker": "Whale Tracker for {asset}",
-    "trade_ideas":   "Trade Ideas for {asset}",
-    "trade_setup":   "Trade Setup for {asset}",
-    "analyze":       "Analysis for {asset}",
-    ...
-}
-```
-
-Add `def completion_header_for_kind(request_kind, asset_symbol) -> str`.
-
-**A2. Use completion header in ProcessFlow.finish()** (process_step.py)
-
-When `finish()` is called, store a `completion_header` that uses the noun form.
-Add `completion_header` field to `ProcessFlow` and populate it in `finish()`.
-
-**A3. Refactor DoneFlowCard to show structured completion** (ProcessFlowCard.tsx)
-
-Replace the single-line summary with:
-
-```tsx
-function DoneFlowCard({ flow }) {
-  const title = flow.completionHeader || flow.taskHeader;  // noun form
-  const steps = flow.completedSteps;
-  return (
-    <div className="rx-process-flow rx-process-flow--done">
-      <div className="rx-process-flow__head">
-        <span className="rx-process-flow__dot rx-process-flow__dot--done" />
-        <span className="rx-process-flow__title">{title}</span>
-        <span className="rx-process-flow__status">Complete</span>
-      </div>
-      {steps.length > 0 && (
-        <ul className="rx-process-flow__steps">
-          {steps.map(step => <StepLine key={step.id} step={step} />)}
-        </ul>
-      )}
-    </div>
-  );
-}
-```
-
-**A4. Add structural CSS for ProcessFlowCard** (_process-ux-v2.scss)
-
-Add missing base styles:
-
-```scss
-.rx-process-flow { ... }
-.rx-process-flow__head { display: flex; align-items: center; gap: 6px; }
-.rx-process-flow__title { font-weight: 600; }
-.rx-process-flow__status { color: $success-strong; margin-left: auto; }
-.rx-process-flow__count { color: $faint-strong-up; }
-.rx-process-flow__steps { list-style: none; padding-left: 16px; }
-.rx-process-flow__step { display: flex; gap: 6px; }
-.rx-process-flow--done { ... }
-```
-
-**Estimated changes**: 4 files, ~80 lines
+4. **Тест:** после правки запустить каждый entry point и убедиться что process
+   history block остается в чате.
 
 ---
 
-### Phase B: Post-Result Dedupe (Kill Dual-Write)
+## 4. Desktop и mobile расходятся по содержанию
 
-**B1. Remove legacy dual-write from emit_process_step_event** (state_emitters.py)
+### Кейс
 
-Delete lines 510-548 (the entire legacy `process_state` emission block inside
-`emit_process_step_event`). V2 `process_step` events are the source of truth.
+Mobile process block показывает:
+- sources, cost, duration, live/real-time, step details
 
-**B2. Remove initial `send_request_state` from route_command** (command_router.py)
+Desktop/web часть данных **не показывается** или показывается обрезанно.
 
-Delete lines 178-184. The handler's `process_flow` already emits the first event.
-This eliminates the extra "Request accepted" event before the real flow starts.
+### Корневая причина
 
-**B3. Add `process_step` to pendingRequest clearing logic** (ChatView.tsx)
+**Backend одинаковый** — оба получают те же events через Socket.IO.
 
-Line 210: Add `ev.event !== "process_step"` to the filter so V2 completion
-events also clear the pending state:
+Проблема на **frontend:**
+1. `RequestRecordCard.tsx` — `.rx-record__title` имеет `max-width: 180px` и
+   `text-overflow: ellipsis` (scss строка 50-53). На desktop это режет длинные title.
+2. `.rx-record__meta` (scss строка 56-68) показывает steps/widgets/duration/cost
+   в одну строку. На узком desktop viewport meta-items могут скрываться за `overflow`.
+3. Sources section в expanded view (`rx-record__sources`) не адаптирована — на desktop
+   может быть скрыта если `hasDetails` false (RequestRecordCard.tsx:87).
+4. **CSS responsive отсутствуют:** `_process-ux-v2.scss` не содержит ни одного
+   `@media` query. Нет адаптации под desktop vs mobile.
 
-```typescript
-if (ev.event !== "request_state" && ev.event !== "process_state" && ev.event !== "process_step") continue;
+### Файлы
+
+| Файл | Строки | Проблема |
+|------|--------|----------|
+| `frontend-vike/src/styles/_process-ux-v2.scss` | 47-53 | `max-width: 180px` на title |
+| `frontend-vike/src/styles/_process-ux-v2.scss` | 56-68 | Meta overflow не handled |
+| `frontend-vike/src/styles/_process-ux-v2.scss` | — | Нет `@media` queries |
+| `frontend-vike/src/components/RequestRecordCard.tsx` | 100-109 | Compact meta может быть обрезана |
+
+### Что нужно сделать
+
+1. **Данные одинаковые:** desktop и mobile **должны** показывать одинаковый набор:
+   - steps
+   - sources
+   - widgets count
+   - duration
+   - cost
+   - status
+   - summary
+
+2. **Отличия только в layout:**
+   - Desktop: compact view в одну строку, expanded details в grid
+   - Mobile: compact может быть stacked (multi-line), expanded details в list
+
+3. **CSS fixes:**
+   - Убрать `max-width: 180px` с title или сделать адаптивным
+   - Добавить `flex-wrap: wrap` на `.rx-record__meta` для desktop fallback
+   - Добавить `@media` breakpoints для responsive adaptation
+
+4. **Audit:** проверить что `RequestRecordCard` и `ProcessFlowCard` одинаково
+   отображают **полный** набор данных на desktop и mobile.
+
+---
+
+## 5. Sources неполно и не в том месте
+
+### Кейс
+
+На web:
+- видно просто "Sources"
+- ссылки неактивные
+- данные не показываются нормально
+
+В виджете:
+- Live, Conf, source-like provenance
+- Alternative.me / Binance
+
+Source/provenance **размазан**: часть в виджете, часть в process block, часть теряется.
+
+### Корневая причина
+
+**Два отдельных source пути:**
+
+1. **Widget-level sources:** `CardMeta` (models/widgets.py) содержит `data_source`,
+   `confidence`, `updated_ago`. Рендерятся **внутри** каждого widget card.
+
+2. **Process-level sources:** `SourceTracker` (chat/source_tracker.py) собирает
+   provider calls per request. Передаются через `request_record` event поле `sources[]`.
+   `RequestRecordCard.tsx` рендерит в expanded view секцию "Sources".
+
+Проблемы:
+- `SourceTracker` может не записать все calls — зависит от того, вызывает ли
+  каждый MCP provider `record_call()`.
+- `RequestRecordCard` Sources section показывает provider name + type + freshness,
+  но **нет clickable links** к реальным source URLs.
+- Widget-internal provenance (Alternative.me / Binance) **не дублируется** в
+  process record sources — два слоя не связаны.
+- Слово "Sources" в DoneFlowCard вообще не рендерится — это только в RequestRecordCard
+  expanded view, который может не показаться (см. issue #2).
+
+### Файлы
+
+| Файл | Проблема |
+|------|----------|
+| `chat/source_tracker.py` | Не все providers записывают calls |
+| `chat/request_record.py` | `SourceRecord` не содержит `url` field |
+| `frontend-vike/src/components/RequestRecordCard.tsx` | Sources без clickable links |
+| `models/widgets.py` | `CardMeta.data_source` отдельный от process sources |
+
+### Что нужно сделать
+
+1. **Sources в process history, не в виджете:**
+   - Process history block = единственное место для sources/provenance
+   - Виджет показывает только данные, без source metadata
+   - Sources section в `RequestRecordCard` должна содержать:
+     - sources used (provider names)
+     - live / real-time / fallback / demo
+     - confidence (если есть)
+     - duration
+     - cost
+
+2. **Clickable или readable:**
+   - Если source имеет URL — показывать как кликабельную ссылку
+   - Если нет URL — показывать как readable list: `"Alternative.me — live — real-time"`
+   - **Не** просто слово "Sources" без содержимого
+
+3. **Backend:** `SourceRecord` (request_record.py) добавить опциональное поле `url: str | None`.
+   MCP providers при `record_call()` передавать URL если известен.
+
+4. **Frontend:** `SourceLine` в `RequestRecordCard.tsx` — рендерить `<a href>` если
+   `source.url` существует, иначе plain text.
+
+5. **Widget cleanup:** перенести `data_source`, `confidence`, `updated_ago` из widget
+   header в process record. Виджет становится чище.
+
+---
+
+## 6. Whale Pressure = эталон, дотянуть остальные
+
+### Кейс
+
+`Analyze BNB on 4H with trend, whales, and risk context` — process block:
+- Tracking Whale Pressure for BNB
+- 2 steps
+- 1 widget
+- 777ms
+- 2 cr
+- Sources
+- steps visible
+
+Это **ближе всего** к правильному формату.
+
+### Что работает в этом кейсе
+
+1. Task header корректный (noun form)
+2. Steps показываются
+3. Widget count есть
+4. Duration есть
+5. Cost есть
+6. Sources label есть
+
+### Что ещё нужно дочистить в эталоне
+
+1. **Live badge** — остается после completion (см. issue #1)
+2. **Sources** — показывает label без содержимого (см. issue #5)
+3. **Desktop/mobile** — meta может обрезаться (см. issue #4)
+4. **History persistence** — record может не сохраниться (см. issue #2)
+
+### Что нужно сделать
+
+Взять формат Whale Pressure как **базовый эталон** и дотянуть до него:
+
+| Сценарий | Текущий статус | Что дотянуть |
+|----------|---------------|--------------|
+| Market mood | Частично работает | Гарантировать record, убрать live badge |
+| Dashboard | Process теряется после виджетов | Полный record + history persistence |
+| Quick actions | Часто без history | Enforce process_flow |
+| Стартовые запросы | Зависит от handler | Enforce process_flow |
+| Analyze | Близко к эталону | Проверить sources, summary |
+| Trade setup | Частично | Проверить full record |
+| Daily alpha | Двойной flow | Унифицировать в один flow |
+
+**Правило:** каждый сценарий должен в итоге показывать:
+```
+[dot] Title                    N steps · M widgets · Xms · Y cr
+  ✓ Step 1
+  ✓ Step 2
+  Sources: provider1 (live), provider2 (cached)
+  Summary: краткий итог
 ```
 
-**B4. Fix dedup collision in collectStateEvents** (chat-helpers.ts)
+---
 
-Line 129: Include `completedSteps.length` in the dedup key so consecutive
-step completions with `step: null` don't collide:
+## 7. Dashboard теряет history после завершения
 
-```typescript
-const completedCount = Array.isArray(payload.completedSteps) ? payload.completedSteps.length : 0;
-const key = `ps2:${rid}:${stepId}:${overall}:${completedCount}`;
+### Кейс
+
+Dashboard:
+- live-логи есть во время выполнения
+- виджеты публикуются
+- после завершения history блока **почти нет**
+- процесс не остается как inspectable record
+
+### Корневая причина
+
+Dashboard = самый тяжелый pipeline:
+- 6 виджетов
+- Множество шагов
+- Длительный execution time
+- Progressive streaming
+
+Проблемы специфичные для dashboard:
+
+1. **`dashboard_workflow.py`:** виджеты стримятся progressively через `send_widget()`.
+   Process flow шаги могут завершиться **до** последнего виджета. `FlowEmitter.finish()`
+   вызывается в конце, но к этому моменту frontend уже мог `complete_request()`.
+
+2. **Multiple widget events:** каждый `send_widget()` создает separate message.
+   Между виджетами — process_step events. При hydration промежуточные events
+   фильтруются (chat-helpers.ts:136-138), оставляя только terminal.
+
+3. **`request_record` timing:** если `emit_request_record()` вызывается после
+   `complete_request()`, event может не попасть в буфер `state_events`.
+
+4. **Frontend priority:** ChatView (строка 670-671) — `requestRecords.has(processFlow.requestId)`
+   может быть false если record event прилетел с задержкой или был отфильтрован.
+
+### Файлы
+
+| Файл | Проблема |
+|------|----------|
+| `workflows/dashboard_workflow.py` | Progressive streaming + flow завершение timing |
+| `activities/process_flow.py` | finish() → record timing issue |
+| `chat/handlers/state_emitters.py` | emit_request_record после complete_request |
+| `frontend-vike/src/components/ChatView.tsx` | record check может быть false |
+
+### Что нужно сделать
+
+1. **Порядок operations:** `emit_request_record()` **должен** вызываться **до**
+   `complete_request()`. Sequence:
+   ```
+   flow.finish() → emit_process_step(done) → emit_request_record() → complete_request()
+   ```
+
+2. **Dashboard-specific:** для dashboard обязательно сохранять:
+   - completed steps (все 6+)
+   - widgets built (типы и количество)
+   - sources used (все providers)
+   - duration (total + per-stage)
+   - cost
+   - short summary
+
+3. **FlowEmitter.__aexit__:** изменить порядок — сначала record, потом cleanup:
+   ```python
+   async with process_flow(...) as emitter:
+       ...
+   # __aexit__:
+   # 1. finish() if still active
+   # 2. emit_request_record()  ← BEFORE complete_request
+   # 3. complete_request()
+   ```
+
+4. **Frontend fallback:** если `request_record` не пришел для dashboard —
+   синтезировать minimal record из `ProcessFlowState` (completedSteps, taskHeader, etc).
+
+---
+
+## 8. Bottom line summary отсутствует
+
+### Кейс
+
+После результата часто есть только:
+- process stats
+- widget
+- всё
+
+Нет интерпретации: что главное увидела система, какой общий вывод, что важно дальше.
+
+### Корневая причина
+
+1. **Backend:** `FlowEmitter.finish(summary)` получает `completionSummary` — но
+   обычно это техническое: `"3 steps completed"` или `"Market mood ready"`.
+   Нет **interpretive summary** — что система на самом деле нашла.
+
+2. **`RequestRecord.final_outcome`:** поле существует в модели (request_record.py),
+   но **не заполняется** реальным содержательным итогом. Обычно пустая строка.
+
+3. **Frontend:** `RequestRecordCard` показывает `record.completionSummary` и
+   `record.finalOutcome` — но оба пустые или технические.
+
+4. **Нет LLM-generated summary:** раньше был `mcp.generate_process_update()` для
+   compact status, но его убрали (было медленное и ненадежное). Замена не сделана.
+
+### Файлы
+
+| Файл | Проблема |
+|------|----------|
+| `activities/process_flow.py` | `finish(summary)` = техническая строка |
+| `chat/request_record.py` | `final_outcome` не заполняется |
+| `frontend-vike/src/components/RequestRecordCard.tsx` | Нет рендера summary |
+
+### Что нужно сделать
+
+1. **Bottom line summary:** после heavy flows (dashboard, analyze, daily alpha)
+   должен быть короткий итог:
+   - что главное увидела система
+   - какой общий вывод
+   - что важно дальше
+
+2. **Формат:** 1-3 коротких предложения. Не техническое завершение,
+   а **интерпретация результата**.
+
+3. **Реализация вариант A (deterministic):**
+   Каждый handler формирует `final_outcome` из реальных данных:
+   ```python
+   # В dashboard handler:
+   outcome = f"BTC {mood} with {whale_direction} whale pressure. "
+   outcome += f"Key level: {support}/{resistance}. "
+   outcome += f"Risk: {risk_level}."
+   await emitter.finish(summary="Dashboard ready", outcome=outcome)
+   ```
+
+4. **Реализация вариант B (LLM post-process):**
+   После finish — один быстрый LLM call для summary (не blocking):
+   ```python
+   # Non-blocking, fire-and-forget with timeout
+   summary = await generate_bottom_line(widgets_data, timeout=2.0)
+   record.final_outcome = summary
+   ```
+
+5. **Frontend:** `RequestRecordCard` или `DoneFlowCard` — показывать
+   `finalOutcome` как последний блок:
+   ```tsx
+   {record.finalOutcome && (
+     <div className="rx-record__summary">{record.finalOutcome}</div>
+   )}
+   ```
+
+---
+
+## Сводная матрица
+
+| # | Issue | Severity | Effort | Зависит от |
+|---|-------|----------|--------|-----------|
+| 1 | Live dot после completion | P0 | S | — |
+| 2 | History не сохраняется | P0 | M | — |
+| 3 | Единый стандарт для entry points | P0 | L | #2 |
+| 4 | Desktop/mobile расхождение | P1 | S | #2 |
+| 5 | Sources неполные / не в том месте | P1 | M | #2 |
+| 6 | Дотянуть все сценарии до эталона | P1 | L | #1, #2, #3 |
+| 7 | Dashboard history теряется | P0 | M | #2 |
+| 8 | Bottom line summary | P2 | M | #2 |
+
+**S** = small (< 1h), **M** = medium (1-3h), **L** = large (3-6h)
+
+---
+
+## Рекомендованный порядок
+
+```
+Phase 1 (P0 fixes):
+  #1 — убрать live/active markers после done     ← быстрый CSS + hook fix
+  #2 — гарантировать request_record emission      ← backend sequencing fix
+  #7 — dashboard record persistence               ← часть #2, но с доп. timing fix
+  #3 — enforce process_flow для всех entry points  ← router/handler audit
+
+Phase 2 (P1 polish):
+  #4 — desktop/mobile data parity                 ← CSS responsive + title fix
+  #5 — sources consolidation                      ← backend SourceRecord + frontend render
+  #6 — все сценарии до эталона Whale Pressure     ← integration pass
+
+Phase 3 (P2 enhancement):
+  #8 — bottom line summary                        ← handler-level outcome generation
 ```
 
-**B5. Ensure useProcessFlow ignores legacy events when V2 exists** (useProcessFlow.ts)
+---
 
-The current logic already does this (line 75), but verify after removing
-dual-write that legacy-only paths (help, settings, credits) still work.
+## Файлы, затрагиваемые правками
 
-**Estimated changes**: 3 files, ~60 lines removed, ~10 added
+### Phase 1 (P0)
+
+| Файл | Issues | Изменения |
+|------|--------|-----------|
+| `frontend-vike/src/hooks/useProcessFlow.ts` | #1 | Done event отбрасывает stale active |
+| `frontend-vike/src/components/ChatView.tsx` | #1 | Удалить legacy LiveIndicator рендер |
+| `frontend-vike/src/styles/_process-ux-v2.scss` | #1 | `.rx-process-flow--done` отключает анимации |
+| `activities/process_flow.py` | #2, #7 | Гарантировать record emission, fix timing |
+| `chat/handlers/state_emitters.py` | #2, #7 | emit_request_record перед complete_request |
+| `frontend-vike/src/components/ProcessFlowCard.tsx` | #2 | DoneFlowCard fallback с полными данными |
+| `chat/command_router.py` | #3 | Enforce process_flow wrapper |
+| `app.py` | #3 | Action callbacks через process_flow |
+
+### Phase 2 (P1)
+
+| Файл | Issues | Изменения |
+|------|--------|-----------|
+| `frontend-vike/src/styles/_process-ux-v2.scss` | #4 | Responsive CSS, убрать max-width |
+| `frontend-vike/src/components/RequestRecordCard.tsx` | #4, #5 | Responsive meta, clickable sources |
+| `chat/request_record.py` | #5 | SourceRecord += `url` field |
+| `chat/source_tracker.py` | #5 | record_call += url parameter |
+| Все `chat/services/*.py` | #6 | Каждый handler через process_flow + record |
+| Все `workflows/*.py` | #6 | Проверить process_flow coverage |
+
+### Phase 3 (P2)
+
+| Файл | Issues | Изменения |
+|------|--------|-----------|
+| `chat/request_record.py` | #8 | `final_outcome` заполняется |
+| `activities/process_flow.py` | #8 | FlowEmitter.finish() += outcome parameter |
+| `chat/services/*.py` handlers | #8 | Каждый heavy handler формирует outcome |
+| `frontend-vike/src/components/RequestRecordCard.tsx` | #8 | Рендер summary block |
 
 ---
 
-### Phase C: Process Reducer / Renderer Cleanup
+## Тест-матрица после правок
 
-**C1. Remove ProcessLiveIndicator from ChatView** (ChatView.tsx)
-
-Delete lines 703-709. The `ActiveFlowCard` already shows the active step inline.
-The live indicator is redundant and causes the duplicate display.
-
-**C2. Simplify render logic to two positions only** (ChatView.tsx)
-
-- **Inline** (anchored to user message): active OR done
-- **Bottom** (no anchor): only when no matching message exists
-
-Remove the three-position split. Remove the complex `Date.parse` condition.
-
-**C3. Remove legacy RequestTraceCard fallback** (ChatView.tsx)
-
-If V2 events are now the only path (after Phase B), the legacy trace card
-at lines 684-693 and 712-722 can be removed or gated behind a feature flag.
-
-**Estimated changes**: 1 file, ~40 lines removed
-
----
-
-### Phase D: Quick Actions Granular Unlock
-
-**D1. Replace global `commandsBusy` with per-action logic** (ChatView.tsx)
-
-Split into:
-- `isFlowActive`: derived from `processFlow?.overallStatus === "active"`
-- `isTaskLoading`: from `loading` (task_start/task_end)
-
-```typescript
-const commandsBusy = isFlowActive || isTaskLoading;
-```
-
-Remove `pendingRequest` from the busy calculation entirely. It was a local
-workaround that never matched backend request IDs.
-
-**D2. Fix pendingRequest clearing** (ChatView.tsx)
-
-Instead of matching `requestId` (which never matches), clear `pendingRequest`
-when:
-- `loading` transitions from `true` to `false` (task_end received)
-- OR on `process_step` with `overallStatus === "done"`
-
-**D3. Allow non-conflicting actions during flow** (HotCommands.tsx)
-
-Add per-command conflict detection. During an active flow, only block commands
-of the **same type** as the running flow:
-
-```tsx
-<button
-  disabled={disabled && item.value === runningCommandType}
-  ...
->
-```
-
-"Free" commands (dashboard, orders, status, feed) should never be blocked.
-Paid commands can optionally queue or show "In progress" tooltip.
-
-**D4. Reduce safety timeout from 30s to 8s** (ChatView.tsx:241-244)
-
-30 seconds of frozen UI is too long. 8 seconds is sufficient as a safety net.
-
-**Estimated changes**: 2 files, ~30 lines
-
----
-
-### Phase E: Recheck Command Paths for Duplicate Flows
-
-**E1. Fix handle_daily_alpha double flow** (trade_service.py)
-
-Currently opens `process_flow` for market_mood, exits it, then calls
-`handle_trade_plan` which creates a new flow. This causes two separate
-process flow lifecycles in one request.
-
-Fix: Make `handle_daily_alpha` use a single `process_flow` that covers both
-the mood step and the trade plan steps. Or: pass the existing flow emitter
-to the trade plan workflow.
-
-**E2. Remove send_flow_state from handle_trade_plan** (trade_service.py:65)
-
-`send_flow_state("setup_flow")` emits a `flow_state` event that adds noise
-to the event stream. The `process_flow` inside `run_trade_plan` already
-handles all process events.
-
-**E3. Remove extra task_start/task_end from handle_action** (app.py:132-134)
-
-Action callbacks should NOT wrap with task_start/task_end when the action
-handler internally creates a `process_flow` (which handles its own lifecycle).
-Move task_start/task_end inside only the actions that don't use process_flow.
-
-**E4. Audit all handler paths for consistent lifecycle**
-
-Each handler should have exactly ONE process flow lifecycle:
-- `handler_span` (logging only, no events)
-- `process_flow` (step events + completion + request record)
-
-No handler should mix `send_request_state` + `process_flow` + `send_flow_state`.
-
-### Commands to recheck
-
-| Command | Handler | Issue |
-|---------|---------|-------|
-| `market mood` | `handle_sentiment` | Clean (single flow). Verify no dual emit. |
-| `trade ideas` | `handle_trade_ideas` | Clean. Verify `batch.send()` + `flow.complete()` order. |
-| `daily alpha` | `handle_daily_alpha` | **Double flow**: mood flow → trade_plan flow |
-| `plan` | `handle_trade_plan` | `send_flow_state` + delegated `run_trade_plan` flow |
-| `analyze` | `handle_btc_analysis` | Clean (single flow) |
-| `dashboard` | `handle_dashboard` | Uses `chat_pipeline` — verify no parallel flow |
-| Action buttons | `handle_action` | Wraps with `task_start`/`task_end` + handler flow |
-
-**Estimated changes**: 3 files, ~40 lines
-
----
-
-## Execution Order
-
-| Phase | Priority | Risk | Effort |
-|-------|----------|------|--------|
-| A (Completion wording) | P0 | Low | ~2h |
-| B (Kill dual-write) | P0 | Medium | ~1.5h |
-| D (Quick actions unlock) | P0 | Low | ~1h |
-| C (Renderer cleanup) | P1 | Low | ~1h |
-| E (Command path audit) | P1 | Medium | ~2h |
-
-**Recommended order**: B → A → D → C → E
-
-- B first: removing dual-write simplifies everything downstream
-- A second: fixes the most visible UX issue
-- D third: unblocks user interaction
-- C and E are cleanup that prevents regressions
-
----
-
-## Test Matrix
-
-After implementation, verify these scenarios:
-
-| Scenario | Expected |
-|----------|----------|
-| `market mood for BNB` | Title: "Market Mood for BNB" · Status: "Complete" · 2 steps listed |
-| `trade ideas for BNB on 4H` | Single flow, no duplicate "Summarizing signal" |
-| `today's alpha for BTC` | Single unified flow (mood + plan), not two separate ones |
-| Quick action during flow | Non-conflicting buttons remain clickable |
-| `plan for ETH` | No `flow_state` noise, clean setup flow |
-| Action button after widget | No extra task_start/task_end wrapper |
-| Rapid command sequence | No frozen UI beyond 8s, no stale pendingRequest |
+| Сценарий | Проверить |
+|----------|-----------|
+| `market mood for SOL on 4H` | #1: нет live dot после done, #2: history сохранён |
+| `analyze BNB on 4H with whales` | #6: эталонный формат, #5: sources полные |
+| Dashboard для BTC | #7: record сохранён, #2: history полный, #8: summary есть |
+| Quick action "Market Mood" | #3: history сохранён, #1: нет live после done |
+| Quick action "Dashboard" | #3 + #7: record + history |
+| Action button после виджета | #3: process_flow создан, record сохранён |
+| Desktop vs Mobile | #4: одинаковые данные, разная верстка |
+| `today's alpha for BTC` | #6: единый flow (не двойной), #8: summary |
+| `plan for ETH on 4H` | #6: clean process flow, record |
+| Стартовый запрос из пустого чата | #3: process_flow + record |
+| Повторный запрос после первого | #2: оба records в истории |

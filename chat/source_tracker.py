@@ -49,8 +49,13 @@ class SourceTracker:
         freshness: str = "real-time",
         latency_ms: int = 0,
         tokens: int = 0,
+        url: str | None = None,
     ) -> None:
-        """Record a data provider or LLM call."""
+        """Record a data provider or LLM call.
+
+        Args:
+            url: Optional source URL for clickable provenance links (#5).
+        """
         self._calls.append(
             {
                 "provider": provider,
@@ -58,6 +63,7 @@ class SourceTracker:
                 "freshness": freshness,
                 "latency_ms": latency_ms,
                 "tokens": tokens,
+                "url": url,
             }
         )
         self._total_tokens += tokens
@@ -105,6 +111,7 @@ class SourceTracker:
                     "calls_count": 0,
                     "tokens_used": 0,
                     "latency_ms": 0,
+                    "url": call.get("url"),
                 }
             entry = by_provider[key]
             entry["calls_count"] += 1
@@ -115,6 +122,9 @@ class SourceTracker:
                 entry["source_type"] = call["source_type"]
             if call["freshness"] != "unknown":
                 entry["freshness"] = call["freshness"]
+            # #5: Keep first non-null URL for this provider
+            if not entry.get("url") and call.get("url"):
+                entry["url"] = call["url"]
 
         return [
             SourceRecord(
@@ -124,6 +134,7 @@ class SourceTracker:
                 calls_count=v["calls_count"],
                 tokens_used=v["tokens_used"],
                 latency_ms=v["latency_ms"],
+                url=v.get("url"),
             )
             for v in by_provider.values()
         ]

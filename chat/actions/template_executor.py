@@ -1,14 +1,22 @@
-"""Template executor — used by quick actions and on_message routing."""
+"""Template executor — used by quick actions and on_message routing.
+
+#6: Handlers called from templates already manage their own process_flow
+internally, so we don't add a redundant wrapper here. Legacy
+send_request_state calls removed — V2 process_step events from the
+handler's process_flow are the canonical state path.
+"""
 
 from __future__ import annotations
 
 import uuid
 
 from chat.billing import charge_task, ensure_can_run
-from chat.handlers import send_request_state
 from chat.message_bus import bus
+from logging_config import get_logger
 from models.asset import Asset
 from models.user_profile import UserProfile
+
+logger = get_logger(__name__)
 
 
 async def _execute_template(template, params: dict, asset: Asset, profile: UserProfile):
@@ -28,25 +36,17 @@ async def _execute_template(template, params: dict, asset: Asset, profile: UserP
         await bus.send_message(f"Template `{template.name}` is not yet implemented.")
         return
 
-    request_id = uuid.uuid4().hex[:10]
-    await send_request_state(
-        "Collecting context",
-        progress=20,
-        request_kind=template.name,
-        request_id=request_id,
-        asset_symbol=asset.symbol,
-    )
+    # Use request_id from params if already provided (from router), else generate
+    request_id = params.get("__request_id") or uuid.uuid4().hex[:10]
+    enriched_params = {
+        **params,
+        "__request_id": request_id,
+        "__request_kind": template.name,
+        "__asset_symbol": asset.symbol,
+    }
 
-    enriched_params = {**params, "__request_id": request_id, "__request_kind": template.name, "__asset_symbol": asset.symbol}
+    # #6: Handler manages its own process_flow — no legacy send_request_state
     await handler(asset, profile, enriched_params)
-    await send_request_state(
-        "Analysis ready",
-        status="done",
-        progress=100,
-        request_kind=template.name,
-        request_id=request_id,
-        asset_symbol=asset.symbol,
-    )
 
     await charge_task(
         profile,

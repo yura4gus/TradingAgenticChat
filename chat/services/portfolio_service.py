@@ -91,7 +91,10 @@ async def handle_risk_warning(asset, profile: UserProfile = None, params: dict =
             await flow.complete("risk", widget_type="RISK_WARNING")
 
             await generate_and_send_summary(mcp, "RISK_WARNING", symbol, warning.__dict__)
-            await flow.finish("Risk warning ready")
+
+            # #8: Deterministic outcome
+            from chat.outcome_builder import build_risk_outcome
+            await flow.finish("Risk warning ready", outcome=build_risk_outcome(symbol, warning))
 
 
 async def handle_risk_overview(asset: Asset, profile: UserProfile, params: dict):

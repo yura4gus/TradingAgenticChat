@@ -32,9 +32,10 @@ class SourceRecord:
     calls_count: int = 1
     tokens_used: int = 0
     latency_ms: int = 0
+    url: str | None = None  # #5: optional source URL for clickable links
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        d = {
             "provider": self.provider,
             "sourceType": self.source_type,
             "freshness": self.freshness,
@@ -42,6 +43,9 @@ class SourceRecord:
             "tokensUsed": self.tokens_used,
             "latencyMs": self.latency_ms,
         }
+        if self.url:
+            d["url"] = self.url
+        return d
 
 
 # ---------------------------------------------------------------------------
@@ -210,6 +214,7 @@ class RequestRecord:
                 calls_count=s.get("callsCount", 1),
                 tokens_used=s.get("tokensUsed", 0),
                 latency_ms=s.get("latencyMs", 0),
+                url=s.get("url"),
             )
             for s in data.get("sources", [])
         ]

@@ -44,15 +44,18 @@
   &--stopped { background: $warning-strong; }
 }
 
+// #4: Adaptive title — no fixed max-width, use flex instead
 .rx-record__title {
   @include text-xs-semibold;
   color: var(--rx-gray-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 180px;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
+// #4: Meta wraps on narrow viewports, doesn't hide overflow
 .rx-record__meta {
   display: flex;
   align-items: center;
@@ -61,6 +64,7 @@
   @include text-xs-regular;
   color: $faint-strong-up;
   flex-shrink: 0;
+  flex-wrap: wrap;
 
   > span {
     white-space: nowrap;
@@ -345,8 +349,28 @@
   &:hover { color: $base-weak; }
 }
 
+// #1: Done state — static, no live/active animations
 .rx-process-flow--done {
   opacity: 0.85;
+
+  .rx-process-flow__dot,
+  .rx-process-flow__step-mark,
+  .rx-process-flow__step-label,
+  .rx-process-flow__live-dot {
+    animation: none !important;
+    -webkit-text-fill-color: initial;
+  }
+
+  .rx-process-flow__step-label {
+    background: none;
+    -webkit-background-clip: initial;
+    background-clip: initial;
+  }
+
+  // Restore dot backgrounds after animation reset
+  .rx-process-flow__dot--done { background: $success-strong; }
+  .rx-process-flow__dot--failed { background: $critic-strong; }
+  .rx-process-flow__dot--stopped { background: $warning-strong; }
 }
 
 .rx-process-flow--bottom {
@@ -604,4 +628,56 @@
     border-color: $accent-primary;
     color: $accent-primary;
   }
+}
+
+// ---------------------------------------------------------------------------
+// #4: Responsive — desktop/mobile parity
+// ---------------------------------------------------------------------------
+
+@media (max-width: 480px) {
+  .rx-record__compact {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .rx-record__meta {
+    margin-left: 14px; // align under title (dot width + gap)
+    flex-basis: 100%;
+  }
+
+  .rx-record__details {
+    padding-left: 14px;
+  }
+
+  .rx-process-flow__head {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .rx-process-flow__count,
+  .rx-process-flow__status {
+    margin-left: 14px;
+    flex-basis: 100%;
+  }
+}
+
+// #5: Source link styles
+.rx-record__source-link {
+  @include text-xs-regular;
+  color: $accent-primary;
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+// #8: Bottom-line outcome summary
+.rx-record__outcome {
+  @include text-xs-regular;
+  color: var(--rx-gray-text);
+  padding: 4px 8px 6px 22px;
+  line-height: 1.4;
+  opacity: 0.9;
+  border-top: 1px solid rgba($border-subtle, 0.5);
 }
