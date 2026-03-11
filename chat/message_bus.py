@@ -89,6 +89,10 @@ class SocketIOMessageBus(MessageBus):
 
     async def send_message(self, content: str) -> None:
         sid = self._get_sid()
+        logger.info(
+            "send_message called",
+            extra={"event": "bus_send_message", "sid": sid, "has_sio": self._sio is not None, "content_len": len(content)},
+        )
         if not sid or not self._sio:
             return
         msg = self._make_msg(content)
@@ -96,6 +100,10 @@ class SocketIOMessageBus(MessageBus):
 
     async def send_widget(self, html: str, widget_type: str = "", asset: str = "") -> None:
         sid = self._get_sid()
+        logger.info(
+            "send_widget called",
+            extra={"event": "bus_send_widget", "sid": sid, "has_sio": self._sio is not None, "widget_type": widget_type, "asset": asset},
+        )
         if not sid or not self._sio:
             return
         resolved_asset = (asset or "").upper()
@@ -122,6 +130,10 @@ class SocketIOMessageBus(MessageBus):
 
     async def send_state(self, payload: dict[str, Any]) -> None:
         sid = self._get_sid()
+        logger.info(
+            "send_state called",
+            extra={"event": "bus_send_state", "sid": sid, "has_sio": self._sio is not None, "state_event": payload.get("event", "?")},
+        )
         if not sid or not self._sio:
             return
         # Emulate the __RX_STATE__ transport — send as a step output
