@@ -142,6 +142,7 @@ export function useChatSession() {
       // ── Message events ──
 
       socket.on("new_message", (msg: any) => {
+        console.log("[DEBUG] new_message received:", msg?.id, msg?.type, msg?.content?.slice?.(0, 80));
         if (!msg || !msg.id) return;
 
         const step: IStep = {
