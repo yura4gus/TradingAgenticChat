@@ -66,6 +66,7 @@ function reduceProcessFlow(
         agentsActive,
         overallStatus: (ev.overallStatus as ProcessFlowState["overallStatus"]) || "active",
         completionSummary: ev.completionSummary ? String(ev.completionSummary) : null,
+        completionHeader: ev.completionHeader ? String(ev.completionHeader) : null,
         anchorMessageId,
       });
       continue;
@@ -124,6 +125,7 @@ function reduceProcessFlow(
         agentsActive: [],
         overallStatus,
         completionSummary: finalCompletion.length > 0 ? finalCompletion[0] : null,
+        completionHeader: null,
         anchorMessageId,
       });
     }

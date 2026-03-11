@@ -235,6 +235,138 @@
 }
 
 // ---------------------------------------------------------------------------
+// ProcessFlowCard structural styles
+// ---------------------------------------------------------------------------
+
+.rx-process-flow {
+  margin-bottom: $space-sm;
+  border-radius: $radius;
+  overflow: hidden;
+}
+
+.rx-process-flow__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  min-height: 24px;
+}
+
+.rx-process-flow__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+
+  &--done    { background: $success-strong; }
+  &--failed  { background: $critic-strong; }
+  &--stopped { background: $warning-strong; }
+}
+
+.rx-process-flow__title {
+  @include text-xs-semibold;
+  color: var(--rx-gray-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rx-process-flow__status {
+  @include text-xs-regular;
+  color: $success-strong;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.rx-process-flow__count {
+  @include text-xs-regular;
+  color: $faint-strong-up;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.rx-process-flow__steps {
+  list-style: none;
+  margin: 0;
+  padding: 0 8px 4px 22px;
+  display: grid;
+  gap: 1px;
+}
+
+.rx-process-flow__step {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  @include text-xs-regular;
+  line-height: 1.4;
+  color: var(--rx-gray-text);
+}
+
+.rx-process-flow__step-mark {
+  width: 12px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.rx-process-flow__step.is-done .rx-process-flow__step-mark {
+  color: $success-strong;
+}
+
+.rx-process-flow__step-label {
+  color: var(--rx-gray-text);
+}
+
+.rx-process-flow__step-agent {
+  @include text-xs-regular;
+  color: $accent-primary;
+}
+
+.rx-process-flow__agents {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px 4px 22px;
+  @include text-xs-regular;
+  color: $accent-primary;
+}
+
+.rx-process-flow__agents-icon {
+  flex-shrink: 0;
+}
+
+.rx-process-flow__toggle {
+  border: none;
+  background: transparent;
+  color: $faint-strong-up;
+  cursor: pointer;
+  padding: 2px 8px 4px 22px;
+  @include text-xs-regular;
+
+  &:hover { color: $base-weak; }
+}
+
+.rx-process-flow--done {
+  opacity: 0.85;
+}
+
+.rx-process-flow--bottom {
+  margin-top: $space-sm;
+}
+
+.rx-process-flow__live {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  @include text-xs-regular;
+  color: var(--rx-gray-text);
+}
+
+.rx-process-flow__live-agents {
+  color: $accent-primary;
+}
+
+// ---------------------------------------------------------------------------
 // Active step animations (Phase 5)
 // ---------------------------------------------------------------------------
 

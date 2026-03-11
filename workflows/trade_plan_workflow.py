@@ -6,6 +6,7 @@ Phase 7+8: Wrapped with ``workflow_span`` for structured observability.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from activities.process_flow import process_flow
 from activities.session_updates import ensure_snapshot
@@ -26,6 +27,9 @@ from widgets.html import (
     render_setup_card_html,
 )
 
+if TYPE_CHECKING:
+    from activities.process_flow import FlowEmitter
+
 
 @dataclass
 class TradePlanResult:
@@ -41,6 +45,8 @@ async def run_trade_plan(
     profile: UserProfile,
     request_id: str,
     request_kind: str,
+    *,
+    parent_flow: FlowEmitter | None = None,
 ) -> TradePlanResult:
     """Execute the trade plan workflow.
 
@@ -51,74 +57,88 @@ async def run_trade_plan(
     4. Build and send setup + confirm widgets
     5. Present action buttons
 
+    Args:
+        parent_flow: Optional existing FlowEmitter to continue (avoids duplicate flow).
+
     Returns TradePlanResult.
     """
     async with workflow_span("trade_plan", asset.symbol, request_id, request_kind):
+        if parent_flow:
+            return await _run_trade_plan_body(parent_flow, asset, profile)
         async with process_flow(request_id, request_kind, asset.symbol) as flow:
-            # Step 1: Ensure snapshot
-            await flow.step("snapshot")
-            snapshot, was_built = await ensure_snapshot(asset.symbol, profile, mcp)
-            await flow.complete("snapshot")
+            return await _run_trade_plan_body(flow, asset, profile)
 
-            # Step 2: Run trade agent
-            trade_agent: BaseAgent = session.get("trade_agent")
 
-            try:
-                await flow.step("trade_plan", agent_name=trade_agent.persona_name)
-                plan = await trade_agent.generate_plan(snapshot, profile)
-                await flow.complete("trade_plan")
-            except RuntimeError as exc:
-                await bus.send_message(f"**Agent error:** {exc}")
-                return TradePlanResult(success=False)
-            except Exception as exc:
-                await bus.send_message(
-                    f"**Agent error:** Failed to generate trade plan — {type(exc).__name__}: {exc}"
-                )
-                return TradePlanResult(success=False)
+async def _run_trade_plan_body(
+    flow: FlowEmitter,
+    asset: Asset,
+    profile: UserProfile,
+) -> TradePlanResult:
+    """Inner trade plan logic — shared between standalone and parent-flow modes."""
+    # Step 1: Ensure snapshot
+    await flow.step("snapshot")
+    snapshot, was_built = await ensure_snapshot(asset.symbol, profile, mcp)
+    await flow.complete("snapshot")
 
-            # Step 3: Store setup
-            session.set("pending_plan", plan)
-            await store_trade_setup(plan, asset.symbol)
+    # Step 2: Run trade agent
+    trade_agent: BaseAgent = session.get("trade_agent")
 
-            # Step 4: Build and send widgets
-            await flow.step("setup")
-            setup_html = render_setup_card_html(plan, profile)
-            await send_widget(setup_html, "SETUP", asset.symbol)
-            await flow.complete("setup", widget_type="SETUP")
+    try:
+        await flow.step("trade_plan", agent_name=trade_agent.persona_name)
+        plan = await trade_agent.generate_plan(snapshot, profile)
+        await flow.complete("trade_plan")
+    except RuntimeError as exc:
+        await bus.send_message(f"**Agent error:** {exc}")
+        return TradePlanResult(success=False)
+    except Exception as exc:
+        await bus.send_message(
+            f"**Agent error:** Failed to generate trade plan — {type(exc).__name__}: {exc}"
+        )
+        return TradePlanResult(success=False)
 
-            await flow.step("confirm")
-            confirm_data = build_confirm_data(plan, profile)
-            confirm_html = render_confirm_html(confirm_data)
-            await send_widget(confirm_html, "CONFIRM", asset.symbol)
-            await flow.complete("confirm", widget_type="CONFIRM")
+    # Step 3: Store setup
+    session.set("pending_plan", plan)
+    await store_trade_setup(plan, asset.symbol)
 
-            # Step 5: Present actions
-            actions = [
-                {
-                    "name": "confirm_execute",
-                    "label": "Confirm & Execute",
-                    "payload": {"value": plan.plan_id},
-                    "tooltip": "Send this plan to the financial layer for execution",
-                },
-                {
-                    "name": "show_trace",
-                    "label": "Show Decision Trace",
-                    "payload": {"value": plan.plan_id},
-                    "tooltip": "See why the agent chose this setup",
-                },
-                {
-                    "name": "cancel_plan",
-                    "label": "Cancel",
-                    "payload": {"value": plan.plan_id},
-                    "tooltip": "Discard this plan",
-                },
-            ]
+    # Step 4: Build and send widgets
+    await flow.step("setup")
+    setup_html = render_setup_card_html(plan, profile)
+    await send_widget(setup_html, "SETUP", asset.symbol)
+    await flow.complete("setup", widget_type="SETUP")
 
-            await bus.ask_action(
-                "**Ready for execution.** Review the setup above, then confirm or cancel.",
-                actions,
-            )
-            await send_setup_state(asset.symbol)
-            await flow.finish("Trade setup ready")
+    await flow.step("confirm")
+    confirm_data = build_confirm_data(plan, profile)
+    confirm_html = render_confirm_html(confirm_data)
+    await send_widget(confirm_html, "CONFIRM", asset.symbol)
+    await flow.complete("confirm", widget_type="CONFIRM")
 
-            return TradePlanResult(success=True, plan=plan, plan_id=plan.plan_id)
+    # Step 5: Present actions
+    actions = [
+        {
+            "name": "confirm_execute",
+            "label": "Confirm & Execute",
+            "payload": {"value": plan.plan_id},
+            "tooltip": "Send this plan to the financial layer for execution",
+        },
+        {
+            "name": "show_trace",
+            "label": "Show Decision Trace",
+            "payload": {"value": plan.plan_id},
+            "tooltip": "See why the agent chose this setup",
+        },
+        {
+            "name": "cancel_plan",
+            "label": "Cancel",
+            "payload": {"value": plan.plan_id},
+            "tooltip": "Discard this plan",
+        },
+    ]
+
+    await bus.ask_action(
+        "**Ready for execution.** Review the setup above, then confirm or cancel.",
+        actions,
+    )
+    await send_setup_state(asset.symbol)
+    await flow.finish("Trade setup ready")
+
+    return TradePlanResult(success=True, plan=plan, plan_id=plan.plan_id)

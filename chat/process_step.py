@@ -73,6 +73,7 @@ class ProcessFlow:
     agents_active: list[str] = field(default_factory=list)
     status: str = "active"  # "active" | "done" | "failed" | "stopped"
     completion_summary: str | None = None
+    completion_header: str | None = None
     created_at: str = field(default_factory=_now_iso)
 
     @classmethod
@@ -171,6 +172,8 @@ class ProcessFlow:
 
     def finish(self, summary: str | None = None) -> ProcessFlow:
         """Mark the entire flow as done with a clean completion."""
+        from chat.process_vocabulary import completion_header_for_kind
+
         # Complete any remaining active step
         new_steps: list[ProcessStep] = []
         for s in self.steps:
@@ -182,6 +185,9 @@ class ProcessFlow:
         self.status = "done"
         self.agents_active = []
         self.completion_summary = summary
+        self.completion_header = completion_header_for_kind(
+            self.request_kind, self.asset_symbol
+        )
         return self
 
     def fail(self, error: str | None = None) -> ProcessFlow:
@@ -211,4 +217,5 @@ class ProcessFlow:
             "taskHeader": self.task_header,
             "overallStatus": self.status,
             "completionSummary": self.completion_summary,
+            "completionHeader": self.completion_header,
         }

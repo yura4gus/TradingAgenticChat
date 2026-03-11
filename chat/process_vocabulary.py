@@ -91,6 +91,33 @@ _TASK_HEADERS: dict[str, str] = {
     "modify_setup":     "Updating Setup for {asset}",
 }
 
+# Completion headers — noun form for done state
+_TASK_COMPLETION_HEADERS: dict[str, str] = {
+    "dashboard":        "Dashboard for {asset}",
+    "analyze":          "Analysis for {asset}",
+    "btc_analysis":     "Analysis for {asset}",
+    "trade_setup":      "Trade Setup for {asset}",
+    "pre_trade":        "Trade Setup for {asset}",
+    "sentiment":        "Market Mood for {asset}",
+    "whale_tracker":    "Whale Tracker for {asset}",
+    "token_safety":     "Token Safety for {asset}",
+    "narrative":        "Narrative Pulse",
+    "daily_alpha":      "Alpha Snapshot for {asset}",
+    "quick_research":   "Research for {asset}",
+    "risk_overview":    "Risk View for {asset}",
+    "portfolio":        "Portfolio Review",
+    "rebalance":        "Rebalance Plan",
+    "trade_ideas":      "Trade Ideas for {asset}",
+    "compare":          "Comparison for {asset}",
+    "orders":           "Orders for {asset}",
+    "status":           "Positions for {asset}",
+    "profiling":        "Profile Update",
+    "follow_up":        "Context Review",
+    "global_feed":      "Global Feed",
+    "execution":        "Execution for {asset}",
+    "modify_setup":     "Setup for {asset}",
+}
+
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -128,4 +155,13 @@ def task_header_for_kind(request_kind: str, asset_symbol: str = "") -> str:
     if not asset or asset == "GENERAL":
         asset = "Market"
     template = _TASK_HEADERS.get(request_kind, "Processing {asset}")
+    return template.format(asset=asset)
+
+
+def completion_header_for_kind(request_kind: str, asset_symbol: str = "") -> str:
+    """Return the noun-form completion header for a given request kind."""
+    asset = (asset_symbol or "").upper()
+    if not asset or asset == "GENERAL":
+        asset = "Market"
+    template = _TASK_COMPLETION_HEADERS.get(request_kind, "{asset}")
     return template.format(asset=asset)

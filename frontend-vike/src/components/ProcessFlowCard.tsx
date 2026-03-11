@@ -89,8 +89,8 @@ function ActiveFlowCard({ flow, position }: ProcessFlowCardProps) {
 // ---------------------------------------------------------------------------
 
 function DoneFlowCard({ flow }: { flow: ProcessFlowState }) {
-  const summary = flow.completionSummary || `${flow.taskHeader} ready`;
-  const stepsCount = flow.completedSteps.length;
+  const title = flow.completionHeader || flow.taskHeader;
+  const steps = flow.completedSteps;
 
   return (
     <div
@@ -100,13 +100,16 @@ function DoneFlowCard({ flow }: { flow: ProcessFlowState }) {
     >
       <div className="rx-process-flow__head">
         <span className="rx-process-flow__dot rx-process-flow__dot--done" />
-        <span className="rx-process-flow__title">{summary}</span>
-        {stepsCount > 0 && (
-          <span className="rx-process-flow__count">
-            {stepsCount} step{stepsCount > 1 ? "s" : ""}
-          </span>
-        )}
+        <span className="rx-process-flow__title">{title}</span>
+        <span className="rx-process-flow__status">Complete</span>
       </div>
+      {steps.length > 0 && (
+        <ul className="rx-process-flow__steps">
+          {steps.map((step) => (
+            <StepLine key={step.id} step={step} />
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

@@ -46,7 +46,7 @@ import { Sidebar } from "./Sidebar";
 import { WelcomeScreen } from "./WelcomeScreen";
 import { MenuIcon } from "./MenuIcon";
 import { RequestTraceCardView, LiveIndicator } from "./RequestTraceCard";
-import { ProcessFlowCard, ProcessLiveIndicator } from "./ProcessFlowCard";
+import { ProcessFlowCard } from "./ProcessFlowCard";
 import { RequestRecordCard } from "./RequestRecordCard";
 import { SettingsPanel } from "./SettingsPanel";
 import { BillingPanel } from "./BillingPanel";
@@ -202,14 +202,15 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     billing.processCreditsEvents(stateEvents);
     settings.processSettingsEvents(stateEvents);
 
-    // LOG-1 + LOG-4: Clear pending request on done — requestId match only.
-    // Previous timestamp-based fallback removed (was redundant and could
-    // cause premature clearing from unrelated events).
-    if (pendingRequest?.requestId) {
+    // LOG-1 + LOG-4: Clear pending request on any done event.
+    // requestId matching removed — frontend and backend IDs are different.
+    if (pendingRequest) {
       for (const ev of stateEvents) {
-        if (ev.event !== "request_state" && ev.event !== "process_state") continue;
-        if (String(ev.status || "") !== "done") continue;
-        if (String(ev.requestId) === pendingRequest.requestId) {
+        if (ev.event === "process_step" && String(ev.overallStatus || "") === "done") {
+          setPendingRequest(null);
+          break;
+        }
+        if ((ev.event === "request_state" || ev.event === "process_state") && String(ev.status || "") === "done") {
           setPendingRequest(null);
           break;
         }
@@ -237,10 +238,10 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     return () => clearTimeout(timeout);
   }, [isContextSwitching]);
 
-  // LOG-4: Safety net — clear pendingRequest after 30s even if no done event arrives
+  // LOG-4: Safety net — clear pendingRequest after 8s even if no done event arrives
   useEffect(() => {
     if (!pendingRequest) return;
-    const timeout = setTimeout(() => setPendingRequest(null), 30000);
+    const timeout = setTimeout(() => setPendingRequest(null), 8000);
     return () => clearTimeout(timeout);
   }, [pendingRequest]);
 
@@ -502,13 +503,9 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
   const pipelineSummary = runtimeState.pipelineSummary;
 
-  // LOG-6: Unified busy state — derive from runtimeState.activeRequest as primary,
-  // with loading and pendingRequest as fallbacks
-  const commandsBusy = !!(
-    runtimeState.activeRequest?.status === "in_progress"
-    || loading
-    || pendingRequest
-  );
+  // LOG-6: Unified busy state — derive from active flow or task loading
+  const isFlowActive = processFlow?.overallStatus === "active";
+  const commandsBusy = !!(isFlowActive || loading);
   const hasStarted = visibleMessages.some((m) => m.type === "user_message");
   const inputDisabled = askUser?.spec.type === "text" ? false : disabled;
   const layoutClasses = compact ? "rx-layout rx-layout--compact" : "rx-layout";
@@ -668,14 +665,9 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
                 <MessageBubble message={msg} elements={elements} onActionClick={handleMessageAction} />
               </ErrorBoundary>
 
-              {/* V2: ProcessFlowCard anchored to user message (active only) */}
-              {processFlow && processFlow.anchorMessageId === msg.id && processFlow.overallStatus === "active" && (
-                <ProcessFlowCard flow={processFlow} position="inline" />
-              )}
-
-              {/* V2: RequestRecordCard for completed requests (replaces DoneFlowCard) */}
-              {processFlow && processFlow.anchorMessageId === msg.id && processFlow.overallStatus !== "active" && (
-                requestRecords.has(processFlow.requestId)
+              {/* V2: ProcessFlowCard anchored to user message (active or done) */}
+              {processFlow && processFlow.anchorMessageId === msg.id && (
+                processFlow.overallStatus !== "active" && requestRecords.has(processFlow.requestId)
                   ? <RequestRecordCard record={requestRecords.get(processFlow.requestId)!} />
                   : <ProcessFlowCard flow={processFlow} position="inline" />
               )}
@@ -697,15 +689,6 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
           {/* V2: Bottom flow card when no inline anchor matched */}
           {processFlow && !processFlow.anchorMessageId && (
             <ProcessFlowCard flow={processFlow} position="bottom" />
-          )}
-
-          {/* V2: Live indicator below widgets when process continues */}
-          {processFlow && processFlow.overallStatus === "active" && processFlow.anchorMessageId && visibleMessages.some(
-            (m) => m.type !== "user_message" && Date.parse(m.createdAt) >= Date.parse(
-              visibleMessages.find((u) => u.id === processFlow.anchorMessageId)?.createdAt || ""
-            )
-          ) && (
-            <ProcessLiveIndicator flow={processFlow} />
           )}
 
           {/* Legacy: Bottom trace card when no V2 events */}
