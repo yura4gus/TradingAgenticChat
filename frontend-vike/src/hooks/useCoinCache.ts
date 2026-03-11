@@ -31,18 +31,38 @@ export function useCoinCache() {
   const connectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const switchCountRef = useRef(0);
 
+  // WDG-2: Validate snapshot shape before using it
+  const isValidSnapshot = useCallback((snap: any): snap is SavedSnapshot => {
+    return (
+      snap != null &&
+      typeof snap === "object" &&
+      typeof snap.sessionId === "string" &&
+      typeof snap.asset === "string" &&
+      Array.isArray(snap.messages)
+    );
+  }, []);
+
   const loadSnapshots = useCallback((): Record<string, SavedSnapshot> => {
     try {
       if (typeof localStorage === "undefined") return {};
       const raw = localStorage.getItem(SNAPSHOTS_KEY);
       if (!raw) return {};
       const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === "object") return parsed as Record<string, SavedSnapshot>;
+      if (!parsed || typeof parsed !== "object") return {};
+      // WDG-2: Validate each snapshot entry
+      const validated: Record<string, SavedSnapshot> = {};
+      for (const [key, value] of Object.entries(parsed)) {
+        if (isValidSnapshot(value)) {
+          validated[key] = value;
+        }
+      }
+      return validated;
     } catch {
-      // ignore
+      // Corrupted localStorage — clear snapshots to prevent further errors
+      try { localStorage.removeItem(SNAPSHOTS_KEY); } catch {}
+      return {};
     }
-    return {};
-  }, []);
+  }, [isValidSnapshot]);
 
   const persistSnapshot = useCallback((snapshot: SavedSnapshot) => {
     try {

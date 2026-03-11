@@ -111,10 +111,17 @@ export function collectStateEvents(steps: any[]): StateEvent[] {
           const status = payload.status || "";
 
           if ((ev === "request_state" || ev === "process_state") && rid) {
-            const key = `${rid}:${stage}:${status}`;
+            // LOG-3: Include progress in dedup key so 10%→20%→30% updates aren't lost
+            const progress = payload.progress ?? "";
+            const key = `${rid}:${stage}:${status}:${progress}`;
             if (seen.has(key)) continue;
             seen.add(key);
           }
+
+          // LOG-5: Skip non-terminal hydrated events to prevent stale dedup collisions
+          const isHydrated = !!payload.isHydration;
+          const isTerminal = status === "done" || status === "stopped" || status === "failed";
+          if (isHydrated && !isTerminal) continue;
 
           events.push({
             ...payload,

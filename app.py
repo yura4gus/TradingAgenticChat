@@ -180,6 +180,10 @@ sio_app = socketio.ASGIApp(sio, other_asgi_app=app, socketio_path="/ws/socket.io
 # Map client-side sessionId (UUID) → Socket.IO sid
 _client_session_map: dict[str, str] = {}
 
+# Per-sid set of seen idempotency keys (prevents duplicate message processing)
+_seen_message_ids: dict[str, set[str]] = {}
+_SEEN_IDS_MAX = 200  # max keys per session before pruning
+
 
 @sio.on("connect")
 async def on_connect(sid, environ, auth=None):
@@ -220,6 +224,9 @@ async def on_connect(sid, environ, auth=None):
     try:
         session.set("chat_profile", chat_profile)
         session.set("user_env", user_env)
+        # CTX-1: Use sid as user_id fallback to prevent anonymous users
+        # from sharing a single "anon" storage namespace
+        session.set("user_id", sid)
     finally:
         unbind_sid()
 
@@ -296,10 +303,11 @@ async def on_disconnect(sid):
             logger.exception("Error during session cleanup")
     finally:
         unbind_sid()
-        # Remove client sessionId mapping
+        # Remove client sessionId mapping and idempotency keys
         for client_id, mapped_sid in list(_client_session_map.items()):
             if mapped_sid == sid:
                 _client_session_map.pop(client_id, None)
+        _seen_message_ids.pop(sid, None)
         adapter = session
         if hasattr(adapter, "destroy"):
             adapter.destroy(sid)
@@ -316,6 +324,20 @@ async def on_client_message(sid, data):
         message = data.get("message", {}) if isinstance(data, dict) else {}
         text = (message.get("content", "") if isinstance(message, dict) else "").strip()
         text_lower = text.lower()
+
+        # FE-3: Idempotency check — reject duplicate messages
+        idempotency_key = (data.get("idempotencyKey", "") if isinstance(data, dict) else "").strip()
+        if idempotency_key:
+            seen = _seen_message_ids.setdefault(sid, set())
+            if idempotency_key in seen:
+                logger.info("Duplicate message rejected", extra={"event": "idempotency_reject", "key": idempotency_key})
+                return
+            seen.add(idempotency_key)
+            if len(seen) > _SEEN_IDS_MAX:
+                # Prune: keep only last half
+                trimmed = list(seen)[-(_SEEN_IDS_MAX // 2):]
+                _seen_message_ids[sid] = set(trimmed)
+
         profile: UserProfile | None = session.get("profile")
         asset: Asset | None = session.get("asset")
 

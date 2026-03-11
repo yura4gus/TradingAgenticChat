@@ -72,6 +72,15 @@ EXPLICIT_ROUTES: dict[str, Route] = {
     "whale_tracker": Route("handle_whale_tracker",   "WHALE_TRACKER", "whale_tracker", is_free=False),
     "daily_alpha":   Route("handle_daily_alpha",     "SETUP",         "trade_setup",   is_free=False),
     "token_safety":  Route("handle_token_safety",    "TOKEN_ONCHAIN", "token_safety",  is_free=False, resolve_asset_from_text=True),
+    # AST-1: Also enable text-based asset extraction for these handlers
+    # so "Analyze ETH" while on BTC tab correctly targets ETH
+}
+
+# AST-1: Routes that should resolve asset from user text
+_ASSET_EXTRACT_ROUTES = {
+    "analyze", "snapshot", "trade_plan", "ideas", "compare",
+    "market_mood", "whale_tracker", "daily_alpha", "risk",
+    "token_safety",
 }
 
 # Maps context intent → request_kind
@@ -179,9 +188,11 @@ async def route_command(
         _log_intent_decision(text_lower, explicit_intent, route.handler_name, "explicit")
 
         target_asset = asset
-        if route.resolve_asset_from_text:
+        # AST-1: Extract asset from text for all relevant routes
+        if route.resolve_asset_from_text or explicit_intent in _ASSET_EXTRACT_ROUTES:
             target_asset = _asset_from_text(text_lower, asset)
-            request_meta = {**request_meta, "__asset_symbol": target_asset.symbol}
+            if target_asset.symbol != asset.symbol:
+                request_meta = {**request_meta, "__asset_symbol": target_asset.symbol}
 
         handler_map: dict[str, Callable[..., Awaitable[None]]] = {
             "help":          lambda: dispatch_help(

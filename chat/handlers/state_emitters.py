@@ -295,9 +295,10 @@ def _process_compact_status(stage: str) -> str:
 
 
 def _process_task_header(request_kind: str, asset_symbol: str) -> str:
-    from runtime.session.state import DEFAULT_ASSET_SYMBOL
-
-    asset = (asset_symbol or DEFAULT_ASSET_SYMBOL).upper()
+    # AST-3: Use "Market" label for general requests instead of defaulting to BTC
+    asset = (asset_symbol or "").upper()
+    if not asset or asset == "GENERAL":
+        asset = "Market"
     spec = _PROCESS_STANDARD.get(request_kind or "", {})
     task = str(spec.get("task", "Processing {asset}"))
     return task.format(asset=asset)

@@ -28,7 +28,7 @@ export function useChatInteract() {
       };
       setMessages((prev) => [...prev, step]);
 
-      // Send to backend via Socket.IO
+      // Send to backend via Socket.IO with idempotency key
       session.socket.emit("client_message", {
         message: {
           content: message.output,
@@ -37,6 +37,7 @@ export function useChatInteract() {
           type: step.type,
           createdAt: step.createdAt,
         },
+        idempotencyKey: step.id,
       });
     },
     [session, setMessages],

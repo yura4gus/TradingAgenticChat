@@ -113,10 +113,21 @@ export function useWidgetAction(options: UseWidgetActionOptions = {}) {
     handlers.onAction?.(event);
   }, []);
 
+  // FE-5: Track the actual container element to ensure cleanup targets the right node
+  const activeContainerRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
+    // Clean up previous listener if container changed
+    if (activeContainerRef.current) {
+      activeContainerRef.current.removeEventListener("click", handleClick);
+    }
     const container =
       handlersRef.current.containerRef?.current ?? document.body;
+    activeContainerRef.current = container;
     container.addEventListener("click", handleClick);
-    return () => container.removeEventListener("click", handleClick);
+    return () => {
+      container.removeEventListener("click", handleClick);
+      activeContainerRef.current = null;
+    };
   }, [handleClick]);
 }

@@ -77,7 +77,9 @@ _RATE_LIMIT_MAX = int(os.environ.get("RATE_LIMIT_MAX_REQUESTS", "10"))
 _RATE_LIMIT_WINDOW = float(os.environ.get("RATE_LIMIT_WINDOW_SECONDS", "60"))
 
 # Per-coin async locks to prevent concurrent save/restore race conditions
+# CTX-2: Capped at _COIN_LOCKS_MAX with oldest-key eviction
 _coin_locks: dict[tuple[str, str], asyncio.Lock] = {}
+_COIN_LOCKS_MAX = 1000
 
 
 def _get_coin_lock(symbol: str) -> asyncio.Lock:
@@ -85,6 +87,10 @@ def _get_coin_lock(symbol: str) -> asyncio.Lock:
     user_id = _get_user_id()
     key = (user_id, symbol.upper())
     if key not in _coin_locks:
+        # CTX-2: Evict oldest entries when limit exceeded
+        if len(_coin_locks) >= _COIN_LOCKS_MAX:
+            oldest = next(iter(_coin_locks))
+            _coin_locks.pop(oldest, None)
         _coin_locks[key] = asyncio.Lock()
     return _coin_locks[key]
 
@@ -170,11 +176,12 @@ def get_coin_session(symbol: str) -> CoinSession:
 def get_active_coin_session() -> CoinSession:
     """Return the CoinSession for the currently active asset.
 
-    Falls back to creating a session for ``DEFAULT_ASSET_SYMBOL`` if no
-    asset is set in the session.
+    CTX-3: When no asset is set, returns a "GENERAL" CoinSession instead
+    of silently defaulting to BTC. This makes "no asset selected" an
+    explicit state rather than a hidden BTC fallback.
     """
     asset: Asset | None = session.get("asset")
-    symbol = asset.symbol if asset else DEFAULT_ASSET_SYMBOL
+    symbol = asset.symbol if asset else "GENERAL"
     return get_coin_session(symbol)
 
 
