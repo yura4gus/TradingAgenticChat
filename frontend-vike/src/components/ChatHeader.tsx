@@ -66,7 +66,7 @@ export function ChatHeader({
     <header className={compact ? "rx-chat__header rx-chat__header--compact" : "rx-chat__header"}>
       {!compact && (
         <div className="rx-chat__header-left">
-          <button className="rx-chat__menu-btn" onClick={onToggleSidebar} title="Toggle sidebar">
+          <button className="rx-chat__menu-btn" onClick={onToggleSidebar} title="Toggle sidebar" aria-label="Toggle sidebar">
             <MenuIcon />
           </button>
           <h1 className="rx-chat__title">RateXAI</h1>

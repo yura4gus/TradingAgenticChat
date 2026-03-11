@@ -73,9 +73,11 @@ export function ChatMessages({
 
           {/* V2: ProcessFlowCard anchored to user message (active or done) */}
           {processFlow && processFlow.anchorMessageId === msg.id && (
-            processFlow.overallStatus !== "active" && requestRecords.has(processFlow.requestId)
-              ? <RequestRecordCard record={requestRecords.get(processFlow.requestId)!} />
-              : <ProcessFlowCard flow={processFlow} position="inline" />
+            <ErrorBoundary>
+              {processFlow.overallStatus !== "active" && requestRecords.has(processFlow.requestId)
+                ? <RequestRecordCard record={requestRecords.get(processFlow.requestId)!} />
+                : <ProcessFlowCard flow={processFlow} position="inline" />}
+            </ErrorBoundary>
           )}
 
           {/* Legacy: RequestTraceCard (used when no V2 events exist) */}
@@ -94,7 +96,7 @@ export function ChatMessages({
 
       {/* V2: Bottom flow card when no inline anchor matched */}
       {processFlow && !processFlow.anchorMessageId && (
-        <ProcessFlowCard flow={processFlow} position="bottom" />
+        <ErrorBoundary><ProcessFlowCard flow={processFlow} position="bottom" /></ErrorBoundary>
       )}
 
       {/* Legacy: Bottom trace card when no V2 events */}

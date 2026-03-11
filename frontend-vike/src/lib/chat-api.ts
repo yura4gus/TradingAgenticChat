@@ -25,7 +25,7 @@ export class ChatAPI {
     return `${this.httpEndpoint}${path}`;
   }
 
-  async callAction(action: IAction, sessionId: string): Promise<any> {
+  async callAction(action: IAction, sessionId: string): Promise<{ ok: boolean; error?: string }> {
     const res = await fetch(this.buildUrl("/project/action"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -34,10 +34,14 @@ export class ChatAPI {
     return res.json();
   }
 
-  async getProjectSettings(): Promise<any> {
+  async getProjectSettings(): Promise<{
+    chatProfiles: { name: string; markdown_description: string }[];
+    markdown?: string;
+    allowHtml?: boolean;
+  }> {
     const res = await fetch(this.buildUrl("/project/settings"));
     return res.json();
   }
 }
 
-export const ChatContext = createContext<ChatAPI>(undefined as any);
+export const ChatContext = createContext<ChatAPI | null>(null);

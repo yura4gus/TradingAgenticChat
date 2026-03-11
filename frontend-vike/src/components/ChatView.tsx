@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback, useContext, useMemo } from "react";
 import { uuid } from "@/lib/uuid";
 import { truncate } from "@/lib/utils";
-import { DEFAULT_ASSET } from "@/lib/constants";
+import { DEFAULT_ASSET, ACTION_LABELS } from "@/lib/constants";
 import {
   useChatSession,
   useChatMessages,
@@ -149,7 +149,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     const prev = connectFnRef.current;
     connectFnRef.current = connect;
     if (prev !== connect) {
-      (prev as any).cancel?.();
+      (prev as unknown as { cancel?: () => void }).cancel?.();
     }
   }, [connect]);
 
@@ -263,12 +263,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   }, []);
 
   const actionLabel = useCallback((action: IAction) => {
-    const byName: Record<string, string> = {
-      show_dashboard: "Dashboard", qa_daily_alpha: "Trade Setup", generate_setup: "Trade Setup",
-      qa_sentiment: "Market Mood", qa_whale_tracker: "Whale Moves", qa_btc_analysis: "Full Analysis",
-      qa_trade_ideas: "Trade Ideas", qa_compare: "Compare",
-    };
-    return byName[action.name] || action.label || "Action";
+    return ACTION_LABELS[action.name] || action.label || "Action";
   }, []);
 
   const handleSend = useCallback(
@@ -474,7 +469,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   const askActionButtons = useMemo(() => {
     const askStepId = askUser?.spec?.type === "action" ? askUser.spec.step_id : undefined;
     const askBtns: IAction[] = [];
-    const askKeys = (askUser?.spec as any)?.keys as string[] | undefined;
+    const askKeys = (askUser?.spec as Record<string, unknown>)?.keys as string[] | undefined;
     for (const action of actions) {
       if (askStepId && (action.forId === askStepId || askKeys?.includes(action.name))) {
         askBtns.push(action);

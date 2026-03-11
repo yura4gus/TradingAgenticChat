@@ -1,13 +1,11 @@
 import { useRef, useCallback } from "react";
 import { uuid } from "@/lib/uuid";
-import { DEFAULT_ASSET } from "@/lib/constants";
+import { DEFAULT_ASSET, MAX_CACHED_COINS, MAX_MESSAGES_PER_COIN } from "@/lib/constants";
 import type { IAction } from "@/lib/chat-client";
 import type { SavedSession, SavedSnapshot } from "@/types/chat";
 
 const SESSIONS_KEY = "ratexai-chat-sessions";
 const SNAPSHOTS_KEY = "ratexai-chat-snapshots";
-const MAX_CACHED_COINS = 10;
-const MAX_MESSAGES_PER_COIN = 200;
 
 interface CoinCacheEntry {
   messages: any[];
@@ -114,7 +112,7 @@ export function useCoinCache() {
     const cached = coinCacheRef.current.get(symbol);
     if (cached && cached.messages.length > 0) {
       setters.setMessages(cached.messages);
-      setters.setElements(cached.elements as any);
+      setters.setElements(cached.elements);
       setters.setActions(cached.actions);
       setters.setTokenCount(0);
       setters.setFirstInteraction(undefined);
@@ -130,7 +128,7 @@ export function useCoinCache() {
     const latest = snapshots[0];
     if (latest && Array.isArray(latest.messages)) {
       setters.setMessages(latest.messages);
-      setters.setElements(Array.isArray(latest.elements) ? (latest.elements as any) : []);
+      setters.setElements(Array.isArray(latest.elements) ? latest.elements : []);
       setters.setActions(
         Array.isArray(latest.actions)
           ? latest.actions.map((a: any) => ({
@@ -181,7 +179,7 @@ export function useCoinCache() {
     const snap = loadSnapshots()[sessionId];
     if (snap?.asset === asset) {
       setters.setMessages(Array.isArray(snap.messages) ? snap.messages : []);
-      setters.setElements(Array.isArray(snap.elements) ? (snap.elements as any) : []);
+      setters.setElements(Array.isArray(snap.elements) ? snap.elements : []);
       setters.setActions(
         Array.isArray(snap.actions)
           ? snap.actions.map((a: any) => ({
