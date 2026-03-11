@@ -53,9 +53,9 @@ def _load_actions_navigation():
 
 
 def _load_session_state():
-    sys.modules.pop("chat.session_state", None)
+    sys.modules.pop("runtime.session.state", None)
     sys.modules.pop("chat.setup_manager", None)
-    ss = importlib.import_module("chat.session_state")
+    ss = importlib.import_module("runtime.session.state")
     ss._backend._profiles.clear()
     ss._backend._coin_contexts.clear()
     ss._backend._rate_buckets.clear()
@@ -325,7 +325,7 @@ def test_concurrent_save_restore_does_not_corrupt(store):
 def test_buffer_state_event_handles_concurrent_writes(store):
     """_buffer_state_event should not lose events under concurrent appends."""
     sys.modules.pop("chat.handlers", None)
-    sys.modules.pop("chat.session_state", None)
+    sys.modules.pop("runtime.session.state", None)
     handlers = importlib.import_module("chat.handlers")
 
     # Simulate rapid concurrent buffer writes
@@ -349,7 +349,7 @@ def test_buffer_state_event_handles_concurrent_writes(store):
 def test_save_coin_context_not_called_on_progress_update(store):
     """send_request_state should NOT call save_coin_context for in_progress updates."""
     sys.modules.pop("chat.handlers", None)
-    sys.modules.pop("chat.session_state", None)
+    sys.modules.pop("runtime.session.state", None)
     handlers = importlib.import_module("chat.handlers")
     state_emitters = importlib.import_module("chat.handlers.state_emitters")
 
@@ -373,7 +373,7 @@ def test_save_coin_context_not_called_on_progress_update(store):
 def test_save_coin_context_called_on_done_status(store):
     """send_request_state SHOULD call save_coin_context when status is done."""
     sys.modules.pop("chat.handlers", None)
-    sys.modules.pop("chat.session_state", None)
+    sys.modules.pop("runtime.session.state", None)
     handlers = importlib.import_module("chat.handlers")
     state_emitters = importlib.import_module("chat.handlers.state_emitters")
 

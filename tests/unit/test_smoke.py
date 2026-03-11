@@ -15,7 +15,7 @@ _ALL_MODULES = [
     "agents.base",
     "agents.factory",
     "mock.scenarios",
-    "chat.session_state",
+    "runtime.session.state",
     "chat.handlers",
     "chat.actions",
 ]

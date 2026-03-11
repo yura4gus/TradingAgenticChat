@@ -33,6 +33,7 @@ dev = [
 
 [tool.setuptools.packages.find]
 include = [
+    "activities*",
     "agents*",
     "chat*",
     "context*",
@@ -44,9 +45,11 @@ include = [
     "mock*",
     "models*",
     "onboarding*",
+    "runtime*",
     "templates*",
     "trading_chat*",
     "widgets*",
+    "workflows*",
 ]
 
 [tool.ruff]
@@ -62,13 +65,13 @@ testpaths = ["tests"]
 markers = [
     "live_model: tests that require real external model access",
 ]
-addopts = "--cov=chat --cov=credits --cov=execution --cov=context --cov=integrations --cov=mcp_bus --cov=agents --cov=models --cov=widgets --cov=llm --cov=templates --cov=mock --cov=onboarding --cov=trading_chat --cov-report=term-missing --cov-report=xml:coverage.xml --cov-fail-under=66"
+addopts = "--cov=activities --cov=agents --cov=chat --cov=context --cov=credits --cov=execution --cov=integrations --cov=llm --cov=mcp_bus --cov=mock --cov=models --cov=onboarding --cov=runtime --cov=templates --cov=trading_chat --cov=widgets --cov=workflows --cov-report=term-missing --cov-report=xml:coverage.xml --cov-fail-under=66"
 
 [tool.coverage.run]
 source = [
-    "chat", "credits", "execution", "context", "integrations", "mcp_bus",
-    "agents", "models", "widgets", "llm", "templates", "mock", "onboarding",
-    "trading_chat",
+    "activities", "agents", "chat", "context", "credits", "execution",
+    "integrations", "llm", "mcp_bus", "mock", "models", "onboarding",
+    "runtime", "templates", "trading_chat", "widgets", "workflows",
 ]
 omit = ["*/tests/*", "*/__pycache__/*"]
 

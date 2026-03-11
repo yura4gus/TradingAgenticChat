@@ -1,7 +1,6 @@
 """Session state management — per-user profile + per-coin context persistence.
 
 Canonical location: ``runtime.session.state``
-Backward-compatible import: ``chat.session_state``
 
 Uses a pluggable ``StorageBackend`` for state storage:
   - ``MemoryBackend`` — in-process dicts (default when REDIS_URL is not set)
