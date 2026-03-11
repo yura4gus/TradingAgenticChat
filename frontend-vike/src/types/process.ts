@@ -69,6 +69,8 @@ export interface ProcessFlowState {
   overallStatus: "active" | "done" | "failed" | "stopped";
   /** Completion summary */
   completionSummary: string | null;
+  /** Noun-form completion header (e.g. "Market Mood for BTC") */
+  completionHeader: string | null;
   /** Anchor message ID (user message this flow is attached to) */
   anchorMessageId: string | null;
 }

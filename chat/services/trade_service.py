@@ -41,7 +41,10 @@ logger = get_logger(__name__)
 
 
 async def handle_daily_alpha(asset: Asset, profile: UserProfile, params: dict):
-    """Template: today's alpha / daily brief."""
+    """Template: today's alpha / daily brief.
+
+    Uses a single process_flow spanning both market mood and trade plan steps.
+    """
     async with handler_span("daily_alpha", asset, params, fallback_kind="daily_alpha") as ctx:
         async with process_flow(ctx.request_id, ctx.request_kind, asset.symbol) as flow:
             await flow.step("market_mood")
@@ -49,11 +52,13 @@ async def handle_daily_alpha(asset: Asset, profile: UserProfile, params: dict):
             await send_widget(render_market_mood_html(mood_card), "MARKET_MOOD", asset.symbol)
             await flow.complete("market_mood", widget_type="MARKET_MOOD")
 
-        await handle_trade_plan(
-            asset,
-            profile,
-            {"__request_id": ctx.request_id, "__request_kind": "trade_setup", "__asset_symbol": asset.symbol},
-        )
+            # Continue the same flow into trade plan (no duplicate flow)
+            result = await run_trade_plan(
+                asset, profile, ctx.request_id, ctx.request_kind,
+                parent_flow=flow,
+            )
+            if not result.success:
+                return
 
 
 async def handle_trade_plan(asset: Asset, profile: UserProfile, params: dict | None = None):
@@ -62,8 +67,6 @@ async def handle_trade_plan(asset: Asset, profile: UserProfile, params: dict | N
     V7.0 flow: Setup Card → Confirm → Execute
     """
     async with handler_span("trade_plan", asset, params, fallback_kind="trade_setup") as ctx:
-        await send_flow_state("setup_flow", asset_symbol=asset.symbol, context="building trade setup")
-
         result = await run_trade_plan(asset, profile, ctx.request_id, ctx.request_kind)
         if not result.success:
             return

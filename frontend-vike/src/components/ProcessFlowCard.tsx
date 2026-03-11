@@ -89,8 +89,8 @@ function ActiveFlowCard({ flow, position }: ProcessFlowCardProps) {
 // ---------------------------------------------------------------------------
 
 function DoneFlowCard({ flow }: { flow: ProcessFlowState }) {
-  const summary = flow.completionSummary || `${flow.taskHeader} ready`;
-  const stepsCount = flow.completedSteps.length;
+  const title = flow.completionHeader || flow.taskHeader;
+  const steps = flow.completedSteps;
 
   return (
     <div
@@ -100,13 +100,16 @@ function DoneFlowCard({ flow }: { flow: ProcessFlowState }) {
     >
       <div className="rx-process-flow__head">
         <span className="rx-process-flow__dot rx-process-flow__dot--done" />
-        <span className="rx-process-flow__title">{summary}</span>
-        {stepsCount > 0 && (
-          <span className="rx-process-flow__count">
-            {stepsCount} step{stepsCount > 1 ? "s" : ""}
-          </span>
-        )}
+        <span className="rx-process-flow__title">{title}</span>
+        <span className="rx-process-flow__status">Complete</span>
       </div>
+      {steps.length > 0 && (
+        <ul className="rx-process-flow__steps">
+          {steps.map((step) => (
+            <StepLine key={step.id} step={step} />
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -175,24 +178,3 @@ export function ProcessFlowCard({ flow, position = "inline" }: ProcessFlowCardPr
   }
 }
 
-// ---------------------------------------------------------------------------
-// Bottom live indicator (shows below widgets when process continues)
-// ---------------------------------------------------------------------------
-
-export function ProcessLiveIndicator({ flow }: { flow: ProcessFlowState }) {
-  if (flow.overallStatus !== "active") return null;
-
-  const label = flow.activeStep?.label || "Processing";
-
-  return (
-    <div className="rx-process-flow__live" role="status" aria-live="polite">
-      <span className="rx-process-flow__live-dot" />
-      <span>{label}</span>
-      {flow.agentsActive.length > 0 && (
-        <span className="rx-process-flow__live-agents">
-          {" \u2022 "}{flow.agentsActive.join(", ")}
-        </span>
-      )}
-    </div>
-  );
-}

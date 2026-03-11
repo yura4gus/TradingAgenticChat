@@ -122,11 +122,12 @@ export function collectStateEvents(steps: any[]): StateEvent[] {
             seen.add(key);
           }
 
-          // V2 process_step events: dedup by requestId + overallStatus + step.id
+          // V2 process_step events: dedup by requestId + overallStatus + step.id + completedCount
           if (ev === "process_step" && rid) {
             const stepId = payload.step?.id || "";
             const overall = payload.overallStatus || "";
-            const key = `ps2:${rid}:${stepId}:${overall}`;
+            const completedCount = Array.isArray(payload.completedSteps) ? payload.completedSteps.length : 0;
+            const key = `ps2:${rid}:${stepId}:${overall}:${completedCount}`;
             if (seen.has(key)) continue;
             seen.add(key);
           }

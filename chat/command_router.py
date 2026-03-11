@@ -175,14 +175,6 @@ async def route_command(
         "__asset_symbol": asset.symbol,
     }
 
-    await send_request_state(
-        "Request accepted",
-        progress=12,
-        request_kind=request_kind,
-        request_id=request_id,
-        asset_symbol=asset.symbol,
-    )
-
     # ----- Explicit intent routing -----
     if explicit_intent and route:
         _log_intent_decision(text_lower, explicit_intent, route.handler_name, "explicit")

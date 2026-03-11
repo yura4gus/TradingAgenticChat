@@ -507,37 +507,8 @@ async def emit_process_step_event(flow: Any) -> None:
     _buffer_state_event(asset_symbol, payload)
     await bus.send_state(payload)
 
-    # --- Dual-write legacy process_state for backward compat ---
-    active_step = flow.active_step
-    stage = active_step.label if active_step else (flow.completion_summary or "")
-    status_map = {"active": "in_progress", "done": "done", "failed": "failed", "stopped": "stopped"}
-    legacy_status = status_map.get(flow.status, "in_progress")
-
-    completed = flow.completed_steps
-    total_steps = len(completed) + (1 if active_step else 0)
-    progress = int((len(completed) / max(1, total_steps)) * 100) if legacy_status != "done" else 100
-
-    legacy_payload = {
-        "event": "process_state",
-        "requestId": flow.request_id,
-        "requestKind": flow.request_kind,
-        "status": legacy_status,
-        "progress": progress,
-        "assetSymbol": asset_symbol,
-        "stage": stage,
-        "mode": "expanded",
-        "taskHeader": flow.task_header,
-        "compactStatus": stage,
-        "contextLine": f"Context: {asset_symbol or 'market'} pipeline",
-        "expandedSteps": [s.label for s in completed] + ([active_step.label] if active_step else []),
-        "widgetAssemblyStates": [s.label for s in completed if s.widget_type],
-        "finalCompletion": [flow.completion_summary] if flow.completion_summary else [],
-    }
-    _buffer_state_event(asset_symbol, legacy_payload)
-    await bus.send_state(legacy_payload)
-
     # --- Update request lifecycle state ---
-    if asset_symbol and flow.request_id and legacy_status in ("done", "stopped"):
+    if asset_symbol and flow.request_id and flow.status in ("done", "stopped"):
         from runtime.session.state import get_coin_session
 
         cs = get_coin_session(asset_symbol)

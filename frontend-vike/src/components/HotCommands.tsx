@@ -1,5 +1,8 @@
 import type { HotCommand } from "@/types/chat";
 
+/** Commands that are always free to run even during an active flow. */
+const FREE_COMMANDS = new Set(["dashboard", "feed", "orders", "status"]);
+
 interface HotCommandsProps {
   hotCommands: HotCommand[];
   onRunCommand: (value: string, label?: string) => void;
@@ -16,7 +19,7 @@ export function HotCommands({ hotCommands, onRunCommand, disabled, draftsCount }
             key={item.id}
             className="rx-quick-actions__btn"
             onClick={() => onRunCommand(item.value, item.label)}
-            disabled={disabled}
+            disabled={disabled && !FREE_COMMANDS.has(item.value)}
             title={item.costHint ? `Cost: ${item.costHint}` : undefined}
           >
             <span>{item.label}</span>
