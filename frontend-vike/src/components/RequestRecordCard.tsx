@@ -56,9 +56,18 @@ function SourceLine({ source }: { source: SourceRecordPayload }) {
     : source.sourceType === "demo" ? "rx-record__source--demo"
     : "";
 
+  // #5: Render provider as clickable link if URL is available
+  const providerEl = source.url ? (
+    <a className="rx-record__source-link" href={source.url} target="_blank" rel="noopener noreferrer">
+      {source.provider}
+    </a>
+  ) : (
+    <span className="rx-record__source-provider">{source.provider}</span>
+  );
+
   return (
     <li className={`rx-record__source ${typeClass}`}>
-      <span className="rx-record__source-provider">{source.provider}</span>
+      {providerEl}
       <span className="rx-record__source-type">{source.sourceType}</span>
       <span className="rx-record__source-freshness">{source.freshness}</span>
       {source.tokensUsed > 0 && (

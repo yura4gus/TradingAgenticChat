@@ -43,6 +43,7 @@ class BaseProvider:
         freshness: str = "real-time",
         latency_ms: int = 0,
         tokens: int = 0,
+        url: str | None = None,
     ) -> None:
         """Record a source call in the active SourceTracker (if any)."""
         try:
@@ -53,6 +54,7 @@ class BaseProvider:
                 tracker.record_call(
                     provider, source_type,
                     freshness=freshness, latency_ms=latency_ms, tokens=tokens,
+                    url=url,
                 )
         except Exception:
             pass

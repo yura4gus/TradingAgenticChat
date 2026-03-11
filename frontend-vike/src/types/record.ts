@@ -15,6 +15,7 @@ export interface SourceRecordPayload {
   callsCount: number;
   tokensUsed: number;
   latencyMs: number;
+  url?: string; // #5: optional clickable source URL
 }
 
 // ---------------------------------------------------------------------------
