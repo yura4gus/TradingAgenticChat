@@ -32,7 +32,7 @@ from chat.handlers import (
 from chat.message_bus import bus, get_sio_bus
 from chat.runtime_guard import validate_runtime_config
 from runtime.session.adapter import bind_sid, session, unbind_sid
-from chat.session_state import (
+from runtime.session.state import (
     DEFAULT_ASSET_SYMBOL,
     KNOWN_ASSETS,
     cleanup_session,

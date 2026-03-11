@@ -34,7 +34,7 @@ from chat.handlers import (
 )
 from chat.message_bus import bus
 from runtime.session.adapter import session
-from chat.session_state import (
+from runtime.session.state import (
     KNOWN_ASSETS,
     init_session_services,
     restore_coin_context,
@@ -70,7 +70,7 @@ async def on_set_asset_context(action):
     # Hydration (send_full_hydration) already replays only terminal events.
     # If CoinSession has no active request, the coin just becomes active
     # without triggering any false "Building ..." processes.
-    from chat.session_state import get_coin_session
+    from runtime.session.state import get_coin_session
 
     cs = get_coin_session(symbol)
     if cs.active_request_id and cs.completion_state == "in_progress":

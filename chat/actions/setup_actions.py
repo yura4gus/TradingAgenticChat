@@ -15,7 +15,7 @@ from chat.handlers import (
 )
 from chat.message_bus import bus
 from runtime.session.adapter import session
-from chat.session_state import KNOWN_ASSETS, credit_manager, template_registry
+from runtime.session.state import KNOWN_ASSETS, credit_manager, template_registry
 from chat.widget_contracts import validate_widget_payload
 from logging_config import get_logger
 from mock.scenarios import MockScenarios

@@ -5,25 +5,27 @@ how to bill, and how to map the intent name to a ``request_kind``.
 
 Context intents (intents that depend on active flow state, e.g. confirm
 setup, cancel order) are handled separately via ``CONTEXT_ROUTES``.
+
+Phase 9: Inline dispatchers extracted to ``chat.command_dispatchers``.
 """
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Awaitable, Callable
 
 from chat.billing import record_billing_event, run_billed
-from chat.intent_router import resolve_context_intent, resolve_explicit_intent
-from chat.message_bus import bus
-from runtime.session.adapter import session
-from chat.session_state import (
-    KNOWN_ASSETS,
-    credit_manager,
-    init_agent,
-    save_coin_context,
-    update_profile,
+from chat.command_dispatchers import (
+    dispatch_context_intent,
+    dispatch_credits,
+    dispatch_help,
+    dispatch_reset_profile,
+    dispatch_settings,
 )
+from chat.intent_router import resolve_context_intent, resolve_explicit_intent
+from runtime.session.adapter import session
+from runtime.session.state import KNOWN_ASSETS
 from logging_config import get_logger
 from models.asset import Asset
 from models.user_profile import UserProfile
@@ -49,31 +51,28 @@ class Route:
 
 
 # Maps explicit intent name → Route
-# Handler functions are NOT stored here to avoid circular imports.
-# Instead, _resolve_handler() does lazy lookup.
 EXPLICIT_ROUTES: dict[str, Route] = {
-    "help":          Route("_send_help_message",   "help",          "follow_up"),
-    "dashboard":     Route("handle_dashboard",     "dashboard",     "dashboard"),
-    "analyze":       Route("handle_btc_analysis",  "analyze",       "analyze",       is_free=False),
-    "snapshot":      Route("handle_analyze",       "analyze",       "snapshot",      is_free=False),
-    "trade_plan":    Route("handle_trade_plan",    "trade_plan",    "trade_setup",   is_free=False),
-    "status":        Route("handle_status",        "status",        "status"),
-    "orders":        Route("handle_orders_status", "orders",        "orders"),
-    "settings":      Route("handle_settings",      "settings",      "follow_up"),
-    "reset_profile": Route("handle_reset_profile", "reset_profile", "follow_up"),
-    "feed":          Route("handle_global_feed",   "feed",          "feed"),
-    "credits":       Route("handle_credits",       "credits",       "follow_up"),
-    "ideas":         Route("handle_trade_ideas",   "ideas",         "ideas",         is_free=False),
-    "compare":       Route("handle_compare",       "compare",       "compare",       is_free=False),
-    "risk":          Route("handle_risk_warning",  "risk",          "risk"),
-    "audit":         Route("handle_decision_trace","audit",         "audit"),
-    "model":         Route("handle_model_info",    "model",         "model"),
-    "market_mood":   Route("handle_sentiment",     "sentiment",     "sentiment",     is_free=False),
-    "whale_tracker": Route("handle_whale_tracker", "WHALE_TRACKER", "whale_tracker", is_free=False),
-    "daily_alpha":   Route("handle_daily_alpha",   "SETUP",         "trade_setup",   is_free=False),
-    "token_safety":  Route("handle_token_safety",  "TOKEN_ONCHAIN", "token_safety",  is_free=False, resolve_asset_from_text=True),
+    "help":          Route("dispatch_help",          "help",          "follow_up"),
+    "dashboard":     Route("handle_dashboard",       "dashboard",     "dashboard"),
+    "analyze":       Route("handle_btc_analysis",    "analyze",       "analyze",       is_free=False),
+    "snapshot":      Route("handle_analyze",         "analyze",       "snapshot",      is_free=False),
+    "trade_plan":    Route("handle_trade_plan",      "trade_plan",    "trade_setup",   is_free=False),
+    "status":        Route("handle_status",          "status",        "status"),
+    "orders":        Route("handle_orders_status",   "orders",        "orders"),
+    "settings":      Route("dispatch_settings",      "settings",      "follow_up"),
+    "reset_profile": Route("dispatch_reset_profile", "reset_profile", "follow_up"),
+    "feed":          Route("handle_global_feed",     "feed",          "feed"),
+    "credits":       Route("dispatch_credits",       "credits",       "follow_up"),
+    "ideas":         Route("handle_trade_ideas",     "ideas",         "ideas",         is_free=False),
+    "compare":       Route("handle_compare",         "compare",       "compare",       is_free=False),
+    "risk":          Route("handle_risk_warning",    "risk",          "risk"),
+    "audit":         Route("handle_decision_trace",  "audit",         "audit"),
+    "model":         Route("handle_model_info",      "model",         "model"),
+    "market_mood":   Route("handle_sentiment",       "sentiment",     "sentiment",     is_free=False),
+    "whale_tracker": Route("handle_whale_tracker",   "WHALE_TRACKER", "whale_tracker", is_free=False),
+    "daily_alpha":   Route("handle_daily_alpha",     "SETUP",         "trade_setup",   is_free=False),
+    "token_safety":  Route("handle_token_safety",    "TOKEN_ONCHAIN", "token_safety",  is_free=False, resolve_asset_from_text=True),
 }
-
 
 # Maps context intent → request_kind
 CONTEXT_KIND_MAP: dict[str, str] = {
@@ -121,10 +120,7 @@ async def route_command(
     *,
     request_id: str,
 ) -> None:
-    """Route a single command/intent string to the appropriate handler.
-
-    Replaces the old ``_route_command()`` in app.py.
-    """
+    """Route a single command/intent string to the appropriate handler."""
     from chat.handlers import (
         handle_analyze,
         handle_btc_analysis,
@@ -147,7 +143,7 @@ async def route_command(
         send_widget,
     )
     from chat.actions import execute_template
-    from chat.session_state import template_registry
+    from runtime.session.state import template_registry
     from onboarding.flow import run_onboarding
     from widgets.html import render_command_catalog_html, render_profile_update_html
 
@@ -182,15 +178,13 @@ async def route_command(
     if explicit_intent and route:
         _log_intent_decision(text_lower, explicit_intent, route.handler_name, "explicit")
 
-        # Resolve target asset for token_safety
         target_asset = asset
         if route.resolve_asset_from_text:
             target_asset = _asset_from_text(text_lower, asset)
             request_meta = {**request_meta, "__asset_symbol": target_asset.symbol}
 
-        # Map intent → handler callable
         handler_map: dict[str, Callable[..., Awaitable[None]]] = {
-            "help":          lambda: _dispatch_help(
+            "help":          lambda: dispatch_help(
                 asset, send_widget, send_request_state, request_kind, request_id, render_command_catalog_html,
             ),
             "dashboard":     lambda: handle_dashboard(asset, profile, request_meta),
@@ -199,15 +193,15 @@ async def route_command(
             "trade_plan":    lambda: handle_trade_plan(asset, profile, request_meta),
             "status":        lambda: handle_status(request_meta),
             "orders":        lambda: handle_orders_status(asset, params=request_meta),
-            "settings":      lambda: _dispatch_settings(
+            "settings":      lambda: dispatch_settings(
                 profile, asset, send_widget, send_request_state, request_kind, request_id, render_profile_update_html,
             ),
-            "reset_profile": lambda: _dispatch_reset_profile(
+            "reset_profile": lambda: dispatch_reset_profile(
                 profile, asset, send_widget, send_request_state, request_kind, request_id,
                 render_profile_update_html, run_onboarding,
             ),
             "feed":          lambda: handle_global_feed(request_meta),
-            "credits":       lambda: _dispatch_credits(
+            "credits":       lambda: dispatch_credits(
                 profile, asset, send_request_state, request_kind, request_id,
             ),
             "ideas":         lambda: handle_trade_ideas(asset, profile, request_meta),
@@ -228,37 +222,25 @@ async def route_command(
 
         if route.is_free:
             await record_billing_event(
-                profile,
-                event_type="free",
-                task_type=route.billing_type,
-                source="on_message",
-                command=text_lower,
+                profile, event_type="free", task_type=route.billing_type,
+                source="on_message", command=text_lower,
             )
             await operation()
         else:
             await run_billed(
-                profile,
-                route.billing_type,
-                source="on_message",
-                command=text_lower,
-                operation=operation,
+                profile, route.billing_type, source="on_message",
+                command=text_lower, operation=operation,
             )
         return
 
     # ----- Context intent routing -----
     if context_intent:
-        await _dispatch_context_intent(
-            context_intent,
-            text_lower,
-            profile,
-            asset,
-            request_kind=request_kind,
-            request_id=request_id,
-            request_meta=request_meta,
-            handle_orders_status=handle_orders_status,
-            handle_decision_trace=handle_decision_trace,
-            handle_status=handle_status,
-            send_request_state=send_request_state,
+        await dispatch_context_intent(
+            context_intent, text_lower, profile, asset,
+            request_kind=request_kind, request_id=request_id, request_meta=request_meta,
+            asset_from_text=_asset_from_text, log_intent_decision=_log_intent_decision,
+            handle_orders_status=handle_orders_status, handle_decision_trace=handle_decision_trace,
+            handle_status=handle_status, send_request_state=send_request_state,
         )
         return
 
@@ -267,18 +249,13 @@ async def route_command(
     if template:
         logger.info(
             "Template matched",
-            extra={
-                "event": "template_matched",
-                "template": template.name,
-                "params": params,
-            },
+            extra={"event": "template_matched", "template": template.name, "params": params},
         )
         _log_intent_decision(text_lower, template.name, "execute_template", "template")
         if "token" in params:
             token = params["token"].upper()
             if token in KNOWN_ASSETS:
                 asset = KNOWN_ASSETS[token]
-
         params = {**params, **request_meta}
         await execute_template(template, params, asset, profile)
         return
@@ -286,218 +263,7 @@ async def route_command(
     # ----- Natural language fallback -----
     _log_intent_decision(text_lower, "natural_language", "handle_natural_language", "fallback")
     await record_billing_event(
-        profile,
-        event_type="free",
-        task_type="fallback",
-        source="on_message",
-        command=text_lower,
+        profile, event_type="free", task_type="fallback",
+        source="on_message", command=text_lower,
     )
     await handle_natural_language(text_lower, asset, profile, request_meta)
-
-
-# ---------------------------------------------------------------------------
-# Small inline dispatchers for intents that don't have a handler in handlers.py
-# ---------------------------------------------------------------------------
-
-
-async def _dispatch_help(asset, send_widget, send_request_state, request_kind, request_id, render_command_catalog_html):
-    """Render the help / command catalog widget."""
-    from chat.help import build_catalog_tuples
-    from chat.session_state import DEFAULT_ASSET_SYMBOL
-
-    token = asset.symbol if asset else DEFAULT_ASSET_SYMBOL
-
-    flow_state = session.get("flow_state") or {}
-    active_flow = str(flow_state.get("flow", "")).lower()
-    setups = session.get("trade_setups", {}) or {}
-    positions = session.get("positions", {}) or {}
-
-    context_hints: list[str] = []
-    if active_flow == "setup_flow":
-        has_active = any(s.get("status") in {"draft", "active"} for s in setups.values())
-        if has_active:
-            context_hints.append("You have an active setup — say **cancel setup** or **confirm**.")
-    if active_flow == "execution_flow":
-        context_hints.append(
-            "Execution in progress — say **cancel** to abort or wait for completion."
-        )
-    if positions:
-        context_hints.append(
-            f"You have {len(positions)} open position(s) — try **status** or **risk**."
-        )
-
-    commands = build_catalog_tuples(token)
-    html = render_command_catalog_html(commands, asset=token, include_styles=True, context_hints=context_hints)
-    await send_widget(html, "COMMAND_CATALOG", token)
-    await send_request_state(
-        "Done",
-        status="done",
-        progress=100,
-        request_kind=request_kind,
-        request_id=request_id,
-        asset_symbol=token,
-    )
-
-
-async def _dispatch_settings(profile, asset, send_widget, send_request_state, request_kind, request_id, render_profile_update_html):
-    html = render_profile_update_html(profile)
-    await send_widget(html, "PROFILE_UPDATE")
-    await send_request_state(
-        "Done",
-        status="done",
-        progress=100,
-        request_kind=request_kind,
-        request_id=request_id,
-        asset_symbol=asset.symbol,
-    )
-
-
-async def _dispatch_reset_profile(profile, asset, send_widget, send_request_state, request_kind, request_id, render_profile_update_html, run_onboarding):
-    from chat.handlers import send_credits_state, send_profile_state
-
-    profile = await run_onboarding()
-    await update_profile(profile)
-    await send_profile_state(profile)
-    await send_credits_state(profile)
-    init_agent(profile)
-    html = render_profile_update_html(profile)
-    await send_widget(html, "PROFILE_UPDATE")
-    await send_request_state(
-        "Done",
-        status="done",
-        progress=100,
-        request_kind=request_kind,
-        request_id=request_id,
-        asset_symbol=asset.symbol,
-    )
-
-
-async def _dispatch_credits(profile, asset, send_request_state, request_kind, request_id):
-    status = credit_manager.render_credits_status(profile)
-    await bus.send_message(f"**Credits:** {status}")
-    await send_request_state(
-        "Done",
-        status="done",
-        progress=100,
-        request_kind=request_kind,
-        request_id=request_id,
-        asset_symbol=asset.symbol,
-    )
-
-
-async def _dispatch_context_intent(
-    context_intent: str,
-    text_lower: str,
-    profile: UserProfile,
-    asset: Asset,
-    *,
-    request_kind: str,
-    request_id: str,
-    request_meta: dict,
-    handle_orders_status,
-    handle_decision_trace,
-    handle_status,
-    send_request_state,
-) -> None:
-    """Handle context-dependent intents (orders, setup confirm/cancel/close, etc.)."""
-    target = _asset_from_text(text_lower, asset)
-
-    if context_intent == "orders":
-        meta = {**request_meta, "__asset_symbol": target.symbol}
-        _log_intent_decision(text_lower, "orders", "handle_orders_status", "context")
-        await handle_orders_status(target, params=meta)
-        return
-
-    if context_intent == "orders_cancel_all":
-        positions: dict = session.get("positions", {}) or {}
-        kept = {}
-        removed = 0
-        for pos_id, pos in positions.items():
-            if str(getattr(pos, "asset", "")).upper() == target.symbol:
-                removed += 1
-                continue
-            kept[pos_id] = pos
-        session.set("positions", kept)
-        await save_coin_context(target.symbol)
-        await bus.send_message(
-            f"Cancelled tracking for {removed} active order(s) on {target.symbol}."
-        )
-        await send_request_state(
-            "Done", status="done", progress=100,
-            request_kind=request_kind, request_id=request_id, asset_symbol=target.symbol,
-        )
-        return
-
-    if context_intent == "setup_modify":
-        modify_meta = {**request_meta, "__asset_symbol": target.symbol}
-        _log_intent_decision(text_lower, "setup_modify", "handle_decision_trace", "context")
-        await handle_decision_trace(target, profile, modify_meta)
-        await bus.send_message(
-            "Modify flow detected. Review trace above and use"
-            " setup actions (Confirm / Cancel / Close Setup)."
-        )
-        await send_request_state(
-            "Done", status="done", progress=100,
-            request_kind=request_kind, request_id=request_id, asset_symbol=target.symbol,
-        )
-        return
-
-    if context_intent == "setup_cancel":
-        from chat.setup_manager import setup_manager
-
-        setups: dict = session.get("trade_setups", {}) or {}
-        latest_id = next(reversed(setups.keys()), None) if setups else None
-        if latest_id:
-            cancelled = await setup_manager.cancel_setup(latest_id, source="intent")
-            if cancelled:
-                await bus.send_message(f"Setup `{latest_id}` cancelled.")
-            else:
-                await bus.send_message("Setup already in terminal state.")
-        else:
-            await bus.send_message("No active setup to cancel.")
-        await send_request_state(
-            "Done", status="done", progress=100,
-            request_kind=request_kind, request_id=request_id, asset_symbol=asset.symbol,
-        )
-        return
-
-    if context_intent == "setup_confirm":
-        _log_intent_decision(text_lower, "setup_confirm", "show_setup_actions", "context")
-        setups: dict = session.get("trade_setups", {}) or {}
-        latest_id = next(reversed(setups.keys()), None) if setups else None
-        if latest_id:
-            await bus.ask_action(
-                "Ready to execute latest setup.",
-                [
-                    {"name": "confirm_execute", "label": "Confirm & Execute", "payload": {"value": latest_id}},
-                    {"name": "cancel_plan", "label": "Cancel Setup", "payload": {"value": latest_id}},
-                ],
-            )
-        else:
-            await bus.send_message("No setup is awaiting confirmation.")
-        await send_request_state(
-            "Done", status="done", progress=100,
-            request_kind=request_kind, request_id=request_id, asset_symbol=asset.symbol,
-        )
-        return
-
-    if context_intent == "setup_close":
-        setups: dict = session.get("trade_setups", {}) or {}
-        latest_id = next(reversed(setups.keys()), None) if setups else None
-        if latest_id:
-            await bus.ask_action(
-                "Close latest setup tracking?",
-                [{"name": "close_setup", "label": "Close Setup", "payload": {"value": latest_id}}],
-            )
-        else:
-            await bus.send_message("No setup to close.")
-        await send_request_state(
-            "Done", status="done", progress=100,
-            request_kind=request_kind, request_id=request_id, asset_symbol=asset.symbol,
-        )
-        return
-
-    if context_intent == "execution_state":
-        _log_intent_decision(text_lower, "execution_state", "handle_status", "context")
-        await handle_status(request_meta)
-        return

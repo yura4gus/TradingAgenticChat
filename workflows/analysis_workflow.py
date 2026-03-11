@@ -21,7 +21,7 @@ from chat.handlers.state_emitters import (
 )
 from chat.message_bus import bus
 from runtime.requests.context import workflow_span
-from chat.session_state import mcp
+from runtime.session.state import mcp
 from context.snapshot import build_snapshot
 from models.asset import Asset
 from models.user_profile import UserProfile

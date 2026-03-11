@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from runtime.session.adapter import session
-from chat.session_state import save_coin_context
+from runtime.session.state import save_coin_context
 
 
 async def store_snapshot(snapshot, asset_symbol: str) -> None:
