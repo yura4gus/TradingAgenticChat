@@ -143,9 +143,9 @@ async def _run_trade_plan_body(
 
     await generate_and_send_summary(mcp, "SETUP", asset.symbol, {
         "side": plan.side,
-        "entry": str(plan.entry_price),
+        "entry": str(plan.avg_entry_price()),
         "stop_loss": str(plan.stop_loss),
-        "take_profit": str(plan.take_profit),
+        "take_profit": str(plan.take_profits[0].price) if plan.take_profits else "N/A",
         "plan_id": plan.plan_id,
     })
 
