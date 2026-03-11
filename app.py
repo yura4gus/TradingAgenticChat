@@ -15,6 +15,10 @@ import secrets
 import signal as _signal
 import uuid
 
+from dotenv import load_dotenv
+
+load_dotenv()
+
 import socketio
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
