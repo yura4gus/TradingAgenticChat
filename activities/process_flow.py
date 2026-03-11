@@ -3,6 +3,9 @@
 Provides ``FlowEmitter`` that manages the ProcessFlow lifecycle and
 emits ``process_step`` events to the frontend via the message bus.
 
+Process UX V2: Also integrates ``SourceTracker`` and emits a unified
+``RequestRecord`` on completion.
+
 Usage::
 
     from activities.process_flow import process_flow
@@ -14,15 +17,18 @@ Usage::
         await flow.step("market_mood")          # → next active step
         # ... more steps ...
     # Auto-completes on clean exit, auto-fails on exception
+    # Emits request_record with full process trail
 """
 
 from __future__ import annotations
 
+import time
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 from chat.process_step import ProcessFlow
 from chat.process_vocabulary import agent_display_name
+from chat.source_tracker import SourceTracker, request_source_tracker
 from logging_config import get_logger
 
 if TYPE_CHECKING:
@@ -34,8 +40,11 @@ logger = get_logger(__name__)
 class FlowEmitter:
     """Manages a ProcessFlow and emits process_step events on each transition."""
 
-    def __init__(self, flow: ProcessFlow) -> None:
+    def __init__(self, flow: ProcessFlow, source_tracker: SourceTracker | None = None) -> None:
         self._flow = flow
+        self._source_tracker = source_tracker
+        self._start_time = time.monotonic()
+        self._widgets_built: list[str] = []
 
     @property
     def flow(self) -> ProcessFlow:
@@ -52,6 +61,15 @@ class FlowEmitter:
     @property
     def asset_symbol(self) -> str:
         return self._flow.asset_symbol
+
+    @property
+    def source_tracker(self) -> SourceTracker | None:
+        return self._source_tracker
+
+    def record_widget(self, widget_type: str) -> None:
+        """Track a widget built during this flow."""
+        if widget_type and widget_type not in self._widgets_built:
+            self._widgets_built.append(widget_type)
 
     async def step(
         self,
@@ -72,6 +90,8 @@ class FlowEmitter:
     ) -> None:
         """Complete a step (optionally noting the widget it produced) and emit."""
         self._flow.complete_step(step_id, widget_type=widget_type)
+        if widget_type:
+            self.record_widget(widget_type)
         await self._emit()
 
     async def step_and_complete(
@@ -85,12 +105,17 @@ class FlowEmitter:
         """Begin and immediately complete a step (for fast, atomic stages)."""
         self._flow.begin_step(step_id, label=label, agent_name=agent_name)
         self._flow.complete_step(step_id, widget_type=widget_type)
+        if widget_type:
+            self.record_widget(widget_type)
         await self._emit()
 
     async def set_agents(self, agent_ids: list[str]) -> None:
         """Update the list of currently active agents and emit."""
         display_names = [agent_display_name(a) for a in agent_ids]
         self._flow.set_agents(display_names)
+        if self._source_tracker:
+            for aid in agent_ids:
+                self._source_tracker.record_agent(agent_display_name(aid))
         await self._emit()
 
     async def clear_agents(self) -> None:
@@ -102,17 +127,28 @@ class FlowEmitter:
         """Mark flow as done with clean completion and emit."""
         self._flow.finish(summary)
         await self._emit()
+        await self._emit_request_record()
 
     async def fail(self, error: str | None = None) -> None:
         """Mark flow as failed and emit."""
         self._flow.fail(error)
         await self._emit()
+        await self._emit_request_record()
 
     async def _emit(self) -> None:
         """Send the current flow state to the frontend."""
         from chat.handlers.state_emitters import emit_process_step_event
 
         await emit_process_step_event(self._flow)
+
+    async def _emit_request_record(self) -> None:
+        """Build and emit a unified RequestRecord on flow completion."""
+        try:
+            from chat.handlers.state_emitters import emit_request_record
+
+            await emit_request_record(self._flow, self._source_tracker, self._widgets_built, self._start_time)
+        except Exception:
+            logger.debug("Failed to emit request record for %s", self._flow.request_id)
 
 
 @asynccontextmanager
@@ -127,6 +163,7 @@ async def process_flow(
 
     On clean exit: auto-finishes the flow if not already terminal.
     On exception: marks the flow as failed.
+    Also manages a SourceTracker for the request's async context.
     """
     flow = ProcessFlow.create(
         request_id,
@@ -134,17 +171,19 @@ async def process_flow(
         asset_symbol,
         task_header=task_header,
     )
-    emitter = FlowEmitter(flow)
 
-    try:
-        yield emitter
-    except Exception as exc:
-        if flow.status == "active":
-            await emitter.fail(f"{type(exc).__name__}: {exc}")
-        raise
-    else:
-        # Auto-finish only if still active (handler may have called finish() already)
-        if flow.status == "active":
-            completed_count = len(flow.completed_steps)
-            summary = f"{completed_count} steps completed" if completed_count > 0 else None
-            await emitter.finish(summary)
+    with request_source_tracker(request_id) as tracker:
+        emitter = FlowEmitter(flow, source_tracker=tracker)
+
+        try:
+            yield emitter
+        except Exception as exc:
+            if flow.status == "active":
+                await emitter.fail(f"{type(exc).__name__}: {exc}")
+            raise
+        else:
+            # Auto-finish only if still active (handler may have called finish() already)
+            if flow.status == "active":
+                completed_count = len(flow.completed_steps)
+                summary = f"{completed_count} steps completed" if completed_count > 0 else None
+                await emitter.finish(summary)

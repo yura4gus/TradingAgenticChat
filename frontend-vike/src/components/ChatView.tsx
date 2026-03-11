@@ -35,6 +35,8 @@ import {
 } from "@/hooks/useRuntimeState";
 import type { HotCommand } from "@/types/chat";
 
+import { useRequestRecords } from "@/hooks/useRequestRecords";
+
 import { MessageBubble } from "./MessageBubble";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { ChatInput } from "./ChatInput";
@@ -45,6 +47,7 @@ import { WelcomeScreen } from "./WelcomeScreen";
 import { MenuIcon } from "./MenuIcon";
 import { RequestTraceCardView, LiveIndicator } from "./RequestTraceCard";
 import { ProcessFlowCard, ProcessLiveIndicator } from "./ProcessFlowCard";
+import { RequestRecordCard } from "./RequestRecordCard";
 import { SettingsPanel } from "./SettingsPanel";
 import { BillingPanel } from "./BillingPanel";
 import { HotCommands } from "./HotCommands";
@@ -138,6 +141,12 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
   // V2: Process flow state (runtime-driven, replaces traces when available)
   const processFlow = useProcessFlow(stateEvents, activeToken || "", visibleMessages);
+
+  // V2: Request records (completed request trails persisted in chat history)
+  const requestRecords = useRequestRecords(stateEvents, activeToken || "");
+
+  // Phase 6: Setup panel state (popup instead of fixed block)
+  const [setupPanelOpen, setSetupPanelOpen] = useState(false);
 
   // --- Persist token ---
   useEffect(() => {
@@ -580,6 +589,15 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
           {!compact && tokenCount > 0 && <span className="rx-chat__tokens">{tokenCount} tokens</span>}
           <span className="rx-chat__server-asset" title="Server-side asset context">Server: {getServerAssetLabel(runtimeState)}</span>
           <span className="rx-chat__credits" title="Credit balance">Credits: {getCreditsLabel(runtimeState)}</span>
+          {setupState.open.length > 0 && (
+            <button
+              className="rx-chat__setup-indicator"
+              onClick={() => setSetupPanelOpen((v) => !v)}
+              title={`${setupState.open.length} active setup${setupState.open.length > 1 ? "s" : ""}`}
+            >
+              {setupState.open.length} setup{setupState.open.length > 1 ? "s" : ""}
+            </button>
+          )}
           {!compact && billing.billingLedger.length > 0 && (
             <div className="rx-chat__billing" title="Recent billing events">
               <span className="rx-chat__billing-title">Billing</span>
@@ -650,9 +668,16 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
                 <MessageBubble message={msg} elements={elements} onActionClick={handleMessageAction} />
               </ErrorBoundary>
 
-              {/* V2: ProcessFlowCard anchored to user message */}
-              {processFlow && processFlow.anchorMessageId === msg.id && (
+              {/* V2: ProcessFlowCard anchored to user message (active only) */}
+              {processFlow && processFlow.anchorMessageId === msg.id && processFlow.overallStatus === "active" && (
                 <ProcessFlowCard flow={processFlow} position="inline" />
+              )}
+
+              {/* V2: RequestRecordCard for completed requests (replaces DoneFlowCard) */}
+              {processFlow && processFlow.anchorMessageId === msg.id && processFlow.overallStatus !== "active" && (
+                requestRecords.has(processFlow.requestId)
+                  ? <RequestRecordCard record={requestRecords.get(processFlow.requestId)!} />
+                  : <ProcessFlowCard flow={processFlow} position="inline" />
               )}
 
               {/* Legacy: RequestTraceCard (used when no V2 events exist) */}
@@ -709,22 +734,38 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
           <div ref={messagesEndRef} />
         </main>
 
-        <SetupTracker setups={setupState.open} onAction={runSetupAction} disabled={commandsBusy} />
-
-        {pipelineSummary && <PipelineSummary summary={pipelineSummary} />}
-
-        {hasStarted && <ExecutionRail onPreset={runExecutionPreset} disabled={commandsBusy} />}
-
-        {hasStarted && (
-          <HotCommands
-            hotCommands={hotCommands}
-            onRunCommand={runHotCommand}
-            disabled={commandsBusy}
-            draftsCount={setupState.drafts.length}
-          />
+        {/* Phase 6: Setup panel as popup overlay (not fixed block) */}
+        {setupPanelOpen && setupState.open.length > 0 && (
+          <div className="rx-setup-panel-overlay" onClick={() => setSetupPanelOpen(false)}>
+            <div className="rx-setup-panel" onClick={(e) => e.stopPropagation()}>
+              <div className="rx-setup-panel__head">
+                <strong>Active Setups</strong>
+                <button onClick={() => setSetupPanelOpen(false)}>Close</button>
+              </div>
+              <SetupTracker setups={setupState.open} onAction={runSetupAction} disabled={commandsBusy} />
+            </div>
+          </div>
         )}
 
-        <ChatInput onSend={handleSend} onStop={handleStop} disabled={inputDisabled} loading={loading} />
+        {/* Phase 7: Compact footer — only HotCommands + ChatInput */}
+        <footer className="rx-chat__footer">
+          {hasStarted && (
+            <HotCommands
+              hotCommands={hotCommands}
+              onRunCommand={runHotCommand}
+              disabled={commandsBusy}
+              draftsCount={setupState.drafts.length}
+            />
+          )}
+
+          <ChatInput
+            onSend={handleSend}
+            onStop={handleStop}
+            disabled={inputDisabled}
+            loading={loading}
+            executionPresets={hasStarted ? { onPreset: runExecutionPreset, disabled: commandsBusy } : undefined}
+          />
+        </footer>
       </div>
     </div>
   );
