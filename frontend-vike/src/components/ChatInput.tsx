@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
+import { SELL_PRESETS, BUY_PRESETS } from "@/lib/constants";
 
 interface ExecutionPresetsProps {
   onPreset: (side: "buy" | "sell", value: string) => void;
@@ -70,7 +71,7 @@ export function ChatInput({ onSend, onStop, disabled, loading, executionPresets 
         <div className="rx-input__presets">
           <div className="rx-input__presets-side rx-input__presets-side--sell">
             <span className="rx-input__presets-label">Sell</span>
-            {["10%", "20%", "50%", "100%"].map((p) => (
+            {SELL_PRESETS.map((p) => (
               <button
                 key={`sell-${p}`}
                 className="rx-input__preset-btn rx-input__preset-btn--sell"
@@ -83,7 +84,7 @@ export function ChatInput({ onSend, onStop, disabled, loading, executionPresets 
           </div>
           <div className="rx-input__presets-side rx-input__presets-side--buy">
             <span className="rx-input__presets-label">Buy</span>
-            {[50, 100, 300, 500, 1000].map((usd) => (
+            {BUY_PRESETS.map((usd) => (
               <button
                 key={`buy-${usd}`}
                 className="rx-input__preset-btn rx-input__preset-btn--buy"
@@ -114,6 +115,7 @@ export function ChatInput({ onSend, onStop, disabled, loading, executionPresets 
             ref={textareaRef}
             className="rx-input__textarea"
             placeholder="Ask about token, market analysis, trade setup..."
+            aria-label="Chat message input"
             value={value}
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={handleKeyDown}

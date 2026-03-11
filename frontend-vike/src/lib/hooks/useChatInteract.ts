@@ -59,14 +59,5 @@ export function useChatInteract() {
     sendMessage,
     stopTask,
     clear,
-    replyMessage: sendMessage,
-    editMessage: () => {},
-    windowMessage: () => {},
-    uploadFile: () => ({ xhr: new XMLHttpRequest(), promise: Promise.resolve({ id: "" }) }),
-    startAudioStream: () => {},
-    sendAudioChunk: () => {},
-    endAudioStream: () => {},
-    setIdToResume: (() => {}) as any,
-    updateChatSettings: () => {},
   };
 }

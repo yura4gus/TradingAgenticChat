@@ -13,6 +13,26 @@ from widgets.html.base import (
 )
 
 
+def render_quick_stats_jinja2(card: QuickStatsCard, include_styles: bool = True) -> str:
+    """Render quick stats widget using Jinja2 templates.
+
+    This is the new template-based renderer. Once all widgets are migrated,
+    the f-string ``render_quick_stats_html`` below will be removed.
+    """
+    from widgets.html.styles import base_styles as _get_base_styles
+    from widgets.templates import render_template
+
+    return render_template(
+        "quick_stats.html.j2",
+        card=card,
+        widget_type="QUICK_STATS",
+        asset=card.asset,
+        data_source=card.meta.data_source,
+        include_styles=include_styles,
+        styles_css=_get_base_styles() if include_styles else "",
+    )
+
+
 def render_quick_stats_html(card: QuickStatsCard, include_styles: bool = True) -> str:
     change_variant = "buy" if card.change_24h_pct >= 0 else "sell"
 

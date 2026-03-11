@@ -1,0 +1,47 @@
+{#- Base widget card layout — included by specific widget templates.
+
+Context variables:
+  widget_type   (str)   — e.g. "QUICK_STATS", "MARKET_MOOD"
+  header        (dict)  — {icon, title, asset, badge, badge_variant, subtitle}
+  body          (str)   — pre-rendered body HTML (marked safe by caller)
+  asset         (str)   — asset symbol for data attribute
+  data_source   (str)   — "live", "demo", etc.
+  include_styles (bool) — whether to include <style> block
+  styles_css    (str)   — CSS string (if include_styles is true)
+-#}
+{% if include_styles and styles_css %}
+<style>
+{{ styles_css }}
+</style>
+{% endif %}
+<div class="rx-widget rx-widget--{{ widget_type|lower|replace('_', '-') }}"
+     data-widget="{{ widget_type }}"
+     {% if asset %}data-asset="{{ asset }}"{% endif %}
+     {% if data_source %}data-source="{{ data_source }}"{% endif %}>
+  {# --- Header --- #}
+  <div class="rx-widget__header">
+    <div class="rx-widget__header-left">
+      {% if header.icon %}
+      <span class="rx-widget__icon">{{ header.icon }}</span>
+      {% endif %}
+      <span class="rx-widget__title">{{ header.title }}</span>
+      {% if header.asset %}
+      <span class="rx-widget__asset">{{ header.asset }}</span>
+      {% endif %}
+    </div>
+    <div class="rx-widget__header-right">
+      {% if header.subtitle %}
+      <span class="rx-widget__subtitle">{{ header.subtitle }}</span>
+      {% endif %}
+      {% if header.badge %}
+      <span class="rx-badge{{ header.badge_variant|badge_variant_class }}">{{ header.badge }}</span>
+      {% endif %}
+    </div>
+  </div>
+  {# --- Body --- #}
+  {% if body %}
+  <div class="rx-widget__body">
+    {{ body }}
+  </div>
+  {% endif %}
+</div>

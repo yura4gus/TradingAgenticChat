@@ -20,6 +20,11 @@ from enum import Enum
 
 from models.user_profile import SubscriptionTier, UserProfile
 
+# Tokens consumed per 1 LLM credit charge.
+# Canonical value lives in trading_chat.config.LLM_TOKENS_PER_CREDIT
+# but cannot be imported here due to circular dependency.
+LLM_TOKENS_PER_CREDIT = 1000
+
 
 class CreditCost(int, Enum):
     """Credit costs for different task types."""
@@ -196,7 +201,7 @@ class CreditManager:
                 stype = getattr(s, "source_type", "")
                 provider = getattr(s, "provider", "")
                 if stype == "llm" or "llm" in provider:
-                    llm_cost += max(1, tokens // 1000)
+                    llm_cost += max(1, tokens // LLM_TOKENS_PER_CREDIT)
                 elif stype == "live":
                     data_cost += 1
 

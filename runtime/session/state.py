@@ -54,6 +54,11 @@ KNOWN_ASSETS: dict[str, Asset] = {
 
 # Re-export from config so other modules can import from here
 from trading_chat.config import DEFAULT_ASSET_SYMBOL  # noqa: E402, F401
+from trading_chat.config import (  # noqa: E402
+    COIN_LOCKS_MAX,
+    RATE_LIMIT_MAX_REQUESTS,
+    RATE_LIMIT_WINDOW_SECONDS,
+)
 
 # ---------------------------------------------------------------------------
 # Singletons (stateless, safe to share across users)
@@ -72,14 +77,13 @@ _llm_research_attached = False
 
 _backend: StorageBackend = create_backend()
 
-# Rate limiter config (read once at startup)
-_RATE_LIMIT_MAX = int(os.environ.get("RATE_LIMIT_MAX_REQUESTS", "10"))
-_RATE_LIMIT_WINDOW = float(os.environ.get("RATE_LIMIT_WINDOW_SECONDS", "60"))
+# Rate limiter config (read once at startup, defaults from trading_chat.config)
+_RATE_LIMIT_MAX = int(os.environ.get("RATE_LIMIT_MAX_REQUESTS", str(RATE_LIMIT_MAX_REQUESTS)))
+_RATE_LIMIT_WINDOW = float(os.environ.get("RATE_LIMIT_WINDOW_SECONDS", str(RATE_LIMIT_WINDOW_SECONDS)))
 
 # Per-coin async locks to prevent concurrent save/restore race conditions
-# CTX-2: Capped at _COIN_LOCKS_MAX with oldest-key eviction
+# CTX-2: Capped at COIN_LOCKS_MAX with oldest-key eviction
 _coin_locks: dict[tuple[str, str], asyncio.Lock] = {}
-_COIN_LOCKS_MAX = 1000
 
 
 def _get_coin_lock(symbol: str) -> asyncio.Lock:
@@ -88,7 +92,7 @@ def _get_coin_lock(symbol: str) -> asyncio.Lock:
     key = (user_id, symbol.upper())
     if key not in _coin_locks:
         # CTX-2: Evict oldest entries when limit exceeded
-        if len(_coin_locks) >= _COIN_LOCKS_MAX:
+        if len(_coin_locks) >= COIN_LOCKS_MAX:
             oldest = next(iter(_coin_locks))
             _coin_locks.pop(oldest, None)
         _coin_locks[key] = asyncio.Lock()

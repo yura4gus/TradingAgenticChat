@@ -454,13 +454,13 @@ frontend-vike/src/
  PACKAGE           FILES   ROLE                                    LAYER
 ─────────────────────────────────────────────────────────────────────────
  runtime/            15    Session, state, contracts, events        Runtime
- chat/               35    Routing, dispatch, services, actions     Application
+ chat/               37    Routing, dispatch, services, flags, queue Application
  workflows/           5    Multi-step orchestration                 Orchestration
  activities/          8    Atomic fetch/transform/store ops         Orchestration
  agents/             13    AI personas, planner, orchestrator       Domain
  models/              6    Pydantic data models                     Domain
- widgets/            36    Contracts, builders, 30 HTML renderers   Domain
- mcp_bus/             8    Market data aggregation                  Domain
+ widgets/            39    Contracts, builders, 30 HTML, Jinja2     Domain
+ mcp_bus/             9    Market data aggregation, HTTP pool       Domain
  llm/                 3    LLM providers (Claude/Qwen/Demo)        Infrastructure
  credits/             1    Credit economy                           Infrastructure
  execution/           1    Financial layer client                   Infrastructure
@@ -471,7 +471,13 @@ frontend-vike/src/
  mock/                1    Demo data for all widgets                Infrastructure
  trading_chat/        4    SDK: client + config + types             SDK
 ─────────────────────────────────────────────────────────────────────────
- TOTAL              145    Python source files (excl. tests)
+ TOTAL              151    Python source files (excl. tests)
+
+ New in v0.7.0:
+   chat/feature_flags.py    — Feature flags (env + Redis layering)
+   chat/task_queue.py        — Bounded async concurrency for LLM/execution
+   mcp_bus/http_pool.py      — Shared httpx connection pool singleton
+   widgets/templates/        — Jinja2 template engine for widget HTML
 ```
 
 ---
