@@ -1,6 +1,6 @@
 [project]
 name = "ratexai-trading-chat"
-version = "0.3.0"
+version = "0.5.0"
 description = "RateXAI Trading Chat Library — agentic trading interface with FastAPI + Socket.IO"
 requires-python = ">=3.11"
 dependencies = [

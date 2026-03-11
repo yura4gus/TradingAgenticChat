@@ -2,6 +2,47 @@
 
 All notable changes to TradingAgenticChat are documented in this file.
 
+## [0.5.0] — 2026-03-11
+
+### Architecture
+
+- **Unified `runtime/` layer** — single source of truth for session, state, contracts, guards, events
+  - `runtime/session/` — adapter, state, models, bindings (TypedSession with 40+ properties)
+  - `runtime/requests/` — handler_span, workflow_span, HandlerContext observability
+  - `runtime/events/` — EventStore, ReadModelStore, V2 REST gateway
+  - `runtime/contracts.py` — EventEnvelope, CommandEnvelope, RequestMeta
+  - `runtime/guards.py` — binding, terminal, idempotency invariants
+- **`chat/` thinned to application layer** — pure dispatch, no runtime logic
+  - `command_router.py` — declarative Route table (269 lines, down from 503)
+  - `command_dispatchers.py` — extracted inline dispatchers (help, settings, credits)
+  - `chat/services/` — 7 service files with all handler business logic
+- **Workflow layer** — 5 workflow modules (dashboard, analysis, trade_plan, rebalance, compare)
+- **Activity layer** — 7 activity modules (market_data, whale_data, risk_data, llm_summary, trade_setup, session_updates, widget_assembly)
+
+### Observability
+
+- **handler_span** — 44 usages across 7 services; structured entry/exit logging with trace_id, sid, request_id, elapsed_ms
+- **workflow_span** — 16 usages across 5 workflows; same correlation context
+
+### Cleanup
+
+- Removed 52 duplicate root-level test files (identical copies of unit/integration tests)
+- Removed 11 dead backward-compatible re-export shims (chat/ and trading_chat/)
+- Removed 11 stale audit/planning documents (4 root + 7 docs/)
+- Updated all test imports to use canonical `runtime.session.state`
+- Cleaned 30 `__pycache__` directories, `.pytest_cache`, `egg-info`
+- Added `runtime`, `workflows`, `activities` to pyproject.toml coverage + packages
+- Net reduction: **~12,900 lines** across cleanup + migration
+
+### Documentation
+
+- README.md fully rewritten: layer architecture diagram, accurate project structure, current tech stack
+- CHANGELOG.md updated with v0.5.0
+- DEPLOY.md updated: removed stale references
+- Created `docs/architecture.md` — backend/frontend/infra/SDK layer diagrams
+
+---
+
 ## [0.4.0] — 2026-03-10
 
 ### Added
