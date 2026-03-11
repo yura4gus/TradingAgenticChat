@@ -604,7 +604,7 @@ async def emit_request_record(
     if not agents_used and flow.agents_active:
         agents_used = list(flow.agents_active)
 
-    # Cost breakdown
+    # Cost breakdown — always compute dynamic breakdown for detailed fields
     cost_breakdown = CostBreakdown(
         steps_count=len(steps),
         agents_count=len(agents_used),
@@ -612,7 +612,18 @@ async def emit_request_record(
         total_tokens=source_tracker.total_tokens if source_tracker else 0,
     )
 
-    # Try to get real billing data from session ledger
+    # Dynamic cost calculation — provides detailed llm/data/agent breakdown
+    try:
+        cost_breakdown = credit_manager.calculate_dynamic_cost(
+            task_type=flow.request_kind,
+            sources=sources,
+            steps_count=len(steps),
+            agents_count=len(agents_used),
+        )
+    except Exception:
+        pass
+
+    # Override total_credits with real billing if available in ledger
     try:
         ledger = list(session.get("credit_ledger", []) or [])
         for entry in reversed(ledger):
@@ -620,20 +631,6 @@ async def emit_request_record(
                 cost_breakdown.total_credits = entry.get("amount", 0)
                 cost_breakdown.base_cost = entry.get("cost", 0)
                 break
-    except Exception:
-        pass
-
-    # Dynamic cost calculation
-    try:
-        cost_breakdown_dynamic = credit_manager.calculate_dynamic_cost(
-            task_type=flow.request_kind,
-            sources=sources,
-            steps_count=len(steps),
-            agents_count=len(agents_used),
-        )
-        # Use dynamic if no charge was recorded yet
-        if cost_breakdown.total_credits == 0:
-            cost_breakdown = cost_breakdown_dynamic
     except Exception:
         pass
 

@@ -61,7 +61,9 @@ async def handle_portfolio_analysis(asset: Asset, profile: UserProfile, params: 
 
             await batch.send(actions=actions)
             await flow.complete("analyzing", widget_type="PORTFOLIO_ANALYSIS")
-            await flow.finish("Portfolio ready")
+
+            from chat.outcome_builder import build_portfolio_outcome
+            await flow.finish("Portfolio ready", outcome=build_portfolio_outcome(asset.symbol, card))
 
 
 async def handle_rebalance(asset: Asset, profile: UserProfile, params: dict):
@@ -150,4 +152,6 @@ async def handle_risk_overview(asset: Asset, profile: UserProfile, params: dict)
                 assembly_ms,
                 extra_payloads={"RISK_WARNING": warning},
             )
-            await flow.finish("Risk overview ready")
+
+            from chat.outcome_builder import build_risk_overview_outcome
+            await flow.finish("Risk overview ready", outcome=build_risk_overview_outcome(asset.symbol, card, warning))

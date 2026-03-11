@@ -111,7 +111,9 @@ async def handle_trade_ideas(asset: Asset, profile: UserProfile = None, params: 
                 ]
             )
             await flow.complete("analyzing", widget_type="IDEA_CARD")
-            await flow.finish("Trade idea ready")
+
+            from chat.outcome_builder import build_trade_ideas_outcome
+            await flow.finish("Trade idea ready", outcome=build_trade_ideas_outcome(symbol, idea))
 
 
 async def handle_pre_trade(asset: Asset, profile: UserProfile, params: dict):
@@ -206,7 +208,9 @@ async def handle_pre_trade(asset: Asset, profile: UserProfile, params: dict):
             )
 
             await send_setup_state(asset.symbol)
-            await flow.finish("Pre-trade ready")
+
+            from chat.outcome_builder import build_pre_trade_outcome
+            await flow.finish("Pre-trade ready", outcome=build_pre_trade_outcome(asset.symbol, snapshot, trade_plan_data))
 
 
 async def handle_confirm_execute_template(asset: Asset, profile: UserProfile, params: dict):
@@ -217,13 +221,13 @@ async def handle_confirm_execute_template(asset: Asset, profile: UserProfile, pa
             plan = session.get("pending_plan")
             if not plan:
                 await bus.send_message("No pending plan to execute. Try asking for a trade setup first.")
-                await flow.finish("No pending plan")
+                await flow.finish("No pending plan", outcome="No pending plan to execute.")
                 return
 
             html = render_confirm_html(plan)
             await send_widget(html, "CONFIRM", asset.symbol)
             await flow.complete("execution", widget_type="CONFIRM")
-            await flow.finish("Confirmation ready")
+            await flow.finish("Confirmation ready", outcome=f"{asset.symbol} trade confirmation ready for review.")
 
 
 async def handle_cancel_orders_template(asset: Asset, profile: UserProfile, params: dict):
