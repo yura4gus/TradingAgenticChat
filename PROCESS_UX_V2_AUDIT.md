@@ -279,6 +279,62 @@ Some commands can trigger double process lifecycles:
 
 ---
 
+## BUG 7: Frontend Dedup Collision Drops Step Completion Events
+
+### What happens now
+
+After the first step completes, subsequent step completions for the same request
+are silently dropped by the frontend deduplication logic. This causes stale
+`completedSteps` lists and can leave the UI showing an old active step.
+
+### Root cause
+
+`collectStateEvents()` (chat-helpers.ts:126-131) builds the dedup key as:
+
+```typescript
+const stepId = payload.step?.id || "";  // NULL when step is null!
+const overall = payload.overallStatus || "";
+const key = `ps2:${rid}:${stepId}:${overall}`;
+```
+
+When `complete_step()` runs on the backend, the `ProcessFlow.active_step` becomes
+`None` (the completed step moves to `completed_steps`, no new active step is created).
+The emitted payload has `step: null`.
+
+So every step completion emits `step: null` → `stepId = ""` → same dedup key:
+
+| Event | step.id | overallStatus | Dedup key | Accepted? |
+|-------|---------|---------------|-----------|-----------|
+| step("market_mood") | market_mood | active | `ps2:req1:market_mood:active` | YES |
+| complete("market_mood") | (null) | active | `ps2:req1::active` | YES (first) |
+| step("whale_tracker") | whale_tracker | active | `ps2:req1:whale_tracker:active` | YES |
+| complete("whale_tracker") | (null) | active | `ps2:req1::active` | **NO — DROPPED** |
+| finish() | (null) | done | `ps2:req1::done` | YES |
+
+The second step completion is silently dropped. The frontend never sees the
+updated `completedSteps` that includes whale_tracker.
+
+### Files involved
+
+| File | Lines | Issue |
+|------|-------|-------|
+| `frontend-vike/src/lib/chat-helpers.ts` | 126-131 | Dedup key uses `step?.id` which is null on completion |
+
+### Fix
+
+Include the number of completed steps in the dedup key:
+
+```typescript
+const stepId = payload.step?.id || "";
+const overall = payload.overallStatus || "";
+const completedCount = Array.isArray(payload.completedSteps) ? payload.completedSteps.length : 0;
+const key = `ps2:${rid}:${stepId}:${overall}:${completedCount}`;
+```
+
+This ensures each step completion produces a unique key.
+
+---
+
 ## Implementation Plan
 
 ### Phase A: Fix Completion Wording (Backend + Frontend)
@@ -371,7 +427,17 @@ events also clear the pending state:
 if (ev.event !== "request_state" && ev.event !== "process_state" && ev.event !== "process_step") continue;
 ```
 
-**B4. Ensure useProcessFlow ignores legacy events when V2 exists** (useProcessFlow.ts)
+**B4. Fix dedup collision in collectStateEvents** (chat-helpers.ts)
+
+Line 129: Include `completedSteps.length` in the dedup key so consecutive
+step completions with `step: null` don't collide:
+
+```typescript
+const completedCount = Array.isArray(payload.completedSteps) ? payload.completedSteps.length : 0;
+const key = `ps2:${rid}:${stepId}:${overall}:${completedCount}`;
+```
+
+**B5. Ensure useProcessFlow ignores legacy events when V2 exists** (useProcessFlow.ts)
 
 The current logic already does this (line 75), but verify after removing
 dual-write that legacy-only paths (help, settings, credits) still work.
