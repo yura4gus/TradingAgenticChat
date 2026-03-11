@@ -472,6 +472,83 @@ async def send_process_state(
 
 
 # ---------------------------------------------------------------------------
+# Process step emitter (V2 — runtime-driven process flow)
+# ---------------------------------------------------------------------------
+
+
+async def emit_process_step_event(flow: Any) -> None:
+    """Emit a ``process_step`` event from a ProcessFlow object.
+
+    This is the V2 process emitter that replaces the legacy process_state path.
+    It emits the exact runtime state: only steps that actually ran, real agent
+    names, and a clean completion summary. No fake thinking, no static steps.
+
+    During the migration period, this also emits a legacy ``process_state``
+    event so the old frontend components continue to work.
+    """
+    from chat.process_step import ProcessFlow
+
+    if not isinstance(flow, ProcessFlow):
+        return
+
+    asset_symbol = _guard_request_asset(flow.request_id, flow.asset_symbol)
+
+    # --- Completion Gate ---
+    if asset_symbol and flow.request_id:
+        from runtime.session.state import get_coin_session
+
+        cs = get_coin_session(asset_symbol)
+        if not cs.is_request_active(flow.request_id) and flow.status != "done":
+            return
+
+    # --- Emit V2 process_step event ---
+    payload = flow.to_event_payload()
+    payload["assetSymbol"] = asset_symbol
+    _buffer_state_event(asset_symbol, payload)
+    await bus.send_state(payload)
+
+    # --- Dual-write legacy process_state for backward compat ---
+    active_step = flow.active_step
+    stage = active_step.label if active_step else (flow.completion_summary or "")
+    status_map = {"active": "in_progress", "done": "done", "failed": "failed", "stopped": "stopped"}
+    legacy_status = status_map.get(flow.status, "in_progress")
+
+    completed = flow.completed_steps
+    total_steps = len(completed) + (1 if active_step else 0)
+    progress = int((len(completed) / max(1, total_steps)) * 100) if legacy_status != "done" else 100
+
+    legacy_payload = {
+        "event": "process_state",
+        "requestId": flow.request_id,
+        "requestKind": flow.request_kind,
+        "status": legacy_status,
+        "progress": progress,
+        "assetSymbol": asset_symbol,
+        "stage": stage,
+        "mode": "expanded",
+        "taskHeader": flow.task_header,
+        "compactStatus": stage,
+        "contextLine": f"Context: {asset_symbol or 'market'} pipeline",
+        "expandedSteps": [s.label for s in completed] + ([active_step.label] if active_step else []),
+        "widgetAssemblyStates": [s.label for s in completed if s.widget_type],
+        "finalCompletion": [flow.completion_summary] if flow.completion_summary else [],
+    }
+    _buffer_state_event(asset_symbol, legacy_payload)
+    await bus.send_state(legacy_payload)
+
+    # --- Update request lifecycle state ---
+    if asset_symbol and flow.request_id and legacy_status in ("done", "stopped"):
+        from runtime.session.state import get_coin_session
+
+        cs = get_coin_session(asset_symbol)
+        cs.complete_request(flow.request_id)
+        try:
+            await save_coin_context(asset_symbol)
+        except Exception:
+            logger.debug("Failed to persist coin context for %s", asset_symbol)
+
+
+# ---------------------------------------------------------------------------
 # Flow state emitter (Phase 6: uses typed_session)
 # ---------------------------------------------------------------------------
 

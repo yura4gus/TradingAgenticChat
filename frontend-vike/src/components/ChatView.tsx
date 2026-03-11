@@ -21,6 +21,7 @@ import {
 import { useRecoilValue, useSetRecoilState } from "recoil";
 import { collectStateEvents, flattenMessages } from "@/lib/chat-helpers";
 import { useRequestTraces } from "@/hooks/useRequestTraces";
+import { useProcessFlow } from "@/hooks/useProcessFlow";
 import { useBillingState } from "@/hooks/useBillingState";
 import { useSettingsState } from "@/hooks/useSettingsState";
 import { useCoinCache } from "@/hooks/useCoinCache";
@@ -43,6 +44,7 @@ import { Sidebar } from "./Sidebar";
 import { WelcomeScreen } from "./WelcomeScreen";
 import { MenuIcon } from "./MenuIcon";
 import { RequestTraceCardView, LiveIndicator } from "./RequestTraceCard";
+import { ProcessFlowCard, ProcessLiveIndicator } from "./ProcessFlowCard";
 import { SettingsPanel } from "./SettingsPanel";
 import { BillingPanel } from "./BillingPanel";
 import { HotCommands } from "./HotCommands";
@@ -133,6 +135,9 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   }, [flatMessages, activeToken]);
 
   const traces = useRequestTraces(stateEvents, activeToken, visibleMessages, outboundUserMessageOrderRef);
+
+  // V2: Process flow state (runtime-driven, replaces traces when available)
+  const processFlow = useProcessFlow(stateEvents, activeToken || "", visibleMessages);
 
   // --- Persist token ---
   useEffect(() => {
@@ -644,7 +649,14 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
               <ErrorBoundary>
                 <MessageBubble message={msg} elements={elements} onActionClick={handleMessageAction} />
               </ErrorBoundary>
-              {traces.activeRequestTrace && traces.activeTraceAnchorMessageId === msg.id ? (
+
+              {/* V2: ProcessFlowCard anchored to user message */}
+              {processFlow && processFlow.anchorMessageId === msg.id && (
+                <ProcessFlowCard flow={processFlow} position="inline" />
+              )}
+
+              {/* Legacy: RequestTraceCard (used when no V2 events exist) */}
+              {!processFlow && traces.activeRequestTrace && traces.activeTraceAnchorMessageId === msg.id ? (
                 <div className="rx-trace-anchor">
                   <RequestTraceCardView
                     trace={traces.activeRequestTrace}
@@ -657,8 +669,22 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
             </React.Fragment>
           ))}
 
-          {/* LOG-7: Only render bottom trace card when no inline anchor was matched */}
-          {traces.activeRequestTrace && !traces.activeTraceAnchorMessageId && (
+          {/* V2: Bottom flow card when no inline anchor matched */}
+          {processFlow && !processFlow.anchorMessageId && (
+            <ProcessFlowCard flow={processFlow} position="bottom" />
+          )}
+
+          {/* V2: Live indicator below widgets when process continues */}
+          {processFlow && processFlow.overallStatus === "active" && processFlow.anchorMessageId && visibleMessages.some(
+            (m) => m.type !== "user_message" && Date.parse(m.createdAt) >= Date.parse(
+              visibleMessages.find((u) => u.id === processFlow.anchorMessageId)?.createdAt || ""
+            )
+          ) && (
+            <ProcessLiveIndicator flow={processFlow} />
+          )}
+
+          {/* Legacy: Bottom trace card when no V2 events */}
+          {!processFlow && traces.activeRequestTrace && !traces.activeTraceAnchorMessageId && (
             <RequestTraceCardView
               trace={traces.activeRequestTrace}
               isExpanded={traces.expandedTraceIds.has(traces.activeRequestTrace.requestId)}
@@ -666,7 +692,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
               onRestart={handleRestartTrace}
             />
           )}
-          {traces.activeRequestTrace && traces.showBottomLiveIndicator && (
+          {!processFlow && traces.activeRequestTrace && traces.showBottomLiveIndicator && (
             <LiveIndicator trace={traces.activeRequestTrace} />
           )}
 

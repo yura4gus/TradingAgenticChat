@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from activities.llm_summary import generate_and_send_summary
+from activities.process_flow import process_flow
 from activities.session_updates import store_snapshot
 from activities.widget_assembly import (
     assemble_pipeline_widgets,
@@ -16,7 +17,6 @@ from activities.widget_assembly import (
 )
 from chat.handlers.hydration import chat_pipeline
 from chat.handlers.state_emitters import (
-    send_request_state,
     send_widget,
 )
 from chat.message_bus import bus
@@ -55,26 +55,24 @@ async def run_analyze(
 ) -> AnalyzeResult:
     """Build context snapshot, store, render and send widget."""
     async with workflow_span("analyze", asset.symbol, request_id, request_kind):
-        await bus.send_step_output(
-            "Context Snapshot", f"Pulling unified snapshot for {asset.symbol}..."
-        )
-        snapshot = await build_snapshot(
-            asset=asset.symbol,
-            user_id=profile.user_id,
-            timeframes=profile.analysis_config.default_timeframes,
-            mcp=mcp,
-        )
-        await store_snapshot(snapshot, asset.symbol)
+        async with process_flow(request_id, request_kind, asset.symbol) as flow:
+            await flow.step("snapshot")
+            snapshot = await build_snapshot(
+                asset=asset.symbol,
+                user_id=profile.user_id,
+                timeframes=profile.analysis_config.default_timeframes,
+                mcp=mcp,
+            )
+            await store_snapshot(snapshot, asset.symbol)
+            await flow.complete("snapshot")
 
-        html = render_snapshot_html(snapshot)
-        await send_request_state(
-            "Preparing widgets",
-            progress=80,
-            request_kind=request_kind,
-            request_id=request_id,
-        )
-        await send_widget(html, "SNAPSHOT", asset.symbol)
-        return AnalyzeResult(success=True, snapshot=snapshot)
+            await flow.step("analyzing")
+            html = render_snapshot_html(snapshot)
+            await send_widget(html, "SNAPSHOT", asset.symbol)
+            await flow.complete("analyzing", widget_type="SNAPSHOT")
+
+            await flow.finish("Analysis complete")
+            return AnalyzeResult(success=True, snapshot=snapshot)
 
 
 async def run_quick_research(
@@ -87,43 +85,59 @@ async def run_quick_research(
     Returns True on success, False on failure.
     """
     async with workflow_span("quick_research", token, request_id, request_kind):
-        plan = chat_pipeline.planner.build("quick_research")
-        stage_by_widget = {job.widget_type: job.stage_label for job in plan.widget_jobs}
+        async with process_flow(request_id, request_kind, token) as flow:
+            await flow.step("snapshot")
 
-        try:
-            run = await chat_pipeline.run_quick_research(mcp=mcp, asset_symbol=token)
-        except Exception as exc:
-            await handle_pipeline_error("quick_research", token, exc)
-            return False
+            try:
+                run = await chat_pipeline.run_quick_research(mcp=mcp, asset_symbol=token)
+            except Exception as exc:
+                await handle_pipeline_error("quick_research", token, exc)
+                return False
 
-        assembly_ms = await assemble_pipeline_widgets(
-            run,
-            QUICK_RESEARCH_RENDERERS,
-            QUICK_RESEARCH_ORDER,
-            stage_by_widget,
-            request_id=request_id,
-            request_kind=request_kind,
-            asset_symbol=token,
-            base_progress=30,
-            progress_range=60,
-        )
+            await flow.complete("snapshot")
 
-        await finalize_pipeline_run(
-            run,
-            "quick_research",
-            token,
-            assembly_ms,
-            log_source_label="Quick research",
-        )
+            # Step-by-step widget assembly
+            import time as _time
 
-        # Generate LLM summary if available
-        if mcp.has_llm_research:
-            summary_context = {
-                wt: getattr(p, "model_dump", lambda: {})(mode="json")
-                if hasattr(p, "model_dump")
-                else {}
-                for wt, p in run.widget_payloads.items()
+            t_asm = _time.perf_counter()
+            widget_step_map = {
+                "MARKET_MOOD": "market_mood",
+                "NARRATIVE_PULSE": "narrative_pulse",
             }
-            await generate_and_send_summary(mcp, "QUICK_RESEARCH", token, summary_context)
 
-        return True
+            for widget_type in QUICK_RESEARCH_ORDER:
+                payload = run.widget_payloads.get(widget_type)
+                if payload is None:
+                    continue
+                from chat.widget_contracts import validate_widget_payload
+
+                payload = validate_widget_payload(widget_type, payload)
+                step_id = widget_step_map.get(widget_type, widget_type.lower())
+                await flow.step(step_id)
+                renderer = QUICK_RESEARCH_RENDERERS[widget_type]
+                await send_widget(renderer(payload), widget_type, token)
+                await flow.complete(step_id, widget_type=widget_type)
+
+            assembly_ms = int((_time.perf_counter() - t_asm) * 1000)
+
+            await finalize_pipeline_run(
+                run,
+                "quick_research",
+                token,
+                assembly_ms,
+                log_source_label="Quick research",
+            )
+
+            # Generate LLM summary if available
+            if mcp.has_llm_research:
+                summary_context = {
+                    wt: getattr(p, "model_dump", lambda: {})(mode="json")
+                    if hasattr(p, "model_dump")
+                    else {}
+                    for wt, p in run.widget_payloads.items()
+                }
+                await generate_and_send_summary(mcp, "QUICK_RESEARCH", token, summary_context)
+
+            widgets_built = len([wt for wt in QUICK_RESEARCH_ORDER if run.widget_payloads.get(wt)])
+            await flow.finish(f"{widgets_built} widgets built")
+            return True

@@ -15,6 +15,7 @@
 export type RuntimeEventType =
   | "request_state"
   | "process_state"
+  | "process_step"
   | "flow_state"
   | "setup_state"
   | "pipeline_run_summary"

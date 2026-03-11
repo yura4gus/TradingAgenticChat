@@ -1,6 +1,6 @@
 """Rebalance workflow — portfolio analysis + rebalance suggestions.
 
-Phase 8: Wrapped with ``workflow_span`` for structured observability.
+Phase 7+8: Wrapped with ``workflow_span`` for structured observability.
 """
 
 from __future__ import annotations
@@ -8,8 +8,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from activities.llm_summary import generate_summary_if_available
+from activities.process_flow import process_flow
 from chat.handlers.state_emitters import (
-    send_request_state,
     send_widget,
 )
 from chat.message_bus import bus
@@ -45,41 +45,35 @@ async def run_rebalance(
     Returns RebalanceResult.
     """
     async with workflow_span("rebalance", asset.symbol, request_id, request_kind):
-        await send_request_state(
-            "Analyzing portfolio",
-            progress=25,
-            request_kind=request_kind,
-            request_id=request_id,
-        )
+        async with process_flow(request_id, request_kind, asset.symbol) as flow:
+            # Step 1: Fetch portfolio analysis
+            await flow.step("portfolio")
+            try:
+                card = await mcp.get_portfolio_analysis(profile.user_id)
+            except Exception:
+                await bus.send_message("Failed to fetch portfolio data.")
+                return RebalanceResult(success=False)
+            await flow.complete("portfolio")
 
-        try:
-            card = await mcp.get_portfolio_analysis(profile.user_id)
-        except Exception:
-            await bus.send_message("Failed to fetch portfolio data.")
-            return RebalanceResult(success=False)
+            # Step 2: Render portfolio widget
+            await flow.step("rebalance")
+            html = render_portfolio_analysis_html(card)
+            await send_widget(html, "PORTFOLIO_ANALYSIS", asset.symbol)
+            await flow.complete("rebalance", widget_type="PORTFOLIO_ANALYSIS")
 
-        await send_request_state(
-            "Building portfolio widget",
-            progress=60,
-            request_kind=request_kind,
-            request_id=request_id,
-        )
-
-        html = render_portfolio_analysis_html(card)
-        await send_widget(html, "PORTFOLIO_ANALYSIS", asset.symbol)
-
-        # Generate summary
-        summary = await generate_summary_if_available(
-            mcp, "PORTFOLIO_ANALYSIS", "PORTFOLIO", card.model_dump()
-        )
-        if summary:
-            await bus.send_message(summary)
-
-        has_suggestions = bool(card.rebalance_suggestions)
-        if has_suggestions:
-            await bus.send_message(
-                "Rebalance suggestions are ready. "
-                "Execution via OKX DEX — coming in next release."
+            # Step 3: Generate summary
+            summary = await generate_summary_if_available(
+                mcp, "PORTFOLIO_ANALYSIS", "PORTFOLIO", card.model_dump()
             )
+            if summary:
+                await bus.send_message(summary)
 
-        return RebalanceResult(success=True, has_suggestions=has_suggestions)
+            has_suggestions = bool(card.rebalance_suggestions)
+            if has_suggestions:
+                await bus.send_message(
+                    "Rebalance suggestions are ready. "
+                    "Execution via OKX DEX — coming in next release."
+                )
+
+            await flow.finish("Rebalance complete")
+            return RebalanceResult(success=True, has_suggestions=has_suggestions)
