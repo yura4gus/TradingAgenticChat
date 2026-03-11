@@ -117,6 +117,10 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   );
   const visibleMessages = useMemo(() => {
     const active = (activeToken || "").toUpperCase();
+    console.log("[DEBUG] visibleMessages filter: activeToken=%s, flatMessages=%d, messages=%d", active, flatMessages.length, messages.length);
+    if (flatMessages.length > 0) {
+      console.log("[DEBUG] flatMessages sample:", flatMessages.map(m => ({ id: m.id?.slice(0, 8), type: m.type, asset: m.assetSymbol, outLen: m.output?.length })));
+    }
     if (!active) return flatMessages;
     // WDG-3: In asset-specific mode, exclude messages without an asset tag
     return flatMessages.filter((m) => {
