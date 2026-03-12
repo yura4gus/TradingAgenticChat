@@ -150,20 +150,29 @@ export function useChatSession() {
       socket.on("new_message", (msg: any) => {
         if (!msg || !msg.id) return;
 
-        // Extract chatId from chat_state events (sent via __RX_STATE__ transport)
+        // Extract state events from __RX_STATE__ transport
         const rawOutput = msg.content || msg.output || "";
         if (typeof rawOutput === "string" && rawOutput.startsWith("__RX_STATE__:")) {
           try {
             const statePayload = JSON.parse(rawOutput.slice("__RX_STATE__:".length));
+
+            // P1.2: Update chatId and push to URL on chat_state events
             if (statePayload.event === "chat_state" && statePayload.chatId) {
               handlersRef.current.setChatId(statePayload.chatId);
-              // Push chatId to browser URL
               const chatId = statePayload.chatId;
               const currentPath = window.location.pathname;
               const targetPath = `/chat/${chatId}`;
               if (currentPath !== targetPath) {
                 window.history.replaceState(null, "", targetPath);
               }
+            }
+
+            // P1.1: On hydration_start, clear messages/elements from the previous coin.
+            // The frontend coin cache already saved them — this prevents interleaving.
+            if (statePayload.event === "hydration_start") {
+              handlersRef.current.setMessages([]);
+              handlersRef.current.setElements([]);
+              handlersRef.current.setActions([]);
             }
           } catch {
             // ignore parse errors
@@ -181,6 +190,9 @@ export function useChatSession() {
           steps: msg.steps,
           elements: msg.elements,
           metadata: msg.metadata,
+          // P0.3: Carry asset context from wire protocol for per-coin filtering
+          assetSymbol: msg.assetSymbol || "",
+          chatId: msg.chatId || "",
         };
 
         handlersRef.current.setMessages((prev) => {

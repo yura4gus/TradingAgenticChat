@@ -44,6 +44,10 @@ export interface IStep {
   content?: string;
   author?: string;
   elements?: any[];
+  // P0.3: Asset context from wire protocol — enables per-coin filtering
+  assetSymbol?: string;
+  // P1.2: Chat ID from wire protocol
+  chatId?: string;
 }
 
 export interface IAction {
