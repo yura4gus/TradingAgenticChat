@@ -110,6 +110,7 @@ export function RequestRecordCard({ record, defaultExpanded = false }: RequestRe
         <span className="rx-record__meta">
           {stepsCount > 0 && <span>{stepsCount} step{stepsCount > 1 ? "s" : ""}</span>}
           {widgetsCount > 0 && <span>{widgetsCount} widget{widgetsCount > 1 ? "s" : ""}</span>}
+          {record.sources.length > 0 && <span>{record.sources.length} source{record.sources.length > 1 ? "s" : ""}</span>}
           {record.durationMs > 0 && <span>{fmtDuration(record.durationMs)}</span>}
           {record.creditsCharged > 0 && <span>{record.creditsCharged} cr</span>}
           {record.dataMode && record.dataMode !== "unknown" && (
