@@ -9,7 +9,7 @@
 | Purpose | Universal self-hosted AI chat platform | Specialized agentic trading control plane |
 | Version | 0.8.3 | 0.7.0 |
 | License | MIT | Proprietary |
-| Stars / Community | 34.6k+, 222 contributors, 3,842 commits | Internal team |
+| Stars / Community | 34.6k+, 354 contributors, 3,842 commits, 82 releases | Internal team |
 | Primary Language | TypeScript 70% / JavaScript 28% | Python (backend) + TypeScript (frontend) |
 | Backend | Node.js / Express | FastAPI + Socket.IO (ASGI) |
 | Frontend | React 18 (Vite, Tailwind, SPA) | React 18 + Vike (SSR) + Recoil + SCSS |
@@ -1050,6 +1050,161 @@ File Upload → text extraction (PDF/DOCX/XLS)
 
 RateXAI: Нет RAG. Knowledge через Graphiti integration (external KB).
 
+#### 6.7.7 Artifacts System
+
+LibreChat's Artifacts — instant preview React/HTML/Mermaid в sandboxed iframe:
+- Использует CodeSandbox Sandpack library для rendering
+- Подключается к CodeSandbox CDN (или self-hosted bundler)
+- Self-hosting: `docker run -p 8080:80 ghcr.io/librechat-ai/codesandbox-client/bundler:latest`
+- Поддерживает shadcn/ui + custom prompt instructions
+- Ограничение: Python/Jupyter — нет preview
+
+RateXAI: Виджеты рендерятся как HTML cards (Jinja2 templates), без sandboxed execution. Более ограничен, но безопаснее.
+
+#### 6.7.8 File Upload & Processing Pipeline
+
+```
+LibreChat File Processing:
+Storage Backends (Strategy Pattern):
+├── Local (filesystem, default)
+├── Firebase (CDN-backed)
+├── S3 (object storage)
+└── Azure Blob
+
+Processing Priority:
+1. OCR (highest, requires OCR service)
+2. STT (audio transcription)
+3. Text parsing (PDF, DOCX, XLS)
+4. Fallback parsing
+
+Per-type routing via fileStrategies config
+├── audio/ → STT transcription
+├── images/ → Sharp processing
+├── documents/ → text extraction → RAG pipeline
+```
+
+RateXAI: Нет file upload. Данные приходят через MCP providers.
+
+#### 6.7.9 Credit System — Deep Mechanics
+
+```
+LibreChat Credit Flow:
+1000 credits = $0.001 USD
+
+Registration → startBalance (configurable)
+  → autoRefillEnabled: true/false
+  → refillIntervalValue: 30 / refillIntervalUnit: "days"
+  → refillAmount: 100000
+
+Token Pricing (model-specific multipliers):
+  gpt-3.5-turbo: input=1x, output=2x
+  gpt-4-turbo:   input=10x, output=30x
+  claude-opus:   input=15x, output=75x
+
+Balance Check:
+  → check prompt tokens only (lenient)
+  → allow deficit from completion tokens
+  → 150-token buffer reserved for auto-titling
+  → auto-refill during spend validation (not on schedule)
+```
+
+RateXAI: Credit system проще (1 credit = 1 action, fixed cost per command), но менее гранулярный. Нет auto-refill, нет per-model pricing.
+
+#### 6.7.10 Streaming Resilience — Delta Buffering Deep Dive
+
+```
+LibreChat Resumable Streams (v0.8.3):
+
+Single Instance (In-Memory):
+  EventEmitter pub/sub → zero-latency recovery
+
+Multi-Instance (Redis):
+  Redis Streams + Pub/Sub → cross-instance sync
+  USE_REDIS=true, USE_REDIS_STREAMS=true
+
+Reconnection Flow:
+  1. Client detects disconnect
+  2. Reconnects to (possibly different) server
+  3. Server reconstructs all previously streamed content
+  4. Missing content delivered via sync event
+  5. Streaming resumes from current position
+
+Known Fixes (v0.8.3):
+  PR #11643 — Delta buffering for out-of-order SSE
+  PR #11650 — Sequential event ordering in Redis
+  PR #11710 — Prevent content truncations
+  PR #11757 — Content aggregation race conditions
+  PR #11842 — Preserve stream state across reconnects
+```
+
+RateXAI: Socket.IO имеет built-in reconnection + ack mechanism, но нет cross-instance state sync. При reconnect к другому серверу — потеря контекста.
+
+#### 6.7.11 Conversation Tree — Implementation Details
+
+```
+Message Storage (MongoDB):
+{
+  messageId: "uuid",
+  parentMessageId: "uuid | Constants.NO_PARENT",
+  conversationId: "uuid",
+  text: "...",
+  sender: "User" | "Assistant",
+  isCreatedByUser: true/false,
+  createdAt: Date
+}
+
+Tree Traversal Algorithm:
+1. Build messageMap[messageId] for O(1) lookup
+2. Walk backward from target via parentMessageId
+3. Track visited Set for cycle detection
+4. Reverse array for chronological order
+
+Three Forking Modes:
+  DirectPath     — only visible messages to target
+  IncludeBranches — direct path + side branches
+  IncludeAll     — all messages up to target
+
+API: POST /api/convos/fork
+```
+
+RateXAI: `chat_history` — append-only flat table (session_id, role, content, created_at). Нет `parentMessageId`, нет forking.
+
+#### 6.7.12 MCP Lifecycle — Implementation Details
+
+```
+LibreChat MCP Lifecycle:
+
+1. Init: MCPServersRegistry → MCPManager
+   └── If servers configured → fetch tools → merge into app
+   └── If no servers → ready state for UI config
+
+2. Connection:
+   └── Per-user isolation (each user gets own connection)
+   └── URL/header placeholder substitution at runtime
+   └── 15-minute idle timeout → "disconnected" status
+
+3. Reconnection:
+   └── reconnectServer() — 10-second throttle per user-server pair
+   └── FlowStateManager for OAuth flows
+   └── Step emitters → communicate auth URLs to client
+
+4. Tool Loading:
+   └── createMCPTools() → validate domains
+   └── createMCPTool() → runtime domain check + negative cache (10s TTL, LRU 1000)
+   └── createToolInstance() → normalize JSON schemas + error handling
+
+5. Fallback:
+   └── createUnavailableToolStub() → placeholder returning
+       "This tool's MCP server is temporarily unavailable"
+
+6. OAuth:
+   └── Flow IDs, pending auth, cancellation support
+   └── initializeOAuthReconnectManager → findToken, updateToken,
+       createToken, deleteTokens for auto-refresh
+```
+
+RateXAI MCP Bus: Проще — 4 typed providers, нет per-user isolation, нет OAuth, нет reconnection throttling. Но domain-specific: знает exact shape responses.
+
 ### 6.8 Code Quality & Development Practices
 
 | Practice | LibreChat | RateXAI |
@@ -1066,6 +1221,12 @@ RateXAI: Нет RAG. Knowledge через Graphiti integration (external KB).
 | **Logging** | Winston (JSON structured) | Python logging (JSON or text) |
 | **DevContainer** | Yes (.devcontainer/) | Нет |
 | **Bun support** | Yes (alternative runtime) | Нет |
+| **TS mandate** | "Never use `any`. All new code in `/packages/api`" | mypy gradual (allow_failure) |
+| **Pre-commit hooks** | Husky (lint on commit) | Нет (lint in CI only) |
+| **E2E specs** | 7 Playwright specs (a11y, keys, landing, messages, nav, popup, settings) | Нет |
+| **Rate limiters** | 12 distinct per-endpoint (login, register, message, fork, upload, STT, TTS, tool call...) | 1 global sliding window |
+| **Commit style** | Conventional commits (`feat:`, `fix:`, `docs:`, `refactor:`) | Free-form |
+| **Feature proposals** | Require prior maintainer approval via Discussion board | Internal planning |
 
 ---
 
@@ -1178,9 +1339,18 @@ RateXAI: Нет RAG. Knowledge через Graphiti integration (external KB).
 - [LibreChat Code Conventions](https://www.librechat.ai/docs/development/conventions)
 - [LibreChat Agents Docs](https://www.librechat.ai/docs/features/agents)
 - [LibreChat MCP Docs](https://www.librechat.ai/docs/features/mcp)
+- [LibreChat Forking Chats](https://www.librechat.ai/docs/features/fork)
+- [LibreChat Resumable Streams](https://www.librechat.ai/docs/features/resumable_streams)
+- [LibreChat Artifacts](https://www.librechat.ai/docs/features/artifacts)
+- [LibreChat Token Usage](https://www.librechat.ai/docs/configuration/token_usage)
+- [LibreChat RAG API](https://www.librechat.ai/docs/configuration/rag_api)
+- [LibreChat Model Specs](https://www.librechat.ai/docs/configuration/librechat_yaml/object_structure/model_specs)
+- [LibreChat File Config](https://www.librechat.ai/docs/configuration/librechat_yaml/object_structure/file_config)
+- [LibreChat Logging](https://www.librechat.ai/docs/configuration/logging)
 - [LibreChat Architecture (DeepWiki)](https://deepwiki.com/danny-avila/LibreChat/1.2-system-architecture)
 - [LibreChat Project Structure (DeepWiki)](https://deepwiki.com/danny-avila/LibreChat/8.1-project-structure)
 - [LibreChat Frontend Components (DeepWiki)](https://deepwiki.com/danny-avila/LibreChat/6-frontend-components)
 - [LibreChat Database Models (DeepWiki)](https://deepwiki.com/danny-avila/LibreChat/7.1-database-models)
 - [LibreChat 2026 Roadmap](https://www.librechat.ai/blog/2026-02-18_2026_roadmap)
 - [LibreChat Architecture Gist](https://gist.github.com/ChakshuGautam/fca45e48a362b6057b5e67145b82a994)
+- [LibreChat Contributing](https://github.com/danny-avila/LibreChat/blob/main/.github/CONTRIBUTING.md)
