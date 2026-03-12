@@ -32,6 +32,7 @@ from __future__ import annotations
 import time
 import uuid
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -44,6 +45,25 @@ if TYPE_CHECKING:
     from models.asset import Asset
 
 logger = get_logger(__name__)
+
+# ---------------------------------------------------------------------------
+# Pipeline asset contextvar — scoped per asyncio Task.
+# When a handler/workflow sets this, all downstream code in the same Task
+# (including bus.send_message, bus.send_state, etc.) can read the correct
+# asset even if the user has switched coins in the meantime.
+# ---------------------------------------------------------------------------
+
+_pipeline_asset: ContextVar[str] = ContextVar("pipeline_asset", default="")
+
+
+def get_pipeline_asset() -> str:
+    """Return the asset symbol bound to the current pipeline context."""
+    return _pipeline_asset.get()
+
+
+def set_pipeline_asset(symbol: str) -> None:
+    """Bind asset symbol to the current async Task context."""
+    _pipeline_asset.set((symbol or "").upper())
 
 
 @dataclass(slots=True)
@@ -119,6 +139,10 @@ async def handler_span(
         sid=get_current_sid(),
     )
 
+    # Bind asset to this Task's context — downstream bus calls use this
+    # to detect cross-coin mismatch even if the user switches tabs.
+    set_pipeline_asset(asset_symbol)
+
     t0 = time.monotonic()
     logger.info(
         "handler.enter %s [%s] asset=%s",
@@ -187,6 +211,10 @@ async def workflow_span(
         trace_id=get_trace_id(),
         sid=get_current_sid(),
     )
+
+    # Bind asset to this Task's context (see handler_span for rationale).
+    if asset_symbol and asset_symbol != "-":
+        set_pipeline_asset(asset_symbol)
 
     t0 = time.monotonic()
     logger.info(

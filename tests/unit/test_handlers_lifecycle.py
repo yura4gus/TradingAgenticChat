@@ -763,3 +763,87 @@ async def test_full_hydration_replays_message_stack(mock_session, mock_bus):
     assert mock_bus.send_message.call_count == 2
     # message_stack should be cleared after replay
     assert cs.message_stack == []
+
+
+# ---------------------------------------------------------------------------
+# Pipeline asset contextvar
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_pipeline_asset_contextvar_used_by_send_message():
+    """send_message should use pipeline_asset contextvar for mismatch detection."""
+    from chat.message_bus import SocketIOMessageBus
+    from runtime.requests.context import set_pipeline_asset
+
+    sio_bus = SocketIOMessageBus()
+    mock_sio = AsyncMock()
+    sio_bus.attach_sio(mock_sio)
+
+    btc_cs = CoinSession(symbol="BTC")
+
+    # Set the contextvar to BTC (simulating a BTC pipeline task)
+    set_pipeline_asset("BTC")
+
+    with (
+        patch.object(sio_bus, "_get_sid", return_value="test-sid"),
+        # Active tab is BNB — user switched while BTC pipeline was running
+        patch.object(sio_bus, "_get_asset_symbol", return_value="BNB"),
+        patch("runtime.session.state.get_coin_session", return_value=btc_cs),
+    ):
+        await sio_bus.send_message("BTC result from pipeline")
+
+    # Should be blocked (contextvar says BTC, active is BNB)
+    mock_sio.emit.assert_not_called()
+    # Should be queued to BTC CoinSession
+    assert len(btc_cs.message_stack) == 1
+
+
+@pytest.mark.asyncio
+async def test_send_state_allows_hydration_events_despite_mismatch():
+    """Hydration state events must pass through even with asset mismatch."""
+    from chat.message_bus import SocketIOMessageBus
+
+    sio_bus = SocketIOMessageBus()
+    mock_sio = AsyncMock()
+    sio_bus.attach_sio(mock_sio)
+
+    with (
+        patch.object(sio_bus, "_get_sid", return_value="test-sid"),
+        patch.object(sio_bus, "_get_asset_symbol", return_value="BNB"),
+        patch.object(sio_bus, "_get_chat_id", return_value="abc123def456"),
+    ):
+        # Hydration replay of a BTC request_state (isHydration=True)
+        await sio_bus.send_state({
+            "event": "request_state",
+            "assetSymbol": "BTC",
+            "isHydration": True,
+            "status": "done",
+        })
+
+    # Must pass through despite BTC != BNB because isHydration=True
+    assert mock_sio.emit.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_bus_send_widget_blocks_on_mismatch():
+    """Bus-level send_widget must block when widget asset != active asset."""
+    from chat.message_bus import SocketIOMessageBus
+
+    sio_bus = SocketIOMessageBus()
+    mock_sio = AsyncMock()
+    sio_bus.attach_sio(mock_sio)
+
+    eth_cs = CoinSession(symbol="ETH")
+
+    with (
+        patch.object(sio_bus, "_get_sid", return_value="test-sid"),
+        patch.object(sio_bus, "_get_asset_symbol", return_value="BNB"),
+        patch("runtime.session.state.get_coin_session", return_value=eth_cs),
+    ):
+        await sio_bus.send_widget("<div>ETH</div>", "DASHBOARD", "ETH")
+
+    # Widget must NOT be sent (ETH != BNB)
+    mock_sio.emit.assert_not_called()
+    # Should be queued to ETH CoinSession
+    assert len(eth_cs.widget_stack) == 1

@@ -99,12 +99,25 @@ class SocketIOMessageBus(MessageBus):
         return ""
 
     def _get_request_asset(self) -> str:
-        """Resolve asset from the currently executing request context.
+        """Resolve asset from the currently executing pipeline context.
 
-        This differs from ``_get_asset_symbol()`` which returns the user's
-        active tab.  When a BTC pipeline completes while the user is on
-        BNB, ``request_state.assetSymbol`` is still BTC.
+        Uses a per-Task contextvar set by ``handler_span`` / ``workflow_span``.
+        This is scoped to the asyncio Task, so concurrent pipelines for
+        different coins each see their own asset — even when the user has
+        switched tabs in between.
+
+        Falls back to ``request_state.assetSymbol`` (session-global) if the
+        contextvar is not set (e.g., code running outside a handler span).
         """
+        try:
+            from runtime.requests.context import get_pipeline_asset
+
+            cv = get_pipeline_asset()
+            if cv:
+                return cv
+        except Exception:
+            pass
+        # Fallback: session-global request_state (unreliable with concurrent pipelines)
         try:
             from runtime.session.adapter import session
 
@@ -178,6 +191,27 @@ class SocketIOMessageBus(MessageBus):
         if not sid or not self._sio:
             return
         resolved_asset = (asset or "").upper()
+
+        # Bus-level fail-closed: block widget if its asset differs from the
+        # user's active tab.  The higher-level widget_emitter also checks, but
+        # this guards against direct bus.send_widget() calls (e.g., hydration
+        # edge cases, WidgetBatch fallthrough).
+        if resolved_asset:
+            active_symbol = self._get_asset_symbol()
+            if active_symbol and resolved_asset != active_symbol:
+                logger.warning(
+                    "BUS asset mismatch in send_widget: widget=%s active=%s type=%s",
+                    resolved_asset, active_symbol, widget_type,
+                )
+                try:
+                    from runtime.session.state import get_coin_session
+
+                    cs = get_coin_session(resolved_asset)
+                    cs.append_widget({"html": html, "widget_type": widget_type, "asset": resolved_asset})
+                except Exception:
+                    pass
+                return  # BLOCK
+
         chat_id = self._get_chat_id()
         elements = []
         if html:
@@ -222,9 +256,16 @@ class SocketIOMessageBus(MessageBus):
         # Fail-closed: block request-specific state events when they belong
         # to a different coin than the user is viewing.  The event is already
         # buffered in the correct CoinSession by the caller (_buffer_state_event).
+        # Hydration events are exempt — they're replayed during deliberate coin
+        # switches and must always reach the frontend.
         event_type = payload.get("event", "")
         payload_asset = (payload.get("assetSymbol") or "").upper()
-        if event_type in self._ASSET_GATED_STATE_EVENTS and payload_asset:
+        is_hydration = bool(payload.get("isHydration"))
+        if (
+            event_type in self._ASSET_GATED_STATE_EVENTS
+            and payload_asset
+            and not is_hydration
+        ):
             active_symbol = self._get_asset_symbol()
             if active_symbol and payload_asset != active_symbol:
                 logger.warning(
