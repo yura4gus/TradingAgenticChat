@@ -8,6 +8,7 @@ import { RequestTraceCardView } from "./RequestTraceCard";
 import { DEFAULT_ASSET } from "@/lib/constants";
 import type { IAction, IMessageElement } from "@/lib/chat-client";
 import type { FlatMessage } from "@/types/chat";
+import type { RequestRecordPayload } from "@/types/record";
 
 interface ChatMessagesProps {
   visibleMessages: FlatMessage[];
@@ -17,6 +18,8 @@ interface ChatMessagesProps {
   activeToken: string | undefined;
   processFlow: any;
   requestRecords: Map<string, any>;
+  /** Persistent completed records anchored to user messages by ID */
+  anchoredRecords: Map<string, RequestRecordPayload[]>;
   traces: {
     activeRequestTrace: any;
     activeTraceAnchorMessageId: string | null;
@@ -42,6 +45,7 @@ export function ChatMessages({
   activeToken,
   processFlow,
   requestRecords,
+  anchoredRecords,
   traces,
   askUser,
   askActionButtons,
@@ -53,6 +57,10 @@ export function ChatMessages({
   onTraceToggle,
   onRestartTrace,
 }: ChatMessagesProps) {
+  // The requestId currently owned by the active processFlow (if any).
+  // We skip rendering a persistent record for this ID to avoid duplicates.
+  const activeFlowRequestId = processFlow?.requestId || "";
+
   return (
     <main className={hasStarted ? "rx-chat__messages rx-chat__messages--started" : "rx-chat__messages"}>
       {visibleMessages.length === 0 && connected && (
@@ -71,14 +79,22 @@ export function ChatMessages({
             <MessageBubble message={msg} elements={elements} onActionClick={onMessageAction} />
           </ErrorBoundary>
 
-          {/* V2: ProcessFlowCard anchored to user message (active or done) */}
-          {processFlow && processFlow.anchorMessageId === msg.id && (
+          {/* V2: Live ProcessFlowCard anchored to user message (active state) */}
+          {processFlow && processFlow.overallStatus === "active" && processFlow.anchorMessageId === msg.id && (
             <ErrorBoundary>
-              {processFlow.overallStatus !== "active" && requestRecords.has(processFlow.requestId)
-                ? <RequestRecordCard record={requestRecords.get(processFlow.requestId)!} />
-                : <ProcessFlowCard flow={processFlow} position="inline" />}
+              <ProcessFlowCard flow={processFlow} position="inline" />
             </ErrorBoundary>
           )}
+
+          {/* V2: Persistent RequestRecordCards — survive after processFlow completes */}
+          {anchoredRecords.has(msg.id) && anchoredRecords.get(msg.id)!.map((record) => (
+            // Skip if processFlow is actively showing this request (avoid duplicate)
+            record.requestId !== activeFlowRequestId || processFlow?.overallStatus !== "active" ? (
+              <ErrorBoundary key={`record-${record.requestId}`}>
+                <RequestRecordCard record={record} />
+              </ErrorBoundary>
+            ) : null
+          ))}
 
           {/* Legacy: RequestTraceCard (used when no V2 events exist) */}
           {!processFlow && traces.activeRequestTrace && traces.activeTraceAnchorMessageId === msg.id ? (
@@ -94,8 +110,8 @@ export function ChatMessages({
         </React.Fragment>
       ))}
 
-      {/* V2: Bottom flow card when no inline anchor matched */}
-      {processFlow && !processFlow.anchorMessageId && (
+      {/* V2: Bottom flow card when no inline anchor matched (active only) */}
+      {processFlow && processFlow.overallStatus === "active" && !processFlow.anchorMessageId && (
         <ErrorBoundary><ProcessFlowCard flow={processFlow} position="bottom" /></ErrorBoundary>
       )}
 

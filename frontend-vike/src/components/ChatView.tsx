@@ -134,6 +134,40 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   // V2: Request records (completed request trails persisted in chat history)
   const requestRecords = useRequestRecords(stateEvents, activeToken || "");
 
+  // V2: Anchor each completed request record to the user message that triggered it.
+  // This ensures RequestRecordCards persist in the chat independently of processFlow.
+  const anchoredRecords = useMemo(() => {
+    const map = new Map<string, import("@/types/record").RequestRecordPayload[]>();
+    if (requestRecords.size === 0) return map;
+
+    // Build ordered list of user messages
+    const userMsgs = visibleMessages.filter((m) => m.type === "user_message");
+    if (userMsgs.length === 0) return map;
+
+    // For each record, find the process_step event to determine timing,
+    // then anchor to the last user message before that event.
+    for (const [requestId, record] of requestRecords) {
+      const firstEvent = stateEvents.find(
+        (ev) => (ev.event === "process_step" || ev.event === "process_state") && ev.requestId === requestId,
+      );
+      const eventTime = firstEvent?.createdAt || record.startedAt || "";
+
+      let anchorId: string | null = null;
+      for (const msg of userMsgs) {
+        if (!eventTime || msg.createdAt <= eventTime) {
+          anchorId = msg.id;
+        }
+      }
+      // Fallback: last user message
+      if (!anchorId) anchorId = userMsgs[userMsgs.length - 1].id;
+
+      const existing = map.get(anchorId) || [];
+      existing.push(record);
+      map.set(anchorId, existing);
+    }
+    return map;
+  }, [requestRecords, stateEvents, visibleMessages]);
+
   // Phase 6: Setup panel state (popup instead of fixed block)
   const [setupPanelOpen, setSetupPanelOpen] = useState(false);
 
@@ -566,6 +600,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
           activeToken={activeToken}
           processFlow={processFlow}
           requestRecords={requestRecords}
+          anchoredRecords={anchoredRecords}
           traces={traces}
           askUser={askUser}
           askActionButtons={askActionButtons}
