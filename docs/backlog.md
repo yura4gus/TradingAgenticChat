@@ -8,6 +8,7 @@
 > - [STABILIZATION_PLAN.md](./STABILIZATION_PLAN.md) — 31 issues (все resolved в v0.7.0)
 > - [UX_POLISH_AUDIT.md](../UX_POLISH_AUDIT.md) — 8 post-Phase 6 UX issues
 > - [research-librechat.md](./research-librechat.md) — 1356 строк deep comparison с LibreChat
+> - [database-schema-final.md](./research/database-schema-final.md) — **40 tables**, P0/P1 priority, platform-grade schema (v3.0)
 
 ---
 
@@ -386,7 +387,7 @@ services:
 
 - **Effort:** L | **Deps:** none
 - **Проблема:** Существующая `chat_history` (session_id, role, content, created_at) — нет conversation model, нет per-message provider/model, нет lifecycle, нет branching
-- **Решение:** Alembic migration → 3 новых таблицы по [DB Architecture Design](./research/database-architecture-design.md)
+- **Решение:** Alembic migration → 18 P0 tables по [Database Schema Final](./research/database-schema-final.md)
 - **Key tables:**
 
 ```sql
