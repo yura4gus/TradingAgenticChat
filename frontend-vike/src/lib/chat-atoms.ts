@@ -82,3 +82,9 @@ export const connectedState = atom<boolean | undefined>({
   key: "rx-connected",
   default: undefined,
 });
+
+// Chat ID for URL-based routing (/chat/:chatId)
+export const chatIdState = atom<string>({
+  key: "rx-chatId",
+  default: "",
+});

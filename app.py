@@ -34,6 +34,7 @@ from chat.auth import require_auth, validate_message_length
 from chat.command_router import route_command
 from chat.handlers import (
     send_asset_state,
+    send_chat_state,
     send_credits_state,
     send_llm_state,
     send_profile_state,
@@ -54,6 +55,7 @@ from runtime.session.state import (
     init_agent,
     init_session_services,
     rate_limit_allowed,
+    resolve_chat_id_to_symbol,
     restore_coin_context,
     save_coin_context,
     shutdown_storage,
@@ -238,6 +240,46 @@ async def get_threads():
     return {"data": [], "pageInfo": {"hasNextPage": False}}
 
 
+@app.get("/api/chat/{chat_id}")
+async def get_chat_by_id(chat_id: str, request: Request):
+    """Resolve a chatId to its asset symbol for URL-based routing.
+
+    Returns {"chatId", "assetSymbol"} so the frontend can pre-select
+    the correct token before establishing a Socket.IO connection.
+    """
+    from fastapi.responses import JSONResponse
+
+    # Auth check
+    auth_header = request.headers.get("authorization", "")
+    token = auth_header.removeprefix("Bearer ").strip() if auth_header else ""
+    if not token:
+        # Try query param fallback for simple GET requests
+        token = request.query_params.get("token", "")
+    claims = require_auth({"token": token} if token else None)
+    if claims is None:
+        return JSONResponse({"error": "Authentication required"}, status_code=401)
+
+    # Resolve chatId → asset symbol by scanning known assets
+    # This requires a temporary session binding for storage access
+    temp_sid = f"resolve-{chat_id}"
+    bind_sid(temp_sid)
+    try:
+        if hasattr(session, "create"):
+            session.create(temp_sid)
+        user_id = claims.get("sub") or "anon"
+        session.set("user_id", user_id)
+        symbol = await resolve_chat_id_to_symbol(chat_id)
+    finally:
+        unbind_sid()
+        if hasattr(session, "destroy"):
+            session.destroy(temp_sid)
+
+    if not symbol:
+        return JSONResponse({"error": "Chat not found"}, status_code=404)
+
+    return {"chatId": chat_id, "assetSymbol": symbol}
+
+
 # ---------------------------------------------------------------------------
 # Socket.IO server
 # ---------------------------------------------------------------------------
@@ -353,16 +395,26 @@ async def _on_chat_start(sid: str) -> None:
     if prev_asset and prev_asset.symbol in KNOWN_ASSETS:
         await save_coin_context(prev_asset.symbol)
 
-    # Determine active asset
+    # Determine active asset (chatId from URL takes priority)
     user_env = session.get("user_env") or {}
+    requested_chat_id = user_env.get("chatId", "")
     selected_asset = user_env.get("selected_asset")
     chat_profile = session.get("chat_profile")
-    if selected_asset in KNOWN_ASSETS:
+
+    asset_symbol = DEFAULT_ASSET_SYMBOL
+    if requested_chat_id:
+        resolved = await resolve_chat_id_to_symbol(requested_chat_id)
+        if resolved:
+            asset_symbol = resolved
+            logger.info("Resolved chatId=%s → %s", requested_chat_id, resolved)
+        elif selected_asset in KNOWN_ASSETS:
+            asset_symbol = selected_asset
+        elif chat_profile in KNOWN_ASSETS:
+            asset_symbol = chat_profile
+    elif selected_asset in KNOWN_ASSETS:
         asset_symbol = selected_asset
     elif chat_profile in KNOWN_ASSETS:
         asset_symbol = chat_profile
-    else:
-        asset_symbol = DEFAULT_ASSET_SYMBOL
     asset = KNOWN_ASSETS[asset_symbol]
 
     init_session_services(asset)
@@ -375,6 +427,7 @@ async def _on_chat_start(sid: str) -> None:
         profile = create_default_profile()
 
     await update_profile(profile)
+    await send_chat_state(asset)
     await send_asset_state(asset)
     await send_profile_state(profile)
     await send_credits_state(profile)

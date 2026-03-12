@@ -11,10 +11,16 @@ Backward-compatible imports:
 
 from __future__ import annotations
 
+import uuid as _uuid
 from dataclasses import dataclass, field
 from typing import Any
 
 from models.context import ContextId
+
+
+def generate_chat_id() -> str:
+    """Generate a short, URL-friendly chat ID (12 hex chars)."""
+    return _uuid.uuid4().hex[:12]
 
 
 # ---------------------------------------------------------------------------
@@ -31,6 +37,9 @@ class CoinSession:
     """
 
     symbol: str
+
+    # --- Chat identity (unique per coin-session, survives save/restore) ---
+    chat_id: str = field(default_factory=generate_chat_id)
 
     # --- Per-coin state (formerly flat cl.user_session keys) ---
     positions: dict[str, Any] = field(default_factory=dict)
@@ -139,6 +148,7 @@ class CoinSession:
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "chat_id": self.chat_id,
             "positions": self.positions,
             "last_snapshot": self.last_snapshot,
             "pending_plan": self.pending_plan,
@@ -161,6 +171,7 @@ class CoinSession:
     def from_dict(cls, symbol: str, data: dict[str, Any]) -> CoinSession:
         return cls(
             symbol=symbol,
+            chat_id=data.get("chat_id") or generate_chat_id(),
             positions=data.get("positions", {}),
             last_snapshot=data.get("last_snapshot"),
             pending_plan=data.get("pending_plan"),

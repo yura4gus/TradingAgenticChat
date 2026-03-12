@@ -423,3 +423,96 @@ async def test_send_widget_sends_when_no_asset_on_widget(mock_bus):
         await send_widget("<div>profile</div>", "PROFILE_UPDATE", "")
 
     mock_bus.send_widget.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# chat_id — CoinSession persistence and wire protocol
+# ---------------------------------------------------------------------------
+
+
+class TestCoinSessionChatId:
+    def test_chat_id_generated_on_creation(self):
+        """New CoinSession should have a 12-char hex chat_id."""
+        cs = CoinSession(symbol="BTC")
+        assert cs.chat_id
+        assert len(cs.chat_id) == 12
+        assert all(c in "0123456789abcdef" for c in cs.chat_id)
+
+    def test_chat_id_unique_per_session(self):
+        """Each CoinSession should get a unique chat_id."""
+        cs1 = CoinSession(symbol="BTC")
+        cs2 = CoinSession(symbol="BTC")
+        assert cs1.chat_id != cs2.chat_id
+
+    def test_chat_id_persists_through_serialization(self):
+        """chat_id should survive to_dict → from_dict round-trip."""
+        cs = CoinSession(symbol="ETH")
+        original_id = cs.chat_id
+
+        data = cs.to_dict()
+        assert data["chat_id"] == original_id
+
+        restored = CoinSession.from_dict("ETH", data)
+        assert restored.chat_id == original_id
+
+    def test_chat_id_generated_on_restore_if_missing(self):
+        """from_dict with no chat_id should generate a new one."""
+        data: dict[str, Any] = {"positions": {}, "trade_setups": {}}
+        restored = CoinSession.from_dict("SOL", data)
+        assert restored.chat_id
+        assert len(restored.chat_id) == 12
+
+
+@pytest.mark.asyncio
+async def test_send_chat_state_emits_correct_payload(mock_bus):
+    """send_chat_state should emit chat_state event with chatId and assetSymbol."""
+    cs = CoinSession(symbol="BTC")
+
+    with (
+        patch("chat.handlers.billing_emitter.bus", mock_bus),
+        patch("runtime.session.state.get_coin_session", return_value=cs),
+    ):
+        from chat.handlers.billing_emitter import send_chat_state
+
+        await send_chat_state(_FakeAsset("BTC"))
+
+    mock_bus.send_state.assert_called_once()
+    payload = mock_bus.send_state.call_args[0][0]
+    assert payload["event"] == "chat_state"
+    assert payload["chatId"] == cs.chat_id
+    assert payload["assetSymbol"] == "BTC"
+
+
+@pytest.mark.asyncio
+async def test_resolve_chat_id_from_in_memory_sessions(mock_session):
+    """resolve_chat_id_to_symbol should find chatId in in-memory sessions."""
+    cs_btc = CoinSession(symbol="BTC")
+    cs_eth = CoinSession(symbol="ETH")
+    mock_session._store["coin_sessions"] = {"BTC": cs_btc, "ETH": cs_eth}
+
+    with patch("runtime.session.state.session", mock_session):
+        from runtime.session.state import resolve_chat_id_to_symbol
+
+        result = await resolve_chat_id_to_symbol(cs_eth.chat_id)
+
+    assert result == "ETH"
+
+
+@pytest.mark.asyncio
+async def test_resolve_chat_id_returns_none_for_unknown(mock_session):
+    """resolve_chat_id_to_symbol should return None for unknown chatId."""
+    mock_session._store["coin_sessions"] = {}
+
+    mock_backend = AsyncMock()
+    mock_backend.restore_coin_context = AsyncMock(return_value={})
+
+    with (
+        patch("runtime.session.state.session", mock_session),
+        patch("runtime.session.state._backend", mock_backend),
+        patch("runtime.session.state._get_user_id", return_value="test-user"),
+    ):
+        from runtime.session.state import resolve_chat_id_to_symbol
+
+        result = await resolve_chat_id_to_symbol("nonexistent123")
+
+    assert result is None

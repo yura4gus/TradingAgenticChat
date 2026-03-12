@@ -15,6 +15,7 @@ import { ChatContext } from "../chat-api";
 import {
   actionState,
   askUserState,
+  chatIdState,
   chatProfileState,
   connectedState,
   elementState,
@@ -38,6 +39,7 @@ export function useChatSession() {
   const setConnected = useSetRecoilState(connectedState);
   const setAskUser = useSetRecoilState(askUserState);
   const setTokenCount = useSetRecoilState(tokenCountState);
+  const setChatId = useSetRecoilState(chatIdState);
 
   const socketRef = useRef<Socket | null>(null);
   const connectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -53,6 +55,7 @@ export function useChatSession() {
     setLoading,
     setAskUser,
     setTokenCount,
+    setChatId,
   });
   useEffect(() => {
     handlersRef.current = {
@@ -64,6 +67,7 @@ export function useChatSession() {
       setLoading,
       setAskUser,
       setTokenCount,
+      setChatId,
     };
   });
 
@@ -145,6 +149,26 @@ export function useChatSession() {
 
       socket.on("new_message", (msg: any) => {
         if (!msg || !msg.id) return;
+
+        // Extract chatId from chat_state events (sent via __RX_STATE__ transport)
+        const rawOutput = msg.content || msg.output || "";
+        if (typeof rawOutput === "string" && rawOutput.startsWith("__RX_STATE__:")) {
+          try {
+            const statePayload = JSON.parse(rawOutput.slice("__RX_STATE__:".length));
+            if (statePayload.event === "chat_state" && statePayload.chatId) {
+              handlersRef.current.setChatId(statePayload.chatId);
+              // Push chatId to browser URL
+              const chatId = statePayload.chatId;
+              const currentPath = window.location.pathname;
+              const targetPath = `/chat/${chatId}`;
+              if (currentPath !== targetPath) {
+                window.history.replaceState(null, "", targetPath);
+              }
+            }
+          } catch {
+            // ignore parse errors
+          }
+        }
 
         const step: IStep = {
           id: msg.id,
@@ -284,5 +308,5 @@ export function useChatSession() {
     chatProfile,
     setChatProfile,
     idToResume: undefined as string | undefined,
-  };
+  } as const;
 }
