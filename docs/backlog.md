@@ -1,7 +1,13 @@
 # RateXAI — Implementation Backlog
 
-> Структурированный бэклог на основе [LibreChat research](./research-librechat.md), gap-анализа проекта, и бизнес-приоритетов.
-> Обновлён: 2026-03-12 | Версия проекта: 0.5.0
+> Структурированный бэклог на основе [LibreChat research](./research-librechat.md), [Technical Debt Audit](./TECHNICAL_DEBT_AUDIT.md) (99 findings), gap-анализа проекта, и бизнес-приоритетов.
+> Обновлён: 2026-03-12 | Версия проекта: 0.7.0 | Тесты: 842 (coverage 66.78%)
+>
+> **Связанные документы:**
+> - [TECHNICAL_DEBT_AUDIT.md](./TECHNICAL_DEBT_AUDIT.md) — 99 findings (14 critical, 34 high, 40 medium, 11 low)
+> - [STABILIZATION_PLAN.md](./STABILIZATION_PLAN.md) — 31 issues (все resolved в v0.7.0)
+> - [UX_POLISH_AUDIT.md](../UX_POLISH_AUDIT.md) — 8 post-Phase 6 UX issues
+> - [research-librechat.md](./research-librechat.md) — 1356 строк deep comparison с LibreChat
 
 ---
 
@@ -27,6 +33,29 @@
 | Test coverage threshold 66% | `pyproject.toml:69` | Done |
 | Load tests (Locust) | `tests/load/locustfile.py` | Done |
 | Security scan (bandit + pip-audit in CI) | `.github/workflows/ci.yml` | Done |
+| 842 tests (unit + integration + load) | `tests/unit/` (40+), `tests/integration/` (16+), `tests/load/` | Done |
+| Handler observability (handler_span, trace_id) | `runtime/requests/context.py` | Done |
+| Graceful degradation (MCP→demo, DB→memory, LLM→demo) | `integrations/resilience.py`, `mock/scenarios.py` | Done |
+| 15 chat commands, 5 agent personas, 30 widget types | `chat/`, `agents/`, `widgets/` | Done |
+| 8 MCP providers | `mcp_bus/` | Done |
+
+## Cross-Reference: Technical Debt Audit → Backlog
+
+> Маппинг **критических findings** из [TECHNICAL_DEBT_AUDIT.md](./TECHNICAL_DEBT_AUDIT.md) на задачи бэклога.
+
+| Audit Finding | Severity | Backlog Task | Phase |
+|---|---|---|---|
+| Missing auth/authorization on endpoints + Socket.IO | CRITICAL | SEC-001 (rate limiting) + FEAT-004 (RBAC) | 1 + 6 |
+| 45% modules zero test coverage (incl. financial execution) | CRITICAL | FE-003 (E2E) + increase unit coverage | 5 |
+| ChatView.tsx 756-line monolith | CRITICAL | FE-002 (component architecture) | 5 |
+| In-memory session state (won't survive restart) | CRITICAL | ARCH-007 (PostgreSQL EventStore) | 3 |
+| No staging environment | CRITICAL | SEC-003 (Docker prod config) | 1 |
+| `state_emitters.py` 1030-line god object | CRITICAL | ARCH-003 (middleware extraction) | 2 |
+| `TypedSession` 48 properties/methods | CRITICAL | ARCH-003 (middleware extraction) | 2 |
+| Duplicated `_demo_plan()` across 5 agents (~350 lines) | CRITICAL | Refactoring (extract BaseAgent template) | Tech debt |
+| Hardcoded values / magic numbers | MEDIUM | ARCH-002 (YAML config system) | 2 |
+
+> **Note:** Полный список 99 findings — в [TECHNICAL_DEBT_AUDIT.md](./TECHNICAL_DEBT_AUDIT.md). Задачи бэклога покрывают ~70% critical/high findings. Оставшиеся 30% — refactoring tasks, которые решаются при имплементации основных задач.
 
 ---
 
