@@ -1,13 +1,15 @@
 # LibreChat Research — Deep Comparison with RateXAI TradingAgenticChat
 
-## 1. Overview
+## 1. Overview & Scale
+
+### 1.1 Project Summary
 
 | Aspect | **LibreChat** | **RateXAI TradingAgenticChat** |
 |---|---|---|
 | Purpose | Universal self-hosted AI chat platform | Specialized agentic trading control plane |
 | Version | 0.8.3 | 0.7.0 |
 | License | MIT | Proprietary |
-| Stars / Community | 34.6k+, 222 contributors | Internal team |
+| Stars / Community | 34.6k+, 222 contributors, 3,842 commits | Internal team |
 | Primary Language | TypeScript 70% / JavaScript 28% | Python (backend) + TypeScript (frontend) |
 | Backend | Node.js / Express | FastAPI + Socket.IO (ASGI) |
 | Frontend | React 18 (Vite, Tailwind, SPA) | React 18 + Vike (SSR) + Recoil + SCSS |
@@ -17,6 +19,32 @@
 | Build System | Turbo (monorepo, npm workspaces) | pip / pyproject.toml + Vite (frontend) |
 | Deployment | Docker Compose (5 containers) + Helm (K8s) | Docker (single container) + Railway/Vercel + Argo CD |
 | Age | 3+ years (Feb 2023) | ~1 year |
+| Container pulls | 23M+ | — |
+
+### 1.2 Codebase Scale Comparison
+
+| Metric | **LibreChat** (estimated) | **RateXAI** |
+|---|---|---|
+| **Total source lines** | ~200-250K (TS 70% + JS 28% of large codebase) | ~66K |
+| **Backend lines** | ~80-100K (api/ + packages/) | ~40K (Python) |
+| **Frontend lines** | ~60-80K (client/) | ~8.5K (TS/TSX + SCSS) |
+| **Shared packages** | ~30-40K (packages/*) | — (no shared packages) |
+| **Backend files** | ~500+ (JS/TS) | 247 (Python) |
+| **Frontend files** | ~400+ (TSX/TS/CSS) | 69 (TS/TSX) + 42 (SCSS) |
+| **Test files** | ~100+ (Jest + Playwright) | 63 (pytest) |
+| **Test functions** | ~500+ (estimated) | 826 |
+| **React components** | 26 component directories, hundreds of files | ~42 TSX components |
+| **Custom hooks** | 17 standalone + 20 category dirs | ~10 hooks |
+| **API routes** | 25 route modules + subdirectories | 12 REST endpoints |
+| **DB models/schemas** | 32 Mongoose schemas | 4 SQL tables + 49 Pydantic models |
+| **Middleware** | 26 middleware files + 7 subdirectories | FastAPI middleware (inline) |
+| **Jotai/Recoil atoms** | 22 store files | 11 Recoil atoms |
+| **Documentation** | Dedicated docs site (librechat.ai) | ~7.5K lines markdown |
+| **Docker services** | 5 (api, mongo, meilisearch, vectordb, rag_api) | 2 (app, redis) |
+| **i18n languages** | 30+ | 0 |
+| **Auth strategies** | 8 (OAuth, LDAP, SAML, local, 2FA) | 1 (AUTH_SECRET) |
+
+**Scale verdict:** LibreChat — **~3-4x larger codebase**, но RateXAI имеет более высокую **плотность тестов** (826 test functions на 40K Python lines vs ~500 на ~100K TS/JS).
 
 ---
 
@@ -564,7 +592,529 @@ services:
 
 ---
 
-## 6. Concrete Recommendations (Updated)
+## 6. LibreChat Deep Dive — Internal Architecture & Nuances
+
+### 6.1 AI Client Hierarchy (BaseClient Pattern)
+
+LibreChat's AI provider abstraction — один из самых важных architectural decisions:
+
+```
+BaseClient.js (48KB, ~1500 lines)        ← Template Method pattern
+├── sendMessage()                         ← Main entry point
+├── buildMessages()                       ← Format messages per provider
+├── getTokenCount()                       ← Token counting
+├── sendPayload()                         ← Send to AI API
+├── handleStream()                        ← SSE streaming handler
+├── saveMessageToDb()                     ← Persist to MongoDB
+├── addToolInstructions()                 ← Inject tool definitions
+├── generateTitle()                       ← Auto-generate conversation title
+└── recordTokenUsage()                    ← Track spend per user
+
+OllamaClient.js                          ← Local model support (extends base)
+TextStream.js                            ← Streaming utilities
+
+api/app/clients/prompts/                 ← Prompt formatting per provider
+api/app/clients/specs/                   ← Model specifications
+api/app/clients/tools/                   ← Tool integration layer
+├── structured/                          ← Structured output tools
+├── util/                                ← Tool utilities
+├── manifest.js                          ← Tool manifest loader
+└── manifest.json                        ← Tool definitions
+```
+
+**Nuance:** BaseClient.js — это **48KB монолит**. Все провайдеры (OpenAI, Anthropic, Google, Bedrock) проходят через один файл. Это даёт uniform behavior, но усложняет добавление provider-specific features.
+
+**Сравнение с RateXAI:**
+```python
+# RateXAI — чистая ABC с factory (853 lines total)
+class LLMProvider(ABC):           # ~50 lines
+    async def generate()
+    async def generate_structured()
+    async def stream()
+
+class ClaudeProvider(LLMProvider) # ~200 lines — native tool_use
+class QwenProvider(LLMProvider)   # ~200 lines — OpenAI-compatible
+class DemoProvider(LLMProvider)   # ~100 lines — rule-based fallback
+
+def create_llm_provider() → LLMProvider  # Factory function
+```
+
+| Aspect | LibreChat BaseClient | RateXAI LLMProvider |
+|---|---|---|
+| Size | 48KB monolith | 853 lines total (3 files) |
+| Pattern | Template Method | ABC + Factory |
+| Extensibility | Override methods in subclass | Implement ABC interface |
+| Coupling | High (all providers share base logic) | Low (each provider independent) |
+| Features per provider | Same for all | Can differ (Claude tool_use vs OpenAI function_calling) |
+
+### 6.2 Tool System (ToolService — 44KB)
+
+```
+api/server/services/
+├── ToolService.js        (44KB) — Tool orchestration engine
+│   ├── loadTools()                — Load tool definitions from DB/config
+│   ├── executeTool()              — Run tool with SSRF protection
+│   ├── processToolCalls()         — Handle multi-tool parallel execution
+│   ├── validateToolAccess()       — Check user permissions per tool
+│   └── deferTool()                — Lazy tool loading (v0.8.3)
+│
+├── ActionService.js               — OpenAPI-spec action execution
+│   ├── executeAction()            — Call external API from OpenAPI spec
+│   ├── validateDomain()           — SSRF domain allowlist check
+│   └── parseOpenAPISpec()         — Parse action definitions
+│
+└── Agents/
+    ├── initialize.js              — Agent initialization pipeline
+    │   ├── buildOptions()         — Construct agent config from request
+    │   ├── loadAgent()            — Load agent from DB
+    │   ├── discoverHandoffs()     — BFS graph traversal for A→B→C
+    │   └── buildToolContext()     — Per-agent tool registry
+    │
+    ├── buildAgent.js              — Agent construction
+    └── run.js                     — Agent execution runtime
+```
+
+**Deferred Tools (v0.8.3) — ключевая оптимизация:**
+- Проблема: агент с 10+ MCP серверами загружал 100+ tool definitions в LLM context
+- Решение: tools помечаются как "deferred" → не загружаются в prompt
+- Механизм: "Tool Search" meta-tool позволяет LLM найти нужный tool по описанию
+- Результат: ~95% сокращение token usage при большом количестве tools
+
+**Сравнение с RateXAI MCP Bus:**
+```
+RateXAI mcp_bus/ (3,173 lines):
+├── orchestrator.py        — Central MCP coordinator
+├── technical.py           — TechnicalProvider (indicators, levels)
+├── onchain.py             — OnchainProvider (flows, whale data)
+├── sentiment.py           — SentimentProvider (mood, narrative)
+└── composite.py           — CompositeProvider (BTC analysis, portfolio)
+```
+
+| Aspect | LibreChat Tools | RateXAI MCP Bus |
+|---|---|---|
+| Tool count | 100+ (via MCP servers) | ~30 (4 domain providers) |
+| Loading | Deferred (lazy, on-demand) | Eager (all loaded at start) |
+| Tool types | Generic (any MCP) | Domain-specific (trading only) |
+| SSRF protection | Domain allowlist (TOCTOU-safe) | Нет (trusted internal servers) |
+| User auth | Per-user API keys (encrypted) | Env-based config |
+
+### 6.3 Database Models — Full Schema Map
+
+**LibreChat MongoDB Collections (32 schemas):**
+
+```
+CORE CHAT:
+├── user.ts              — email, password, avatar, role, plugins, balance
+├── convo.ts             — title, endpoint, model, messages[], agentOptions
+├── message.ts           — messageId, parentMessageId (TREE!), text, sender
+├── session.ts           — Passport.js session data
+└── share.ts             — Shared conversation links
+
+AGENTS & TOOLS:
+├── agent.ts             — name, instructions, tools[], model, provider
+├── agentApiKey.ts       — Per-user encrypted API keys for agents
+├── agentCategory.ts     — Agent categorization/marketplace
+├── assistant.ts         — OpenAI Assistant configs
+├── action.ts            — OpenAPI action definitions
+├── toolCall.ts          — Tool invocation tracking
+└── pluginAuth.ts        — Plugin authentication data
+
+AUTH & PERMISSIONS:
+├── accessRole.ts        — Custom role definitions
+├── aclEntry.ts          — Access control list entries
+├── role.ts              — Role schema (bitmask permissions)
+├── key.ts               — API key management
+└── token.ts             — Auth tokens
+
+USER DATA:
+├── balance.ts           — Token balance tracking
+├── transaction.ts       — Token spend history
+├── file.ts              — File upload metadata
+├── memory.ts            — User memory/personalization
+├── preset.ts            — Conversation presets
+├── prompt.ts            — Prompt templates
+├── promptGroup.ts       — Prompt template groups
+├── conversationTag.ts   — Conversation tagging
+├── categories.ts        — Category management
+├── favorites (implied)  — Bookmarked items
+
+CONFIG:
+├── banner.ts            — System banner/announcements
+├── defaults.ts          — Default settings
+├── mcpServer.ts         — MCP server configurations
+├── project.ts           — Project/workspace settings
+└── group.ts             — User groups
+```
+
+**RateXAI PostgreSQL Tables (4 tables + 49 Pydantic models):**
+
+```
+SQL TABLES:
+├── chat_profiles        — user_id PK, profile_json JSONB
+├── chat_credits         — user_id PK, credits_balance, tier
+├── chat_history         — session_id, user_id, asset, role, content, metadata
+└── chat_credit_ledger   — event_type, amount, balance_before/after, idempotency_key
+
+PYDANTIC MODELS (49 total):
+├── Asset                — symbol, chain, pair, decimals, contract_address
+├── UserProfile          — risk_profile, trading_style, subscription_tier, goals
+├── TradePlan            — entries[], stop_loss, take_profits[], allocation
+├── AgentResult          — agent, status, confidence, data, latency_ms
+├── PipelinePlan         — scenario, route, widget_jobs, retry_policy
+├── EventEnvelope        — event_id, context_id, event_type, payload (immutable)
+├── CommandEnvelope      — command_id, context_id, command_type, payload (immutable)
+├── RequestMeta          — __request_id, __request_kind, __asset_symbol
+├── WidgetJob            — widget_type, data, asset
+└── 40+ more domain models
+```
+
+| Aspect | LibreChat (MongoDB) | RateXAI (PostgreSQL) |
+|---|---|---|
+| Schema count | 32 Mongoose schemas | 4 SQL tables + 49 Pydantic |
+| Schema enforcement | Mongoose validation (runtime) | DB constraints + Pydantic (compile+runtime) |
+| Relationships | `parentMessageId` tree (message forking) | Flat tables, no FK relations |
+| Migrations | No formal migrations (schema evolution) | Auto-create on connect, no migrations |
+| Indexing | Defined in Mongoose schemas | 4 custom indexes |
+| Transactions | MongoDB transactions (for RBAC) | Нет explicit transactions |
+| ACID | Eventual consistency (MongoDB) | Full ACID (PostgreSQL) |
+
+**Nuance — Message Tree:**
+LibreChat хранит сообщения как **дерево** (`parentMessageId`), позволяя:
+- Conversation forking (branch at any point)
+- Edit-and-regenerate (creates new branch)
+- History visualization (tree view)
+
+RateXAI хранит историю как **flat list** (append-only `chat_history`), без возможности branching.
+
+### 6.4 MCP Integration Architecture
+
+**LibreChat MCP Package:**
+```
+packages/mcp/
+├── src/
+│   ├── index.ts               — Package exports
+│   ├── MCPManager.ts          — Lifecycle manager for MCP servers
+│   ├── MCPConnection.ts       — Individual connection handler
+│   ├── reconnection.ts        — Circuit breaker + exponential backoff
+│   ├── oauth.ts               — OAuth2 flow for MCP servers
+│   ├── toolStubs.ts           — Fallback tool definitions when server down
+│   └── types.ts               — MCP type definitions
+│
+├── Connection types:
+│   ├── stdio                  — Local process (npx, python)
+│   ├── websocket              — WebSocket transport
+│   ├── streamable-http        — HTTP streaming
+│   └── sse                    — Server-Sent Events
+│
+└── Features:
+    ├── Reconnection storm prevention (circuit breaker)
+    ├── OAuth race condition handling
+    ├── CSRF fallback
+    ├── Token expiry auto-refresh
+    ├── Per-user credential encryption
+    ├── Database-sourced MCP configs
+    └── Tool stubs (graceful degradation)
+```
+
+**Сравнение:** LibreChat MCP — **protocol-focused** (any MCP server). RateXAI MCP — **domain-focused** (trading data providers). LibreChat не знает что за tools. RateXAI знает exact shape каждого market data response.
+
+### 6.5 Frontend Architecture — Component Map
+
+**LibreChat (26 component directories):**
+```
+client/src/components/
+├── Agents/          — Agent builder, marketplace, selector
+├── Artifacts/       — Code artifacts (Monaco editor, preview)
+├── Audio/           — Speech-to-text, text-to-speech
+├── Auth/            — Login, register, OAuth buttons, 2FA
+├── Banners/         — System announcements
+├── Bookmarks/       — Saved conversations
+├── Chat/            — Core chat interface
+├── Conversations/   — Conversation list, management
+├── Endpoints/       — Provider/model selector
+├── Files/           — File upload, preview
+├── Input/           — Message input, rich editor
+├── MCP/             — MCP server management UI
+├── MCPUIResource/   — MCP resource rendering
+├── Messages/        — Message display, markdown rendering
+├── Nav/             — Navigation, sidebar
+├── OAuth/           — OAuth flow components
+├── Plugins/Store/   — Plugin management
+├── Prompts/         — Prompt templates UI
+├── Share/           — Conversation sharing
+├── SharePoint/      — Shared view
+├── Sharing/         — Share settings
+├── SidePanel/       — Right panel (settings, info)
+├── System/          — System settings, admin
+├── Tools/           — Tool display, configuration
+├── Web/             — Web search integration
+└── ui/              — Base UI primitives (Radix-based)
+```
+
+**RateXAI (key frontend components):**
+```
+frontend-vike/src/components/
+├── ChatView.tsx           — Main layout
+├── ChatHeader.tsx         — Asset tabs, connection status
+├── ChatMessages.tsx       — Message stream
+├── ChatInput.tsx          — Input field
+├── ChatFooter.tsx         — Billing info
+├── MessageBubble.tsx      — Individual messages
+├── WidgetRenderer.tsx     — Widget card rendering (HTML injection)
+├── ProcessFlowCard.tsx    — Live step-by-step progress
+├── RequestTraceCard.tsx   — Completion audit trail
+├── PipelineSummary.tsx    — Widget assembly status
+├── Sidebar.tsx            — Navigation
+├── TokenTabs.tsx          — Asset selector
+├── SettingsPanel.tsx      — User settings
+└── BillingPanel.tsx       — Credits info
+```
+
+| Aspect | LibreChat (~400+ components) | RateXAI (~42 components) |
+|---|---|---|
+| Component count | ~400+ across 26 directories | ~42 TSX files |
+| UI primitives | Radix UI + Headless UI (accessible) | Custom SCSS (manual a11y) |
+| Code editor | Monaco Editor (full IDE) | Нет |
+| Audio | Speech-to-text + TTS | Нет |
+| Rich text input | Complex (multi-line, files, presets) | Simple (text + send) |
+| Agent builder | Visual UI (no-code) | Нет (code-only personas) |
+| MCP management | Full UI (add/remove/auth/test) | Нет UI |
+| Widget system | Generic (markdown, artifacts) | Specialized (30+ trading card types) |
+
+### 6.6 Middleware & Security Chain
+
+**LibreChat's middleware pipeline (26 files + 7 dirs):**
+
+```
+REQUEST FLOW:
+  → setHeaders.js           (CORS, security headers)
+  → noIndex.js              (prevent crawling)
+  → uaParser.js             (parse User-Agent)
+  → requireJwtAuth.js       (JWT validation)
+  │  ├── optionalJwtAuth.js  (for public endpoints)
+  │  ├── requireLocalAuth.js (email/password)
+  │  ├── requireLdapAuth.js  (LDAP binding)
+  │  └── checkBan.js         (user ban check)
+  → checkDomainAllowed.js   (domain whitelist)
+  → validateModel.js        (model access check)
+  → validateMessageReq.js   (message format validation)
+  → validateImageRequest.js (image upload validation)
+  → moderateText.js         (content moderation)
+  → checkSharePublicAccess.js
+  → checkPeoplePickerAccess.js
+  → checkInviteUser.js
+  → canDeleteAccount.js
+  → denyRequest.js          (final deny if all else fails)
+  → limiters/               (rate limiting directory)
+  │  └── per-endpoint rate limits
+  → roles/                  (RBAC middleware)
+  │  └── bitmask permission checks
+  → validate/               (request validation)
+  → error.js                (error handler — saves to DB + SSE)
+  → abortMiddleware.js      (request cancellation)
+  → abortRun.js             (agent run cancellation)
+  → buildEndpointOption.js  (endpoint config assembly)
+  → logHeaders.js           (debug logging)
+```
+
+**RateXAI middleware (inline in app.py):**
+```python
+# app.py — всё в одном файле
+@sio.on("connect")
+async def on_connect(sid, environ, auth):
+    # 1. Auth validation (AUTH_SECRET check)
+    # 2. Rate limit check
+    # 3. Session creation
+    # 4. Profile loading
+
+# FastAPI middleware — minimal
+app.add_middleware(CORSMiddleware, ...)
+```
+
+| Aspect | LibreChat | RateXAI |
+|---|---|---|
+| Middleware files | 26 + 7 dirs | Inline in app.py |
+| Auth chain | Multi-strategy (JWT → OAuth → LDAP → ban check) | Single (AUTH_SECRET) |
+| Content moderation | Yes (moderateText.js) | Нет |
+| Rate limiting | Per-endpoint (limiters/) | Global sliding window |
+| SSRF protection | Domain allowlist (TOCTOU-safe) | Нет (internal servers only) |
+| Request validation | Per-type (message, image, model, registration, password) | Pydantic (schemas only) |
+| Error persistence | Saves error to DB + sends via SSE | Log and continue |
+
+### 6.7 Key Architectural Nuances
+
+#### 6.7.1 Conversation Forking (Message Tree)
+
+```
+Message A (root)
+├── Message B (reply)
+│   ├── Message C (AI response)
+│   │   ├── Message D (user edit — FORK!)
+│   │   │   └── Message E (new AI response on fork)
+│   │   └── Message F (original continuation)
+│   └── Message G (regeneration — another FORK!)
+└── Message H (another root reply)
+```
+
+- Каждое сообщение имеет `parentMessageId`
+- Edit/regenerate создаёт новую ветку (не перезаписывает)
+- UI позволяет навигировать между ветками (← → arrows)
+- Полезно для trading: "план A vs план B" на одном графике
+
+#### 6.7.2 Streaming Resumption (Delta Buffering)
+
+Проблема: SSE connection может оборваться mid-stream
+```
+Event 1: "The market is..."     ← received
+Event 2: "...showing signs..."  ← connection lost here
+Event 3: "...of recovery"       ← missed
+```
+
+LibreChat's решение:
+- Каждый SSE event имеет sequence number
+- При reconnect клиент отправляет `Last-Event-ID`
+- Сервер resumes from that point (delta buffering)
+- Out-of-order events буферизуются и сортируются
+
+RateXAI: Socket.IO handles reconnection natively (built-in ack + retry), но нет delta buffering для partial messages.
+
+#### 6.7.3 Model Specs (Per-User Model Restrictions)
+
+```yaml
+# librechat.yaml
+modelSpecs:
+  enforce: true           # Prevent users from using unlisted models
+  prioritize: true        # Show spec models first in selector
+  list:
+    - spec: gpt-4
+      preset:
+        endpoint: openAI
+        model: gpt-4-turbo
+      showIconInHeader: true
+    - spec: claude-3
+      preset:
+        endpoint: anthropic
+        model: claude-3-opus
+```
+
+- Admin контролирует какие модели видит пользователь
+- Можно назначить per-role model access (admin видит всё, user — только GPT-4)
+- Prevent users from manually entering model names
+
+RateXAI: Нет model restrictions. LLM_PROVIDER env var выбирает один провайдер для всех.
+
+#### 6.7.4 Token Spend Tracking
+
+```
+User sends message → BaseClient.sendMessage()
+  → getTokenCount(inputMessages)     — count input tokens
+  → sendPayload()                    — call AI API
+  → getTokenCount(response)          — count output tokens
+  → recordTokenUsage(input, output)  — save to Transaction collection
+  → updateBalance(user, cost)        — deduct from user balance
+```
+
+- Per-model pricing (GPT-4 costs more than GPT-3.5)
+- Admin can set rate multipliers
+- Users see remaining balance in UI
+- Transaction history (audit trail)
+
+RateXAI: Credit-based (1 credit = 1000 tokens abstracted). Simpler but less granular.
+
+#### 6.7.5 User Memory System
+
+LibreChat имеет `memory.ts` schema — AI запоминает факты о пользователе между сессиями:
+- "User prefers dark mode"
+- "User's name is John"
+- "User works in fintech"
+
+Memory stored in MongoDB, injected into system prompt.
+
+RateXAI: Нет persistent memory. UserProfile хранит preferences, но не conversational context.
+
+#### 6.7.6 RAG Pipeline
+
+```
+File Upload → text extraction (PDF/DOCX/XLS)
+  → chunking (split into segments)
+  → embedding (vector generation)
+  → pgvector storage
+  → retrieval (similarity search on query)
+  → context injection into prompt
+```
+
+- Отдельный контейнер `rag_api` (Python service с FastAPI)
+- pgvector extension для PostgreSQL
+- Поддерживает: PDF, DOCX, XLS, CSV, TXT, images (OCR)
+- Admin может ограничить max file size / types
+
+RateXAI: Нет RAG. Knowledge через Graphiti integration (external KB).
+
+### 6.8 Code Quality & Development Practices
+
+| Practice | LibreChat | RateXAI |
+|---|---|---|
+| **PR template** | Yes (`.github/`) | Yes (`.github/`) |
+| **AGENTS.md** | Yes (AI coding conventions) | Нет |
+| **CLAUDE.md** | Yes (Claude-specific instructions) | Нет |
+| **Code review** | Required (222 contributors, active PRs) | Internal team |
+| **Release cadence** | ~2-3 weeks (v0.8.3 + RCs) | Phase-based (0.5 → 0.6 → 0.7) |
+| **Changelog** | Comprehensive (per-version) | Yes (CHANGELOG.md) |
+| **API docs** | Нет auto-generated (manual) | FastAPI auto-OpenAPI |
+| **Inline comments** | Moderate (JSDoc in key files) | Minimal (clean code philosophy) |
+| **Error taxonomy** | HTTP status codes + structured responses | Log level (warning/error) |
+| **Logging** | Winston (JSON structured) | Python logging (JSON or text) |
+| **DevContainer** | Yes (.devcontainer/) | Нет |
+| **Bun support** | Yes (alternative runtime) | Нет |
+
+---
+
+## 7. Overall Project Assessment
+
+### LibreChat — Strengths as a Project
+
+1. **Масштаб и зрелость** — 3+ года, 34.6k stars, 23M+ Docker pulls. Это production-tested на тысячах installations
+2. **Configuration-first philosophy** — `librechat.yaml` позволяет ops-командам менять behavior без code changes
+3. **Provider agnosticism** — BaseClient pattern (хоть и монолитен) обеспечивает uniform experience across 20+ AI providers
+4. **Community-driven features** — Agent marketplace, MCP server discovery, i18n — всё driven by community PRs
+5. **Security in depth** — 26 middleware files, SSRF protection, content moderation, per-user encryption, bitmask RBAC
+6. **Developer experience** — AGENTS.md, CLAUDE.md, DevContainer, Bun support, comprehensive PR process
+
+### LibreChat — Weaknesses
+
+1. **Monolithic base classes** — BaseClient.js (48KB), ToolService.js (44KB), PermissionService.js (29KB) — сложно поддерживать
+2. **No domain specialization** — Generic chat platform, нет workflow engine, нет rich domain widgets
+3. **MongoDB dependency** — Нет ACID guarantees (important for financial data), eventual consistency
+4. **SSE limitations** — Unidirectional (server→client only), нет server-initiated events
+5. **Legacy code** — JS → TS migration in progress ("thin JS wrappers calling into `/packages/api`")
+6. **Complexity** — 5 Docker containers, 3 databases, 200K+ LOC — heavy for simple deployments
+7. **No formal DB migrations** — Schema changes via Mongoose evolution, risky at scale
+
+### RateXAI — Strengths as a Project
+
+1. **Domain focus** — Trading-specific workflows, personas, widgets, execution — нет generic bloat
+2. **Clean architecture** — Clear layer separation (chat → workflows → activities → agents → widgets)
+3. **Graceful degradation** — Every external dependency has fallback (MCP→demo, DB→memory, LLM→demo)
+4. **Observability** — handler_span, trace_id, EventStore, ProcessFlow — full audit trail
+5. **High test density** — 826 tests on 40K lines = ~1 test per 48 lines
+6. **Lightweight deployment** — 1-2 containers vs 5
+7. **ACID guarantees** — PostgreSQL for financial data integrity
+
+### RateXAI — Areas for Improvement (Inspired by LibreChat)
+
+1. **Type sync gap** — FE/BE types manually synchronized (risk of drift)
+2. **No config file** — Everything hardcoded or env vars
+3. **Single-layer state** — All state in Recoil (no server state caching)
+4. **Limited auth** — AUTH_SECRET only (no OAuth, LDAP, 2FA)
+5. **No search** — Cannot search past conversations/analyses
+6. **No message branching** — Cannot compare alternative trade plans
+7. **No E2E tests** — Playwright missing
+8. **Entry point overload** — `app.py` (540 lines) does too much
+9. **No admin tooling** — No CLI for user management
+
+---
+
+## 8. Concrete Recommendations (Updated)
 
 ### Tier 1 — High Impact, Adopt Now
 
@@ -598,7 +1148,7 @@ services:
 
 ---
 
-## 7. Summary Matrix — Strengths & Weaknesses
+## 9. Summary Matrix — Strengths & Weaknesses
 
 | Dimension | LibreChat Wins | RateXAI Wins |
 |---|---|---|
