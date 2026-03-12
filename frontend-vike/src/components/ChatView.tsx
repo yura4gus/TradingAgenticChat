@@ -36,6 +36,7 @@ import {
 import type { HotCommand } from "@/types/chat";
 
 import { useRequestRecords } from "@/hooks/useRequestRecords";
+import { remoteLog } from "@/lib/remote-log";
 
 import { Sidebar } from "./Sidebar";
 import { SetupTracker } from "./SetupTracker";
@@ -168,15 +169,23 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     return map;
   }, [requestRecords, stateEvents, visibleMessages]);
 
-  // DEBUG: trace persistence chain
+  // DEBUG: trace persistence chain (logs appear in terminal via Socket.IO)
   if (requestRecords.size > 0 || anchoredRecords.size > 0) {
-    console.log("[DEBUG] requestRecords:", requestRecords.size, "anchoredRecords:", anchoredRecords.size);
-    for (const [msgId, records] of anchoredRecords) {
-      console.log("[DEBUG]   anchor:", msgId, "records:", records.map(r => r.requestId));
-    }
+    remoteLog("persistence-chain", {
+      requestRecords: requestRecords.size,
+      anchoredRecords: anchoredRecords.size,
+      anchors: Array.from(anchoredRecords.entries()).map(([msgId, recs]) => ({
+        msgId,
+        recordIds: recs.map(r => r.requestId),
+      })),
+    });
   }
   if (processFlow) {
-    console.log("[DEBUG] processFlow:", processFlow.requestId, "status:", processFlow.overallStatus, "anchor:", processFlow.anchorMessageId);
+    remoteLog("processFlow", {
+      requestId: processFlow.requestId,
+      status: processFlow.overallStatus,
+      anchor: processFlow.anchorMessageId,
+    });
   }
 
   // Phase 6: Setup panel state (popup instead of fixed block)

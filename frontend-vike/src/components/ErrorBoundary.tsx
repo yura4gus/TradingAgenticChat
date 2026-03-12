@@ -1,4 +1,5 @@
 import React, { Component } from "react";
+import { Sentry } from "@/lib/sentry";
 
 interface Props {
   fallback?: React.ReactNode;
@@ -26,6 +27,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     console.error("[ErrorBoundary] Caught render error:", error, errorInfo.componentStack);
+    Sentry.captureException(error, { extra: { componentStack: errorInfo.componentStack } });
   }
 
   private handleRetry = () => {

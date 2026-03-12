@@ -19,6 +19,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+from sentry_setup import init_sentry  # noqa: E402
+
+init_sentry()
+
 import socketio
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -485,6 +489,29 @@ async def on_client_message(sid, data):
         await sio.emit("task_end", to=sid)
     finally:
         unbind_sid()
+
+
+@sio.on("client_log")
+async def on_client_log(sid, data):
+    """Receive frontend logs and print them to the terminal."""
+    import logging
+
+    _fe_logger = logging.getLogger("frontend")
+    level = str(data.get("level", "info")).lower() if isinstance(data, dict) else "info"
+    message = data.get("message", data) if isinstance(data, dict) else str(data)
+    payload = data.get("payload", None) if isinstance(data, dict) else None
+
+    line = f"[FRONTEND] {message}"
+    if payload is not None:
+        import json as _json
+
+        try:
+            line += f" | {_json.dumps(payload, default=str, ensure_ascii=False)}"
+        except Exception:
+            line += f" | {payload}"
+
+    log_fn = getattr(_fe_logger, level, _fe_logger.info)
+    log_fn(line)
 
 
 @sio.on("clear_session")
