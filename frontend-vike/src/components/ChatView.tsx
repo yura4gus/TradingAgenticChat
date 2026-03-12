@@ -168,6 +168,17 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     return map;
   }, [requestRecords, stateEvents, visibleMessages]);
 
+  // DEBUG: trace persistence chain
+  if (requestRecords.size > 0 || anchoredRecords.size > 0) {
+    console.log("[DEBUG] requestRecords:", requestRecords.size, "anchoredRecords:", anchoredRecords.size);
+    for (const [msgId, records] of anchoredRecords) {
+      console.log("[DEBUG]   anchor:", msgId, "records:", records.map(r => r.requestId));
+    }
+  }
+  if (processFlow) {
+    console.log("[DEBUG] processFlow:", processFlow.requestId, "status:", processFlow.overallStatus, "anchor:", processFlow.anchorMessageId);
+  }
+
   // Phase 6: Setup panel state (popup instead of fixed block)
   const [setupPanelOpen, setSetupPanelOpen] = useState(false);
 
