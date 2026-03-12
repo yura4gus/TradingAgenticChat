@@ -68,11 +68,15 @@ class CoinSession:
     # --- Request records (Process UX V2: unified per-request records) ---
     request_records: list[dict[str, Any]] = field(default_factory=list)
 
+    # --- Message stack for cross-coin text messages queued during mismatch ---
+    message_stack: list[dict[str, Any]] = field(default_factory=list)
+
     # --- Limits ---
     MAX_STATE_EVENTS: int = field(default=160, repr=False)
     MAX_PIPELINE_SUMMARIES: int = field(default=20, repr=False)
     MAX_WIDGET_STACK: int = field(default=50, repr=False)
     MAX_REQUEST_RECORDS: int = field(default=50, repr=False)
+    MAX_MESSAGE_STACK: int = field(default=50, repr=False)
 
     @property
     def context_id(self) -> ContextId:
@@ -142,6 +146,12 @@ class CoinSession:
         if len(self.request_records) > self.MAX_REQUEST_RECORDS:
             self.request_records = self.request_records[-self.MAX_REQUEST_RECORDS:]
 
+    def append_message(self, message: dict[str, Any]) -> None:
+        """Queue a text message for later hydration replay (cross-coin mismatch)."""
+        self.message_stack.append(message)
+        if len(self.message_stack) > self.MAX_MESSAGE_STACK:
+            self.message_stack = self.message_stack[-self.MAX_MESSAGE_STACK:]
+
     @property
     def pipeline_summary(self) -> dict[str, Any] | None:
         return self.pipeline_summaries[-1] if self.pipeline_summaries else None
@@ -160,6 +170,7 @@ class CoinSession:
             "pipeline_summary": self.pipeline_summary,
             "state_events": self.state_events,
             "widget_stack": self.widget_stack,
+            "message_stack": self.message_stack,
             "active_request_id": self.active_request_id,
             "completion_state": self.completion_state,
             "hydration_state": self.hydration_state,
@@ -182,6 +193,7 @@ class CoinSession:
             pipeline_summaries=data.get("pipeline_summaries", []) or [],
             state_events=data.get("state_events", []) or [],
             widget_stack=data.get("widget_stack", []) or [],
+            message_stack=data.get("message_stack", []) or [],
             active_request_id=data.get("active_request_id"),
             completion_state=data.get("completion_state", "idle"),
             hydration_state=data.get("hydration_state", "empty"),

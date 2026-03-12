@@ -87,13 +87,30 @@ class SocketIOMessageBus(MessageBus):
         return ""
 
     def _get_asset_symbol(self) -> str:
-        """Resolve the active asset symbol from session."""
+        """Resolve the active asset symbol from session (user's current tab)."""
         try:
             from runtime.session.adapter import session
 
             asset = session.get("asset")
             if asset and hasattr(asset, "symbol"):
                 return asset.symbol
+        except Exception:
+            pass
+        return ""
+
+    def _get_request_asset(self) -> str:
+        """Resolve asset from the currently executing request context.
+
+        This differs from ``_get_asset_symbol()`` which returns the user's
+        active tab.  When a BTC pipeline completes while the user is on
+        BNB, ``request_state.assetSymbol`` is still BTC.
+        """
+        try:
+            from runtime.session.adapter import session
+
+            rs = session.get("request_state")
+            if rs and isinstance(rs, dict):
+                return (rs.get("assetSymbol") or "").upper()
         except Exception:
             pass
         return ""
@@ -124,7 +141,32 @@ class SocketIOMessageBus(MessageBus):
         )
         if not sid or not self._sio:
             return
+
+        # Fail-closed: detect cross-coin message delivery.
+        # request_asset = the coin this message belongs to (from pipeline context)
+        # active_symbol = the coin the user is currently viewing
+        request_asset = self._get_request_asset()
+        active_symbol = self._get_asset_symbol()
+        if request_asset and active_symbol and request_asset != active_symbol:
+            logger.warning(
+                "Asset mismatch in send_message: msg_asset=%s active=%s content_len=%d",
+                request_asset, active_symbol, len(content),
+            )
+            # Queue to correct CoinSession for hydration replay
+            try:
+                from runtime.session.state import get_coin_session
+
+                cs = get_coin_session(request_asset)
+                cs.append_message({"content": content, "asset": request_asset})
+            except Exception:
+                logger.debug("Failed to queue mismatched message for %s", request_asset)
+            return  # BLOCK: do not send to wrong chat
+
         msg = self._make_msg(content)
+        # Override assetSymbol with request_asset if available (more accurate
+        # than active_symbol when request context differs)
+        if request_asset:
+            msg["assetSymbol"] = request_asset
         await self._sio.emit("new_message", msg, to=sid)
 
     async def send_widget(self, html: str, widget_type: str = "", asset: str = "") -> None:
@@ -161,6 +203,13 @@ class SocketIOMessageBus(MessageBus):
         msg["assetSymbol"] = resolved_asset
         await self._sio.emit("new_message", msg, to=sid)
 
+    # State events that should be blocked on asset mismatch.
+    # System events (hydration_start, hydration_complete, chat_state, credits_state, etc.)
+    # must always be delivered regardless of active coin.
+    _ASSET_GATED_STATE_EVENTS = frozenset({
+        "request_state", "process_state", "process_step", "request_record",
+    })
+
     async def send_state(self, payload: dict[str, Any]) -> None:
         sid = self._get_sid()
         logger.info(
@@ -169,6 +218,21 @@ class SocketIOMessageBus(MessageBus):
         )
         if not sid or not self._sio:
             return
+
+        # Fail-closed: block request-specific state events when they belong
+        # to a different coin than the user is viewing.  The event is already
+        # buffered in the correct CoinSession by the caller (_buffer_state_event).
+        event_type = payload.get("event", "")
+        payload_asset = (payload.get("assetSymbol") or "").upper()
+        if event_type in self._ASSET_GATED_STATE_EVENTS and payload_asset:
+            active_symbol = self._get_asset_symbol()
+            if active_symbol and payload_asset != active_symbol:
+                logger.warning(
+                    "Asset mismatch in send_state: event=%s payload_asset=%s active=%s",
+                    event_type, payload_asset, active_symbol,
+                )
+                return  # BLOCK: event already buffered to CoinSession
+
         # Inject chatId into state payload if not already present
         if "chatId" not in payload:
             payload = {**payload, "chatId": self._get_chat_id()}

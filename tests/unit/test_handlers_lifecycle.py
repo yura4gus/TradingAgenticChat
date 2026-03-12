@@ -526,3 +526,240 @@ async def test_resolve_chat_id_returns_none_for_unknown(mock_session):
         result = await resolve_chat_id_to_symbol("nonexistent123")
 
     assert result is None
+
+
+# ---------------------------------------------------------------------------
+# send_message fail-closed on asset mismatch (bus-level)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_send_message_blocks_on_asset_mismatch():
+    """send_message must NOT send when request_asset != active asset."""
+    from chat.message_bus import SocketIOMessageBus
+
+    sio_bus = SocketIOMessageBus()
+    mock_sio = AsyncMock()
+    sio_bus.attach_sio(mock_sio)
+
+    btc_cs = CoinSession(symbol="BTC")
+
+    with (
+        patch.object(sio_bus, "_get_sid", return_value="test-sid"),
+        patch.object(sio_bus, "_get_asset_symbol", return_value="BNB"),
+        patch.object(sio_bus, "_get_request_asset", return_value="BTC"),
+        patch("runtime.session.state.get_coin_session", return_value=btc_cs),
+    ):
+        await sio_bus.send_message("BTC dashboard summary text")
+
+    # Message must NOT be sent to the socket (wrong chat)
+    mock_sio.emit.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_send_message_queues_to_correct_coin_session():
+    """Mismatched message should be queued to the correct CoinSession."""
+    from chat.message_bus import SocketIOMessageBus
+
+    sio_bus = SocketIOMessageBus()
+    mock_sio = AsyncMock()
+    sio_bus.attach_sio(mock_sio)
+
+    btc_cs = CoinSession(symbol="BTC")
+
+    with (
+        patch.object(sio_bus, "_get_sid", return_value="test-sid"),
+        patch.object(sio_bus, "_get_asset_symbol", return_value="BNB"),
+        patch.object(sio_bus, "_get_request_asset", return_value="BTC"),
+        patch("runtime.session.state.get_coin_session", return_value=btc_cs),
+    ):
+        await sio_bus.send_message("BTC data here")
+
+    assert len(btc_cs.message_stack) == 1
+    assert btc_cs.message_stack[0]["content"] == "BTC data here"
+    assert btc_cs.message_stack[0]["asset"] == "BTC"
+
+
+@pytest.mark.asyncio
+async def test_send_message_sends_when_asset_matches():
+    """send_message must send normally when request_asset == active asset."""
+    from chat.message_bus import SocketIOMessageBus
+
+    sio_bus = SocketIOMessageBus()
+    mock_sio = AsyncMock()
+    sio_bus.attach_sio(mock_sio)
+
+    with (
+        patch.object(sio_bus, "_get_sid", return_value="test-sid"),
+        patch.object(sio_bus, "_get_asset_symbol", return_value="BTC"),
+        patch.object(sio_bus, "_get_request_asset", return_value="BTC"),
+        patch.object(sio_bus, "_get_chat_id", return_value="abc123def456"),
+    ):
+        await sio_bus.send_message("BTC info")
+
+    # Message SHOULD be sent (asset matches)
+    assert mock_sio.emit.call_count == 1
+    assert mock_sio.emit.call_args[0][0] == "new_message"
+
+
+@pytest.mark.asyncio
+async def test_send_message_sends_when_no_request_asset():
+    """send_message must send when request asset is unknown (general messages)."""
+    from chat.message_bus import SocketIOMessageBus
+
+    sio_bus = SocketIOMessageBus()
+    mock_sio = AsyncMock()
+    sio_bus.attach_sio(mock_sio)
+
+    with (
+        patch.object(sio_bus, "_get_sid", return_value="test-sid"),
+        patch.object(sio_bus, "_get_asset_symbol", return_value="BTC"),
+        patch.object(sio_bus, "_get_request_asset", return_value=""),
+        patch.object(sio_bus, "_get_chat_id", return_value="abc123def456"),
+    ):
+        await sio_bus.send_message("Session not ready")
+
+    # Message SHOULD be sent (no request asset to compare)
+    assert mock_sio.emit.call_count == 1
+
+
+# ---------------------------------------------------------------------------
+# send_state fail-closed on asset mismatch for request events
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_send_state_blocks_process_state_on_mismatch():
+    """send_state must NOT send process_state when assetSymbol != active asset."""
+    from chat.message_bus import SocketIOMessageBus
+
+    sio_bus = SocketIOMessageBus()
+    mock_sio = AsyncMock()
+    sio_bus.attach_sio(mock_sio)
+
+    with (
+        patch.object(sio_bus, "_get_sid", return_value="test-sid"),
+        patch.object(sio_bus, "_get_asset_symbol", return_value="BNB"),
+    ):
+        await sio_bus.send_state({
+            "event": "process_state",
+            "assetSymbol": "BTC",
+            "requestId": "req-1",
+            "status": "in_progress",
+        })
+
+    # State event must NOT be sent (wrong asset)
+    mock_sio.emit.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_send_state_allows_system_events_regardless_of_asset():
+    """System events like hydration_start must always be sent."""
+    from chat.message_bus import SocketIOMessageBus
+
+    sio_bus = SocketIOMessageBus()
+    mock_sio = AsyncMock()
+    sio_bus.attach_sio(mock_sio)
+
+    with (
+        patch.object(sio_bus, "_get_sid", return_value="test-sid"),
+        patch.object(sio_bus, "_get_asset_symbol", return_value="BNB"),
+        patch.object(sio_bus, "_get_chat_id", return_value="abc123def456"),
+    ):
+        await sio_bus.send_state({
+            "event": "hydration_start",
+            "isHydration": True,
+            "assetSymbol": "BTC",
+        })
+
+    # hydration_start is a system event — must be sent even if asset differs
+    assert mock_sio.emit.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_send_state_allows_credits_state_regardless_of_asset():
+    """credits_state must always be sent (not request-specific)."""
+    from chat.message_bus import SocketIOMessageBus
+
+    sio_bus = SocketIOMessageBus()
+    mock_sio = AsyncMock()
+    sio_bus.attach_sio(mock_sio)
+
+    with (
+        patch.object(sio_bus, "_get_sid", return_value="test-sid"),
+        patch.object(sio_bus, "_get_asset_symbol", return_value="BNB"),
+        patch.object(sio_bus, "_get_chat_id", return_value="abc123def456"),
+    ):
+        await sio_bus.send_state({
+            "event": "credits_state",
+            "credits": 100,
+        })
+
+    assert mock_sio.emit.call_count == 1
+
+
+# ---------------------------------------------------------------------------
+# message_stack — CoinSession persistence
+# ---------------------------------------------------------------------------
+
+
+class TestCoinSessionMessageStack:
+    def test_message_stack_append(self):
+        """append_message should add to message_stack."""
+        cs = CoinSession(symbol="BTC")
+        cs.append_message({"content": "hello", "asset": "BTC"})
+        assert len(cs.message_stack) == 1
+        assert cs.message_stack[0]["content"] == "hello"
+
+    def test_message_stack_persists_through_serialization(self):
+        """message_stack should survive to_dict → from_dict round-trip."""
+        cs = CoinSession(symbol="BTC")
+        cs.append_message({"content": "queued msg", "asset": "BTC"})
+
+        data = cs.to_dict()
+        assert len(data["message_stack"]) == 1
+
+        restored = CoinSession.from_dict("BTC", data)
+        assert len(restored.message_stack) == 1
+        assert restored.message_stack[0]["content"] == "queued msg"
+
+    def test_message_stack_empty_on_restore_if_missing(self):
+        """from_dict with no message_stack should default to empty list."""
+        data: dict[str, Any] = {"positions": {}, "trade_setups": {}}
+        restored = CoinSession.from_dict("SOL", data)
+        assert restored.message_stack == []
+
+    def test_message_stack_respects_limit(self):
+        """message_stack should not exceed MAX_MESSAGE_STACK."""
+        cs = CoinSession(symbol="BTC")
+        for i in range(60):
+            cs.append_message({"content": f"msg-{i}", "asset": "BTC"})
+        assert len(cs.message_stack) == cs.MAX_MESSAGE_STACK
+
+
+# ---------------------------------------------------------------------------
+# Hydration replays message_stack
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_full_hydration_replays_message_stack(mock_session, mock_bus):
+    """send_full_hydration should replay queued text messages."""
+    cs = CoinSession(symbol="BTC")
+    cs.append_message({"content": "BTC summary text", "asset": "BTC"})
+    cs.append_message({"content": "BTC analysis", "asset": "BTC"})
+
+    with (
+        patch("chat.handlers.hydration.bus", mock_bus),
+        patch("chat.handlers.state_emitters.session", mock_session),
+        patch("runtime.session.state.get_coin_session", return_value=cs),
+    ):
+        from chat.handlers import send_full_hydration
+
+        count = await send_full_hydration("BTC")
+
+    # 2 messages + hydration_start + hydration_complete state events
+    assert count >= 2
+    assert mock_bus.send_message.call_count == 2
+    # message_stack should be cleared after replay
+    assert cs.message_stack == []

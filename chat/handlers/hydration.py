@@ -69,7 +69,16 @@ async def send_full_hydration(symbol: str) -> int:
         "assetSymbol": symbol,
     })
 
-    # 1. Replay cached widgets from the widget_stack
+    # 1. Replay queued text messages (cross-coin messages blocked by send_message)
+    for msg in cs.message_stack:
+        content = msg.get("content", "")
+        if content:
+            await bus.send_message(content)
+            replayed += 1
+    # Clear after replay — messages are now delivered
+    cs.message_stack = []
+
+    # 2. Replay cached widgets from the widget_stack
     for widget in cs.widget_stack:
         html = widget.get("html", "")
         wtype = widget.get("widget_type", "")
@@ -78,17 +87,17 @@ async def send_full_hydration(symbol: str) -> int:
             await bus.send_widget(html, wtype, wasset)
             replayed += 1
 
-    # 2. Replay state events — only terminal (done/stopped) events
+    # 3. Replay state events — only terminal (done/stopped) events
     replayed += await send_coin_state_replay(symbol)
 
-    # 3. Replay persisted request records (G2: survive compaction)
+    # 4. Replay persisted request records (G2: survive compaction)
     for record in cs.request_records:
         payload = dict(record)
         payload["isHydration"] = True
         await bus.send_state(payload)
         replayed += 1
 
-    # 4. Mark hydration complete
+    # 5. Mark hydration complete
     cs.hydration_state = "full"
     payload = {
         "event": "hydration_complete",

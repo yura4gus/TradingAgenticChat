@@ -169,9 +169,14 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     return map;
   }, [requestRecords, stateEvents, visibleMessages]);
 
-  // P1.3: Move debug logs from render path to useEffect to prevent re-render loops
+  // P1.3: Move debug logs from render path to useEffect to prevent re-render loops.
+  // Ref-based dedup prevents repeated logs even when deps appear to change.
+  const lastLoggedPersistenceRef = useRef("");
   useEffect(() => {
     if (requestRecords.size > 0 || anchoredRecords.size > 0) {
+      const key = `${requestRecords.size}:${anchoredRecords.size}`;
+      if (key === lastLoggedPersistenceRef.current) return;
+      lastLoggedPersistenceRef.current = key;
       remoteLog("persistence-chain", {
         requestRecords: requestRecords.size,
         anchoredRecords: anchoredRecords.size,
@@ -182,8 +187,12 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       });
     }
   }, [requestRecords.size, anchoredRecords.size]);
+  const lastLoggedFlowRef = useRef("");
   useEffect(() => {
     if (processFlow) {
+      const key = `${processFlow.requestId}:${processFlow.overallStatus}`;
+      if (key === lastLoggedFlowRef.current) return;
+      lastLoggedFlowRef.current = key;
       remoteLog("processFlow", {
         requestId: processFlow.requestId,
         status: processFlow.overallStatus,
