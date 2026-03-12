@@ -105,7 +105,13 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   }, [setMessages, setElements, setActions, setTokenCount, setFirstInteraction, setLoading, setSideView, setTasklist]);
 
   // --- Derived state ---
-  const stateEvents = useMemo(() => collectStateEvents(messages), [messages]);
+  const stateEvents = useMemo(() => {
+    const evts = collectStateEvents(messages);
+    if (evts.length > 0) {
+      console.log("[DEBUG] stateEvents:", evts.length, evts.map(e => ({ event: e.event, rid: (e.requestId || "").slice(0, 8), status: e.overallStatus || e.status })));
+    }
+    return evts;
+  }, [messages]);
 
   // Phase 6: Unified runtime state from backend events
   const runtimeState = useRuntimeState(stateEvents, activeToken || "");
@@ -134,6 +140,11 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
   // V2: Process flow state (runtime-driven, replaces traces when available)
   const processFlow = useProcessFlow(stateEvents, activeToken || "", visibleMessages);
+  if (processFlow) {
+    console.log("[DEBUG] processFlow:", { rid: processFlow.requestId?.slice(0, 8), status: processFlow.overallStatus, anchor: processFlow.anchorMessageId?.slice(0, 8), steps: processFlow.completedSteps?.length, activeStep: processFlow.activeStep });
+  } else if (stateEvents.length > 0) {
+    console.log("[DEBUG] processFlow is NULL despite", stateEvents.length, "stateEvents");
+  }
 
   // V2: Request records (completed request trails persisted in chat history)
   const requestRecords = useRequestRecords(stateEvents, activeToken || "");
