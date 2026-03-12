@@ -47,6 +47,11 @@
 | Graceful shutdown (SIGTERM/SIGINT handlers) | `app.py:510-536` | Done |
 | Sticky sessions (nginx ingress cookie affinity) | `deploy/k8s/ingress.yaml` | Done |
 | MCP resilience (circuit breaker + retry per server, 5s timeout) | `integrations/mcp_servers.py` | Done |
+| GitLab CI (lint→test→build→deploy-staging→smoke→deploy-prod→widget) | `.gitlab-ci.yml` | Done |
+| Production runtime validation (requires AUTH_SECRET, DB, Redis) | `chat/runtime_guard.py` | Done |
+| PostgreSQL auto-schema (profiles, credits, history, ledger) | `chat/database.py` | Done |
+| DualWriteMessageBus (Socket.IO + EventStore append) | `chat/message_bus.py` | Done |
+| Credit tiers (FREE→PREMIUM, daily limits, subscription levels) | `credits/manager.py` | Done |
 
 ## Cross-Reference: Technical Debt Audit → Backlog
 
