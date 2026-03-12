@@ -169,24 +169,28 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     return map;
   }, [requestRecords, stateEvents, visibleMessages]);
 
-  // DEBUG: trace persistence chain (logs appear in terminal via Socket.IO)
-  if (requestRecords.size > 0 || anchoredRecords.size > 0) {
-    remoteLog("persistence-chain", {
-      requestRecords: requestRecords.size,
-      anchoredRecords: anchoredRecords.size,
-      anchors: Array.from(anchoredRecords.entries()).map(([msgId, recs]) => ({
-        msgId,
-        recordIds: recs.map(r => r.requestId),
-      })),
-    });
-  }
-  if (processFlow) {
-    remoteLog("processFlow", {
-      requestId: processFlow.requestId,
-      status: processFlow.overallStatus,
-      anchor: processFlow.anchorMessageId,
-    });
-  }
+  // P1.3: Move debug logs from render path to useEffect to prevent re-render loops
+  useEffect(() => {
+    if (requestRecords.size > 0 || anchoredRecords.size > 0) {
+      remoteLog("persistence-chain", {
+        requestRecords: requestRecords.size,
+        anchoredRecords: anchoredRecords.size,
+        anchors: Array.from(anchoredRecords.entries()).map(([msgId, recs]) => ({
+          msgId,
+          recordIds: recs.map(r => r.requestId),
+        })),
+      });
+    }
+  }, [requestRecords.size, anchoredRecords.size]);
+  useEffect(() => {
+    if (processFlow) {
+      remoteLog("processFlow", {
+        requestId: processFlow.requestId,
+        status: processFlow.overallStatus,
+        anchor: processFlow.anchorMessageId,
+      });
+    }
+  }, [processFlow?.requestId, processFlow?.overallStatus]);
 
   // Phase 6: Setup panel state (popup instead of fixed block)
   const [setupPanelOpen, setSetupPanelOpen] = useState(false);

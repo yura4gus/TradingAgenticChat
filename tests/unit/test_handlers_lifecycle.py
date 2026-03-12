@@ -306,14 +306,24 @@ async def test_full_hydration_replays_widgets_and_states(
     assert count >= 2  # at least widget + state event
     # Verify widget was sent
     assert mock_bus.send_widget.call_count >= 1
-    # Verify hydration_complete event was sent
-    hydration_calls = [
-        c
-        for c in mock_bus.send_state.call_args_list
-        if c[0][0].get("event") == "hydration_complete"
+
+    # P1.1: Verify hydration_start event was emitted FIRST
+    state_calls = mock_bus.send_state.call_args_list
+    hydration_start_calls = [
+        c for c in state_calls if c[0][0].get("event") == "hydration_start"
     ]
-    assert len(hydration_calls) == 1
-    assert hydration_calls[0][0][0]["isHydration"] is True
+    assert len(hydration_start_calls) == 1
+    assert hydration_start_calls[0][0][0]["isHydration"] is True
+    assert hydration_start_calls[0][0][0]["assetSymbol"] == "BTC"
+    # hydration_start should be the FIRST state event emitted
+    assert state_calls[0][0][0]["event"] == "hydration_start"
+
+    # Verify hydration_complete event was sent LAST
+    hydration_complete_calls = [
+        c for c in state_calls if c[0][0].get("event") == "hydration_complete"
+    ]
+    assert len(hydration_complete_calls) == 1
+    assert hydration_complete_calls[0][0][0]["isHydration"] is True
 
 
 # ---------------------------------------------------------------------------

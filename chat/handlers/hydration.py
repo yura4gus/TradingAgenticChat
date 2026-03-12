@@ -62,6 +62,13 @@ async def send_full_hydration(symbol: str) -> int:
     cs = get_coin_session(symbol)
     replayed = 0
 
+    # P1.1: Emit hydration_start so frontend can fence old-coin messages
+    await bus.send_state({
+        "event": "hydration_start",
+        "isHydration": True,
+        "assetSymbol": symbol,
+    })
+
     # 1. Replay cached widgets from the widget_stack
     for widget in cs.widget_stack:
         html = widget.get("html", "")

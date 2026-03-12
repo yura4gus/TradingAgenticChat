@@ -44,10 +44,13 @@ export function flattenMessages(
     const widgetHtmlList = widgetHtmlByStepId.get(step.id) ?? [];
     const hasWidget = widgetHtmlList.length > 0;
     const createdAt = step.createdAt ?? new Date().toISOString();
+    // P0.3: Prefer assetSymbol from wire protocol (set by backend message_bus)
     // WDG-1: Ensure every message gets an asset tag — fall back to DEFAULT_ASSET
     // when activeAsset is empty (no tab selected)
+    const wireAsset = String(step.assetSymbol || "").toUpperCase();
     const inferredAsset =
-      String(widgetAssetByStepId.get(step.id) || "").toUpperCase()
+      wireAsset
+      || String(widgetAssetByStepId.get(step.id) || "").toUpperCase()
       || String(userMessageAssetMap[String(step.id)] || "").toUpperCase()
       || fallbackAsset
       || DEFAULT_ASSET;
@@ -97,6 +100,11 @@ export function flattenMessages(
 
   return result;
 }
+
+// P1.3: Cache previous result to return stable reference when content hasn't changed.
+// This prevents downstream useMemo/useEffect from re-triggering on every message append.
+let _prevStateEventsKey = "";
+let _prevStateEvents: StateEvent[] = [];
 
 export function collectStateEvents(steps: any[]): StateEvent[] {
   const events: StateEvent[] = [];
@@ -152,6 +160,16 @@ export function collectStateEvents(steps: any[]): StateEvent[] {
   };
 
   walk(steps || []);
+
+  // P1.3: Return stable reference if content hasn't changed
+  const key = events.length + ":" + (events.length > 0
+    ? (events[events.length - 1].requestId || "") + ":" + (events[events.length - 1].event || "") + ":" + (events[events.length - 1].status || "")
+    : "");
+  if (key === _prevStateEventsKey && events.length === _prevStateEvents.length) {
+    return _prevStateEvents;
+  }
+  _prevStateEventsKey = key;
+  _prevStateEvents = events;
   return events;
 }
 
