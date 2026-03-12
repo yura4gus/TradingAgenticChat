@@ -1,7 +1,7 @@
 # Database Architecture Design: RateXAI Financial Chat Platform
 
-> **Date:** 2026-03-12 | **Status:** Final research + recommendation
-> **Context:** Evolving financial AI chat with 5-10+ LLM providers, DeFi/wallet integration, knowledge graphs
+> **Date:** 2026-03-12 | **Status:** Final research + recommendation (v2 — data pipeline layer added)
+> **Context:** Evolving financial AI chat with 5-10+ LLM providers, DeFi/wallet integration, knowledge graphs, Iceberg/Spark/Kafka data infrastructure
 
 ---
 
@@ -21,9 +21,56 @@ LibreChat chose MongoDB for `Schema.Types.Mixed` flexibility. But:
 ### Architecture Evolution Path
 
 ```
-Phase 1 (NOW):     PostgreSQL (source of truth) + Redis (sessions, cache, locks)
-Phase 2 (Graphiti): + Neo4j (episodic memory, knowledge graph)
-Phase 3 (Scale):    + TimescaleDB extension (analytics, no new DB)
+Phase 1 (NOW):      PostgreSQL (chat/state) + Redis (sessions, cache, locks)
+Phase 2 (Pipeline): + Kafka Connect sink → PostgreSQL (market data, metrics)
+                    + Redis hot cache for real-time prices via Kafka Streams
+Phase 3 (Graphiti): + Neo4j (episodic memory, knowledge graph)
+Phase 4 (Scale):    + TimescaleDB extension (analytics, no new DB)
+```
+
+### Full System Architecture
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    RateXAI Data Platform                     │
+│                                                             │
+│  Iceberg (Data Lake)          Spark (Processing)            │
+│  ├─ OHLCV history             ├─ TA indicator computation   │
+│  ├─ On-chain archives         ├─ Pattern detection (batch)  │
+│  ├─ Social/news archives      ├─ Holder analysis            │
+│  ├─ Holder snapshots          ├─ LLM-ready summary gen      │
+│  └─ Blogger/influencer data   └─ Backtesting                │
+│                                                             │
+│                    Kafka (Streaming Hub)                     │
+│  ├─ market.prices.*           ├─ social.trends.*            │
+│  ├─ market.ohlcv.*            ├─ social.news.*              │
+│  ├─ market.orderbook.*        ├─ social.influencers.*       │
+│  ├─ onchain.transactions.*    ├─ ta.indicators.*            │
+│  ├─ onchain.holders.*         ├─ ta.patterns.*              │
+│  ├─ onchain.whale.*           ├─ ta.levels.*                │
+│  ├─ execution.orders.*        ├─ chat.events.*              │
+│  └─ execution.positions.*     └─ chat.llm_usage.*           │
+└────────────────┬────────────────────────────────────────────┘
+                 │
+    ┌────────────┼────────────────────┐
+    │            │                    │
+    ▼            ▼                    ▼
+┌────────┐ ┌─────────┐        ┌──────────────┐
+│ Redis  │ │PostgreSQL│        │ Chat Service │
+│(hot)   │ │(warm)    │        │              │
+│        │ │          │◄───────┤ MCP Providers│
+│Prices  │ │Summaries │        │ LLM Pipeline │
+│OB ticks│ │Metrics   │        │ Agents       │
+│Sessions│ │Messages  │        │ Widgets      │
+│Locks   │ │LLM logs  │        └──────┬───────┘
+└────────┘ │Snapshots │               │
+           └──────────┘               ▼
+                                ┌──────────┐
+                                │  Neo4j   │
+                                │(planned) │
+                                │Episodic  │
+                                │Memory    │
+                                └──────────┘
 ```
 
 ### JSONB Performance Rules
@@ -340,6 +387,469 @@ CREATE TABLE user_profiles (
 
 Existing `chat_credit_ledger` is well-designed — append-only with balance_before/balance_after. No changes needed.
 
+### 3.9 LLM-Ready Summaries (Spark → PostgreSQL)
+
+```sql
+CREATE TABLE llm_summaries (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    asset           TEXT NOT NULL,
+    summary_type    TEXT NOT NULL,                 -- "technical", "onchain", "social",
+                                                   -- "holders", "influencers", "news",
+                                                   -- "liquidity", "patterns"
+    timeframe       TEXT DEFAULT '',               -- "1h", "4h", "1d", "7d"
+
+    -- Pre-computed LLM-ready content
+    summary_text    TEXT NOT NULL,                  -- Prose summary (~100-200 tokens)
+    structured_data JSONB DEFAULT '{}',            -- Structured metrics for widget generation
+    key_metrics     JSONB DEFAULT '{}',            -- Top-level numbers: {price, change_24h, volume, etc.}
+
+    -- Source tracking
+    data_source     TEXT DEFAULT '',               -- "spark_batch", "kafka_stream", "mcp_live"
+    source_topics   TEXT[] DEFAULT '{}',           -- Kafka topics that fed this summary
+    data_freshness  TEXT DEFAULT 'unknown',        -- "real-time", "5m", "1h", "daily"
+    records_analyzed INTEGER DEFAULT 0,            -- How many raw records went into this
+
+    -- Validity
+    valid_from      TIMESTAMPTZ DEFAULT NOW(),
+    valid_until     TIMESTAMPTZ,                   -- NULL = until replaced
+    is_current      BOOLEAN DEFAULT TRUE,          -- Fast filter for latest
+
+    created_at      TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_summary_current ON llm_summaries(asset, summary_type, is_current)
+    WHERE is_current = TRUE;
+CREATE INDEX idx_summary_type ON llm_summaries(summary_type, asset, created_at DESC);
+```
+
+**Why this table is critical:**
+
+A structured TA summary is ~100 tokens. Raw OHLCV candles for the same period = ~15,000 tokens. Pre-computing "LLM-ready" summaries via Spark batch jobs saves 99% of context window budget.
+
+**Summary types and what they contain:**
+
+| `summary_type` | Source | Freshness | `summary_text` example |
+|----------------|--------|-----------|----------------------|
+| `technical` | Spark → OHLCV | hourly | "BTC on 4H: RSI 62 rising, MACD bullish cross 2h ago, price testing 52,400 resistance (3 touches). EMA20 at 51,800 acting as dynamic support." |
+| `onchain` | Kafka → on-chain | 5min | "BTC net exchange outflow: -2,340 BTC in 24h (bullish). Whale wallets (>1000 BTC) accumulated 1,200 BTC. Active addresses up 12% WoW." |
+| `social` | Spark → social APIs | hourly | "BTC social sentiment: 72/100 (greed zone). Trending topics: ETF flows, halving. Crypto Twitter mentions up 34% in 24h." |
+| `holders` | Spark → on-chain | daily | "BTC holder distribution: Top 100 wallets hold 15.3% supply (-0.2% WoW). Retail wallets (<1 BTC) increased 0.8% MoM." |
+| `influencers` | Spark → social | 4h | "Top 5 influencer calls on BTC: 3 bullish (targets 55k-58k), 1 neutral, 1 bearish (retest 48k). Average follower-weighted sentiment: 68/100." |
+| `news` | Kafka → news APIs | 15min | "Key BTC news (24h): SEC ETF approval volume record ($2.1B), MicroStrategy bought 5,000 BTC, Binance reserve proof updated." |
+| `liquidity` | Kafka → DEX/CEX | 5min | "BTC liquidity: Binance spot bid depth $45M within 2%. Liquidation clusters: $51,200 (shorts, $120M), $53,800 (longs, $85M)." |
+| `patterns` | Spark → TA engine | hourly | "BTC patterns detected: Ascending triangle on 4H (68% bullish probability), Bull flag on 1H (forming, needs breakout above 52,600)." |
+
+### 3.10 Technical Analysis Data (Spark → PostgreSQL)
+
+```sql
+CREATE TABLE ta_indicators (
+    id              BIGSERIAL PRIMARY KEY,
+    asset           TEXT NOT NULL,
+    timeframe       TEXT NOT NULL,                 -- "1m", "5m", "15m", "1h", "4h", "1d"
+
+    -- Core indicators (strict columns — queried frequently)
+    price           NUMERIC(18,8) NOT NULL,
+    rsi             NUMERIC(8,4),
+    macd            NUMERIC(18,8),
+    macd_signal     NUMERIC(18,8),
+    macd_histogram  NUMERIC(18,8),
+    ema_20          NUMERIC(18,8),
+    ema_50          NUMERIC(18,8),
+    ema_200         NUMERIC(18,8),
+    bb_upper        NUMERIC(18,8),                -- Bollinger Band
+    bb_lower        NUMERIC(18,8),
+    atr             NUMERIC(18,8),                -- Average True Range
+    volume          NUMERIC(24,8),
+    volume_sma_20   NUMERIC(24,8),
+
+    -- Additional indicators (JSONB — varies by strategy)
+    extra_indicators JSONB DEFAULT '{}',          -- {stoch_rsi, adx, obv, vwap, ichimoku, etc.}
+
+    -- Signals
+    overall_signal  TEXT DEFAULT 'neutral',        -- strong_buy|buy|neutral|sell|strong_sell
+    buy_signals     INTEGER DEFAULT 0,
+    sell_signals    INTEGER DEFAULT 0,
+
+    computed_at     TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_ta_asset_tf ON ta_indicators(asset, timeframe, computed_at DESC);
+
+-- Partition by timeframe for efficient queries
+-- (or use TimescaleDB hypertable when volume warrants it)
+```
+
+### 3.11 Detected Patterns (Spark TA Engine → PostgreSQL)
+
+```sql
+CREATE TABLE ta_patterns (
+    id              BIGSERIAL PRIMARY KEY,
+    asset           TEXT NOT NULL,
+    timeframe       TEXT NOT NULL,
+
+    -- Pattern info
+    pattern_name    TEXT NOT NULL,                 -- "ascending_triangle", "head_shoulders",
+                                                   -- "bull_flag", "double_bottom", etc.
+    pattern_type    TEXT NOT NULL,                 -- "bullish", "bearish", "neutral"
+    confidence      NUMERIC(5,2),                 -- 0-100 (algorithmic confidence)
+    probability     NUMERIC(5,2),                 -- Historical success rate
+
+    -- Price context
+    formation_start TIMESTAMPTZ,
+    formation_end   TIMESTAMPTZ,
+    key_price       NUMERIC(18,8),                -- Breakout/breakdown level
+    target_price    NUMERIC(18,8),                -- Projected target
+    stop_price      NUMERIC(18,8),                -- Invalidation level
+
+    -- Status
+    status          TEXT DEFAULT 'forming',        -- forming, confirmed, invalidated, completed
+    outcome         TEXT,                          -- hit_target, stopped_out, expired
+
+    -- Source
+    detected_by     TEXT DEFAULT 'spark',          -- "spark", "llm", "manual"
+    detection_data  JSONB DEFAULT '{}',            -- Raw detection parameters
+
+    created_at      TIMESTAMPTZ DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_pattern_asset ON ta_patterns(asset, status, created_at DESC);
+CREATE INDEX idx_pattern_type ON ta_patterns(pattern_type, asset);
+```
+
+### 3.12 Support/Resistance Levels (Computed)
+
+```sql
+CREATE TABLE price_levels (
+    id              BIGSERIAL PRIMARY KEY,
+    asset           TEXT NOT NULL,
+    timeframe       TEXT NOT NULL,
+
+    price           NUMERIC(18,8) NOT NULL,
+    level_type      TEXT NOT NULL,                 -- "support", "resistance", "pivot"
+    strength        INTEGER DEFAULT 1,             -- 1-5 (touch count based)
+    touches         INTEGER DEFAULT 1,
+    source          TEXT DEFAULT 'algorithmic',    -- "algorithmic", "fibonacci", "volume_profile",
+                                                   -- "psychological", "liquidation_cluster"
+
+    -- Validity
+    first_seen      TIMESTAMPTZ DEFAULT NOW(),
+    last_tested     TIMESTAMPTZ,
+    is_active       BOOLEAN DEFAULT TRUE,
+    broken_at       TIMESTAMPTZ,
+
+    metadata        JSONB DEFAULT '{}',            -- {fib_level, volume_node_size, etc.}
+
+    created_at      TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_levels_active ON price_levels(asset, is_active, price)
+    WHERE is_active = TRUE;
+```
+
+---
+
+## 4. Data Pipeline Integration (Kafka → Chat Service)
+
+### 4.1 Design Principle: Chat Service NEVER Consumes Kafka Directly
+
+```
+WRONG:  Kafka → Chat Service (Kafka consumer)
+RIGHT:  Kafka → Redis/PostgreSQL → MCP Providers → LLM
+```
+
+**Why:** The chat service is a request-driven WebSocket application. Adding a Kafka consumer makes it stateful, complicates scaling, and mixes concerns. Instead:
+
+- **Kafka Streams** or **Kafka Connect JDBC Sink** writes to Redis/PostgreSQL
+- **MCP providers** read from Redis/PostgreSQL on-demand per LLM request
+- **Chat service publishes** to Kafka for analytics (user queries, AI responses, LLM usage)
+
+### 4.2 Data Freshness Tiers
+
+| Tier | Latency | Source → Destination | Data Types | Access Pattern |
+|------|---------|---------------------|------------|---------------|
+| **T1 Real-time** | < 1s | Kafka Streams → Redis | Price ticks, order book, liquidations | Redis GET by key |
+| **T2 Near-RT** | 1-60s | Kafka Connect → PostgreSQL | News events, social sentiment, funding rates | SQL query |
+| **T3 Batch** | hourly/daily | Spark → Iceberg → PostgreSQL | TA indicators, patterns, holder analysis, influencer scores | SQL via `llm_summaries` |
+
+### 4.3 Kafka Topics for Chat Integration (~25 topics)
+
+```
+# Market data (T1: real-time → Redis)
+market.prices.{asset}              # Price ticks
+market.orderbook.{asset}           # Order book snapshots
+market.liquidations.{asset}        # Liquidation events
+
+# Market data (T2: near-RT → PostgreSQL)
+market.ohlcv.{asset}.{timeframe}   # Aggregated candles
+market.funding.{asset}             # Funding rates
+
+# On-chain (T2-T3)
+onchain.transactions.{chain}       # Significant transactions
+onchain.holders.{asset}            # Holder distribution changes
+onchain.whale.{asset}              # Whale movement alerts
+onchain.defi.{protocol}            # DeFi position changes
+
+# Social & News (T2)
+social.sentiment.{asset}           # Aggregated sentiment scores
+social.news.{asset}                # News events
+social.trends.global               # Trending topics
+social.influencers.{asset}         # Influencer activity
+
+# Technical Analysis (T3: Spark → PostgreSQL)
+ta.indicators.{asset}.{timeframe}  # Computed indicators
+ta.patterns.{asset}                # Detected chart patterns
+ta.levels.{asset}                  # Support/resistance levels
+
+# Execution (T1: → Financial Layer → Chat)
+execution.orders.{user_id}         # Order fills, cancels
+execution.positions.{user_id}      # Position updates
+
+# Chat (published BY chat service)
+chat.events.messages               # User queries + AI responses (for analytics)
+chat.events.llm_usage              # LLM call metrics
+chat.events.tool_calls             # MCP tool usage
+```
+
+**Schema Registry:** Use Protobuf with Confluent Schema Registry for all topics (not Avro — better backward compatibility, smaller payloads for financial data).
+
+### 4.4 How MCP Providers Consume Data
+
+Current MCP providers (`mcp_bus/`) call external HTTP APIs. With the Kafka pipeline, they shift to reading pre-computed data:
+
+```python
+# BEFORE: MCP provider calls external API
+class TechnicalProvider:
+    async def get_indicators(self, asset, timeframe):
+        response = await self._http.get(f"{MARKET_DATA_URL}/indicators/{asset}")
+        return parse_indicators(response)
+
+# AFTER: MCP provider reads from PostgreSQL/Redis
+class TechnicalProvider:
+    async def get_indicators(self, asset, timeframe):
+        # T1: Real-time price from Redis (written by Kafka Streams)
+        price = await redis.get(f"price:{asset}")
+
+        # T3: Pre-computed indicators from PostgreSQL (written by Spark via Kafka Connect)
+        row = await db.fetchrow("""
+            SELECT * FROM ta_indicators
+            WHERE asset = $1 AND timeframe = $2
+            ORDER BY computed_at DESC LIMIT 1
+        """, asset, timeframe)
+
+        # T3: Pre-computed LLM summary from PostgreSQL
+        summary = await db.fetchrow("""
+            SELECT summary_text, structured_data FROM llm_summaries
+            WHERE asset = $1 AND summary_type = 'technical'
+            AND is_current = TRUE
+        """, asset)
+
+        return IndicatorsCard.from_db(price, row, summary)
+```
+
+### 4.5 LLM Context Assembly (Token Budget Management)
+
+**Problem:** Raw data is too large for LLM context. 100 candles × 6 fields = ~600 numbers = ~2,400 tokens. Full on-chain data = ~5,000 tokens. Social data = ~3,000 tokens. Total exceeds most context budgets.
+
+**Solution:** Tiered retrieval with pre-computed summaries.
+
+```python
+async def build_llm_context(asset: str, user_id: str, token_budget: int = 8000) -> str:
+    """Assemble LLM context within token budget."""
+    context_parts = []
+    tokens_used = 0
+
+    # ALWAYS included (~500 tokens)
+    profile = await db.load_profile(user_id)
+    context_parts.append(format_profile(profile))
+    tokens_used += 500
+
+    # ALWAYS included: LLM-ready summaries (~100 tokens each)
+    for summary_type in ["technical", "onchain", "social", "news"]:
+        summary = await get_current_summary(asset, summary_type)
+        if summary:
+            context_parts.append(summary.summary_text)
+            tokens_used += 120
+
+    # IF budget allows: detailed indicators (~300 tokens)
+    if tokens_used + 300 < token_budget:
+        indicators = await get_latest_indicators(asset, "4h")
+        context_parts.append(format_indicators_prose(indicators))
+        tokens_used += 300
+
+    # IF budget allows: detected patterns (~200 tokens)
+    if tokens_used + 200 < token_budget:
+        patterns = await get_active_patterns(asset)
+        context_parts.append(format_patterns_prose(patterns))
+        tokens_used += 200
+
+    # IF budget allows: S/R levels (~150 tokens)
+    if tokens_used + 150 < token_budget:
+        levels = await get_active_levels(asset)
+        context_parts.append(format_levels_prose(levels))
+        tokens_used += 150
+
+    # IF budget allows: wallet/portfolio (~200 tokens)
+    if tokens_used + 200 < token_budget:
+        wallet = await get_latest_wallet(user_id)
+        if wallet:
+            context_parts.append(format_wallet_prose(wallet))
+            tokens_used += 200
+
+    # IF budget allows: influencer signals (~150 tokens)
+    if tokens_used + 150 < token_budget:
+        influencers = await get_current_summary(asset, "influencers")
+        if influencers:
+            context_parts.append(influencers.summary_text)
+            tokens_used += 150
+
+    return "\n\n".join(context_parts)
+```
+
+### 4.6 Pattern Recognition: Hybrid Architecture
+
+**Principle:** Spark detects patterns deterministically. LLM interprets confluence.
+
+```
+Spark (Batch, hourly):
+  ├─ OHLCV → Compute RSI, MACD, EMA, BB, ATR, OBV, VWAP
+  ├─ Swing high/low detection → S/R levels
+  ├─ Candlestick pattern recognition (hammer, engulfing, doji, etc.)
+  ├─ Chart pattern detection (triangles, flags, H&S, double top/bottom)
+  ├─ Volume profile analysis → key price nodes
+  └─ Write results to: ta_indicators, ta_patterns, price_levels tables
+
+LLM (On-demand, per request):
+  ├─ Reads pre-computed indicators + patterns + levels from PostgreSQL
+  ├─ Analyzes CONFLUENCE (multiple signals agreeing)
+  ├─ Generates natural language interpretation
+  ├─ Evaluates against user's trading style and risk profile
+  └─ Produces: widget data + text analysis + trade setup recommendation
+```
+
+**Why NOT let LLM compute from raw OHLCV:**
+- LLM hallucinates numerical computations (RSI, MACD values are unreliable)
+- 100 candles = 2,400 tokens wasted on data that could be 100-token summary
+- Deterministic algorithms are faster, cheaper, and reproducible
+- LLM adds value in interpretation, not computation
+
+### 4.7 Chat Service → Kafka (Publishing)
+
+The chat service publishes events TO Kafka for analytics and audit:
+
+```python
+# After each user message + AI response
+await kafka_producer.send("chat.events.messages", {
+    "conversation_id": conversation_id,
+    "user_id": user_id,
+    "asset": asset,
+    "message_role": "user",
+    "message_length": len(text),
+    "command_type": resolved_command,
+    "timestamp": now_iso()
+})
+
+# After each LLM call
+await kafka_producer.send("chat.events.llm_usage", {
+    "provider": provider,
+    "model": model,
+    "prompt_tokens": usage.prompt_tokens,
+    "completion_tokens": usage.completion_tokens,
+    "latency_ms": latency,
+    "context": "message",  # or "widget_data", "summary"
+    "timestamp": now_iso()
+})
+```
+
+These topics feed Spark analytics jobs for dashboard/reporting. The chat service does NOT need to read them back.
+
+### 4.8 MCP Tool Catalog for LLM
+
+The LLM needs to know what data is available and how to request it. Define a tool catalog in the system prompt:
+
+```python
+TOOL_CATALOG = [
+    {
+        "name": "get_technical_analysis",
+        "description": "Get computed technical indicators and detected chart patterns",
+        "freshness": "hourly (Spark batch)",
+        "latency": "< 50ms (PostgreSQL)",
+        "params": {"asset": "str", "timeframe": "str"}
+    },
+    {
+        "name": "get_price_levels",
+        "description": "Get active support/resistance levels with touch counts",
+        "freshness": "hourly (Spark batch)",
+        "latency": "< 50ms",
+        "params": {"asset": "str"}
+    },
+    {
+        "name": "get_realtime_price",
+        "description": "Get current price and 24h change",
+        "freshness": "real-time (< 1s via Kafka → Redis)",
+        "latency": "< 5ms (Redis)",
+        "params": {"asset": "str"}
+    },
+    {
+        "name": "get_holder_analysis",
+        "description": "Get holder distribution, whale movements, supply breakdown",
+        "freshness": "daily (Spark batch from Iceberg)",
+        "latency": "< 50ms",
+        "params": {"asset": "str"}
+    },
+    {
+        "name": "get_social_sentiment",
+        "description": "Get social media sentiment, trending topics, influencer signals",
+        "freshness": "hourly (Spark batch)",
+        "latency": "< 50ms",
+        "params": {"asset": "str"}
+    },
+    {
+        "name": "get_news_events",
+        "description": "Get recent news events and catalysts",
+        "freshness": "15min (Kafka → PostgreSQL)",
+        "latency": "< 50ms",
+        "params": {"asset": "str", "hours": "int"}
+    },
+    {
+        "name": "get_liquidity_map",
+        "description": "Get order book depth, liquidation clusters, DEX liquidity",
+        "freshness": "5min (Kafka → Redis/PostgreSQL)",
+        "latency": "< 20ms",
+        "params": {"asset": "str"}
+    },
+    {
+        "name": "get_wallet_state",
+        "description": "Get user's wallet balances, DeFi positions, portfolio value",
+        "freshness": "on-demand (blockchain query)",
+        "latency": "< 2s",
+        "params": {"user_id": "str", "chain": "str?"}
+    },
+    {
+        "name": "query_iceberg",
+        "description": "Run analytical query on historical data lake (OHLCV history, on-chain archives). Use for deep dives only.",
+        "freshness": "historical (Iceberg via Spark SQL)",
+        "latency": "2-10s",
+        "params": {"query": "str", "asset": "str", "date_range": "str"}
+    }
+]
+```
+
+**Freshness and latency metadata** helps the LLM pick the fastest path and set user expectations.
+
+### 4.9 Build Order for Data Pipeline Integration
+
+| Phase | What | How |
+|-------|------|-----|
+| **Phase 1** (now) | Redis hot cache for prices | Kafka Streams app writes `price:{asset}` to Redis with 2-5s TTL |
+| **Phase 1** (now) | `llm_summaries` table | Spark batch jobs compute and write summaries hourly |
+| **Phase 2** | Kafka Connect JDBC Sink | Sink news, sentiment, indicators to PostgreSQL tables |
+| **Phase 2** | `ta_indicators` + `ta_patterns` + `price_levels` tables | Spark TA engine writes computed results |
+| **Phase 3** | MCP providers read from PG/Redis | Replace HTTP API calls with local DB reads |
+| **Phase 3** | Chat → Kafka publishing | Chat service publishes events for analytics |
+| **Phase 4** | Neo4j episodic memory | Trade outcomes, user preference patterns |
+| **Phase 4** | Iceberg deep-dive tool | LLM can query historical data lake via Spark SQL |
+
 ---
 
 ## 4. Query Patterns
@@ -421,6 +931,44 @@ WHERE conversation_id = $1 ORDER BY created_at DESC LIMIT 20;
 SELECT * FROM context_snapshots WHERE id = $1;
 ```
 
+### 4.4 Data Pipeline Queries (new tables)
+
+```sql
+-- Get current LLM-ready summary for asset (most common, <5ms)
+SELECT summary_text, structured_data, key_metrics, data_freshness
+FROM llm_summaries
+WHERE asset = $1 AND summary_type = $2 AND is_current = TRUE;
+
+-- Get latest indicators
+SELECT * FROM ta_indicators
+WHERE asset = $1 AND timeframe = $2
+ORDER BY computed_at DESC LIMIT 1;
+
+-- Get active patterns
+SELECT pattern_name, pattern_type, confidence, probability,
+       key_price, target_price, stop_price, status
+FROM ta_patterns
+WHERE asset = $1 AND status IN ('forming', 'confirmed')
+ORDER BY confidence DESC;
+
+-- Get active S/R levels
+SELECT price, level_type, strength, touches, source
+FROM price_levels
+WHERE asset = $1 AND is_active = TRUE
+ORDER BY ABS(price - $2) ASC  -- $2 = current price, nearest first
+LIMIT 10;
+
+-- Historical pattern performance (for backtesting context)
+SELECT pattern_name, pattern_type,
+       COUNT(*) as total,
+       COUNT(*) FILTER (WHERE outcome = 'hit_target') as winners,
+       ROUND(100.0 * COUNT(*) FILTER (WHERE outcome = 'hit_target') / COUNT(*), 1) as win_rate
+FROM ta_patterns
+WHERE asset = $1 AND status = 'completed'
+GROUP BY pattern_name, pattern_type
+ORDER BY win_rate DESC;
+```
+
 ### 4.4 Legacy Integration Queries
 
 ```sql
@@ -477,9 +1025,13 @@ alembic/versions/002_add_wallet_snapshots.py
 | **P0** | `conversations` | Foundation for message persistence |
 | **P0** | `messages` | Fixes the core bug (history not saved) |
 | **P0** | `llm_transactions` | LLM cost tracking, debugging |
+| **P1** | `llm_summaries` | Pre-computed data for LLM context (Spark → PG) |
 | **P1** | `context_snapshots` | Audit trail for AI decisions |
 | **P1** | `tool_calls` | MCP provider observability |
 | **P1** | `user_profiles` (updated) | Replace JSONB blob with structured fields |
+| **P2** | `ta_indicators` | Computed TA data from Spark |
+| **P2** | `ta_patterns` | Detected chart patterns from Spark |
+| **P2** | `price_levels` | S/R levels (algorithmic + volume profile) |
 | **P2** | `wallet_snapshots` | When wallet integration starts |
 | **P2** | Full-text search indexes | When search feature is built |
 
@@ -527,3 +1079,19 @@ Promote a JSONB field to a dedicated column when:
 - Phase 1: Direct PostgreSQL queries on `llm_transactions` + `messages`
 - Phase 2: TimescaleDB hypertable for `llm_transactions` (time-series optimization, still PostgreSQL)
 - Phase 3: ClickHouse if query volume warrants it (unlikely before 100M+ rows)
+
+### RateXAI Data Pipeline (Iceberg + Spark + Kafka)
+- **Iceberg** stores raw data (OHLCV history, on-chain archives, social data, influencer data)
+- **Spark** processes and computes (TA indicators, patterns, holder analysis, LLM summaries)
+- **Kafka** streams real-time data (prices, news, transactions, execution events)
+- **Chat service reads** from PostgreSQL/Redis (never directly from Kafka)
+- **Chat service publishes** to Kafka for analytics (`chat.events.*` topics)
+- **Protobuf + Schema Registry** for all Kafka topic schemas
+- **MCP providers** are the abstraction layer between data pipeline and LLM
+
+### Data Flow Summary
+```
+Iceberg → Spark (batch) → Kafka → Kafka Connect JDBC Sink → PostgreSQL → MCP → LLM
+Kafka (real-time) → Kafka Streams → Redis → MCP → LLM
+Chat Service → Kafka (chat.events.*) → Spark (analytics) → Iceberg (archive)
+```
