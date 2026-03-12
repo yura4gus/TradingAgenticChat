@@ -349,16 +349,22 @@
   &:hover { color: $base-weak; }
 }
 
-// #1: Done state — static, no live/active animations
-.rx-process-flow--done {
+// #1: Terminal states — static, no live/active animations
+.rx-process-flow--done,
+.rx-process-flow--failed,
+.rx-process-flow--stopped {
   opacity: 0.85;
 
   .rx-process-flow__dot,
   .rx-process-flow__step-mark,
-  .rx-process-flow__step-label,
-  .rx-process-flow__live-dot {
+  .rx-process-flow__step-label {
     animation: none !important;
     -webkit-text-fill-color: initial;
+  }
+
+  // Completely hide live dot after completion — not just stop animation
+  .rx-process-flow__live-dot {
+    display: none !important;
   }
 
   .rx-process-flow__step-label {

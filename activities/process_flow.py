@@ -206,6 +206,16 @@ async def process_flow(
         task_header=task_header,
     )
 
+    # Register request as active so the completion gate in
+    # emit_process_step_event() allows active events through.
+    resolved = (asset_symbol or "").upper()
+    if resolved and request_id:
+        from runtime.session.state import get_coin_session
+
+        cs = get_coin_session(resolved)
+        if cs.active_request_id is None or cs.completion_state == "done":
+            cs.start_request(request_id)
+
     with request_source_tracker(request_id) as tracker:
         emitter = FlowEmitter(flow, source_tracker=tracker)
 

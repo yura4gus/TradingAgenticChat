@@ -46,10 +46,30 @@ class MockScenarios:
 
     asset: str = DEFAULT_ASSET_SYMBOL
 
+    def _live_price(self) -> float:
+        """Try to get live price from session snapshot; return 0 if unavailable."""
+        try:
+            from runtime.session.adapter import session
+
+            snapshot = session.get("last_snapshot")
+            if snapshot is not None:
+                technical = getattr(snapshot, "technical", None) or (
+                    snapshot if isinstance(snapshot, dict) else {}
+                )
+                if isinstance(technical, dict):
+                    p = technical.get("price", 0)
+                    if p and float(p) > 0:
+                        return float(p)
+        except Exception:
+            pass
+        return 0
+
     def trade_plan(self) -> TradePlan:
         """Generate a realistic trade plan for the asset."""
-        prices = {"BTC": 68000, "ETH": 3250, "SOL": 142, "BNB": 620, "ARB": 1.2}
-        price = prices.get(self.asset, 100)
+        price = self._live_price()
+        if not price:
+            _fallback = {"BTC": 68000, "ETH": 3250, "SOL": 142, "BNB": 620, "ARB": 1.2}
+            price = _fallback.get(self.asset, 100)
 
         return TradePlan(
             plan_id=str(uuid.uuid4()),
@@ -357,9 +377,11 @@ class MockScenarios:
         )
 
     def idea_data(self) -> IdeaData:
-        """Generate a trade idea card."""
-        prices = {"BTC": 68000, "ETH": 3250, "SOL": 142, "BNB": 620, "ARB": 1.2}
-        price = prices.get(self.asset, 100)
+        """Generate a trade idea card using live price when available."""
+        price = self._live_price()
+        if not price:
+            _fallback = {"BTC": 68000, "ETH": 3250, "SOL": 142, "BNB": 620, "ARB": 1.2}
+            price = _fallback.get(self.asset, 100)
 
         return IdeaData(
             asset=self.asset,
@@ -378,9 +400,11 @@ class MockScenarios:
         )
 
     def orders_status(self) -> OrdersStatusData:
-        """Generate orders status data."""
-        prices = {"BTC": 68000, "ETH": 3250, "SOL": 142, "BNB": 620, "ARB": 1.2}
-        price = prices.get(self.asset, 100)
+        """Generate orders status data using live price when available."""
+        price = self._live_price()
+        if not price:
+            _fallback = {"BTC": 68000, "ETH": 3250, "SOL": 142, "BNB": 620, "ARB": 1.2}
+            price = _fallback.get(self.asset, 100)
 
         return OrdersStatusData(
             asset=self.asset,
