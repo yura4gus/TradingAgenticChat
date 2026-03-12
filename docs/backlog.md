@@ -38,6 +38,15 @@
 | Graceful degradation (MCP→demo, DB→memory, LLM→demo) | `integrations/resilience.py`, `mock/scenarios.py` | Done |
 | 15 chat commands, 5 agent personas, 30 widget types | `chat/`, `agents/`, `widgets/` | Done |
 | 8 MCP providers | `mcp_bus/` | Done |
+| Kubernetes manifests (deployment, service, ingress, HPA, configmap, secrets) | `deploy/k8s/` | Done |
+| Health checks (`/health` + `/health/ready` with Redis/MCP/LLM checks) | `app.py` | Done |
+| Rate limiting (sliding window, Memory + Redis backends) | `runtime/session/state.py`, `chat/storage.py` | Done |
+| JWT auth (HMAC-SHA256, 24h TTL, per-connect + per-message) | `chat/auth.py`, `app.py` | Done |
+| CORS configurable via `CORS_ALLOWED_ORIGINS` env | `app.py` | Done |
+| Input validation (10KB max, empty rejection, idempotency) | `app.py` | Done |
+| Graceful shutdown (SIGTERM/SIGINT handlers) | `app.py:510-536` | Done |
+| Sticky sessions (nginx ingress cookie affinity) | `deploy/k8s/ingress.yaml` | Done |
+| MCP resilience (circuit breaker + retry per server, 5s timeout) | `integrations/mcp_servers.py` | Done |
 
 ## Cross-Reference: Technical Debt Audit → Backlog
 
@@ -45,11 +54,11 @@
 
 | Audit Finding | Severity | Backlog Task | Phase |
 |---|---|---|---|
-| Missing auth/authorization on endpoints + Socket.IO | CRITICAL | SEC-001 (rate limiting) + FEAT-004 (RBAC) | 1 + 6 |
+| Missing auth/authorization on endpoints + Socket.IO | CRITICAL | **Partially done** (JWT auth exists). SEC-001 (extend rate limits) + FEAT-004 (RBAC) | 1 + 6 |
 | 45% modules zero test coverage (incl. financial execution) | CRITICAL | FE-003 (E2E) + increase unit coverage | 5 |
 | ChatView.tsx 756-line monolith | CRITICAL | FE-002 (component architecture) | 5 |
 | In-memory session state (won't survive restart) | CRITICAL | ARCH-007 (PostgreSQL EventStore) | 3 |
-| No staging environment | CRITICAL | SEC-003 (Docker prod config) | 1 |
+| No staging environment | CRITICAL | SEC-003 (staging env + Docker prod) | 1 |
 | `state_emitters.py` 1030-line god object | CRITICAL | ARCH-003 (middleware extraction) | 2 |
 | `TypedSession` 48 properties/methods | CRITICAL | ARCH-003 (middleware extraction) | 2 |
 | Duplicated `_demo_plan()` across 5 agents (~350 lines) | CRITICAL | Refactoring (extract BaseAgent template) | Tech debt |
@@ -193,29 +202,31 @@ LoggingIntegration(level=logging.WARNING, event_level=logging.ERROR)
 - Каждый `logger.warning()` → breadcrumb в Sentry
 - Каждый `logger.error()` → Sentry event
 
-### OBS-004: Enriched health checks
+### OBS-004: Enriched health checks (extend existing)
 
 - **Effort:** S | **Deps:** none
-- **Что делаем:** Расширить `/health` endpoint
-- **Endpoints:**
-  - `GET /health` — lightweight liveness probe (текущий, оставляем)
-  - `GET /health/ready` — readiness: проверяет PostgreSQL `SELECT 1`, Redis `PING`, MCP server availability
-  - `GET /health/detailed` — admin-only: DB pool stats, Redis memory, MCP statuses, uptime, version, event store count
-- **Response format:**
+- **Текущее состояние:** Уже есть `/health` (simple) и `/health/ready` (checks Redis, MCP orchestrator, LLM provider). Возвращает `ready|degraded` + checks.
+- **Что добавить:**
+  - `GET /health/detailed` — admin-only: DB pool stats, Redis memory usage, MCP per-server statuses, uptime, version, event store count, active Socket.IO sessions
+  - PostgreSQL connectivity check в `/health/ready` (если DB подключена)
+  - Latency measurement для каждого check (ms)
+- **Response extension:**
 ```json
 {
-  "status": "ok|degraded|unhealthy",
+  "status": "ready|degraded|unhealthy",
   "checks": {
     "postgresql": {"status": "ok", "latency_ms": 2},
     "redis": {"status": "ok", "latency_ms": 1},
-    "mcp_technical": {"status": "ok"},
-    "mcp_onchain": {"status": "unavailable"}
+    "mcp_technical": {"status": "ok", "latency_ms": 45},
+    "mcp_onchain": {"status": "unavailable"},
+    "llm": {"status": "ok", "provider": "claude"}
   },
-  "version": "0.5.0",
-  "uptime_seconds": 86400
+  "version": "0.7.0",
+  "uptime_seconds": 86400,
+  "active_sessions": 42,
+  "event_store_count": 1580
 }
 ```
-- `degraded` = non-critical dependency down (MCP), `unhealthy` = DB/Redis down
 
 ### OBS-005: Prometheus metrics exporter
 
@@ -293,51 +304,48 @@ services:
 
 > **Priority:** P0 | **Timeline:** Week 2-4 | **Goal:** закрыть security gaps до прода
 
-### SEC-001: Per-endpoint rate limiting
+### SEC-001: Per-endpoint rate limiting (enhance existing)
 
-- **Effort:** M | **Deps:** none
-- **Что делаем:** Redis-based rate limiter factory, 7 distinct limiters
+- **Effort:** S | **Deps:** none
+- **Текущее состояние:** Уже есть sliding window (10 req/60s per user) с Memory + Redis backends (`runtime/session/state.py`, `chat/storage.py`). Один общий лимитер для всех сообщений.
+- **Что делаем:** Расширить до per-endpoint лимитов + добавить response headers
 - **Key files:**
-  - New `runtime/rate_limiter.py` — configurable rate limiter
-  - Route handlers — apply per-endpoint decorators
-- **Limiters:**
+  - `runtime/session/state.py` — extend rate limiter factory
+  - `app.py` — apply different limits per event type
+- **Новые лимиты (поверх существующего):**
 
 | Limiter | Scope | Limit | Описание |
 |---|---|---|---|
-| `auth_login` | per IP | 5/min | Brute-force protection |
-| `auth_register` | per IP | 3/min | Registration abuse |
-| `chat_message` | per user | 20/min | Message flood |
-| `billing_purchase` | per user | 5/min | Purchase abuse |
-| `mcp_tool_call` | per user | 30/min | MCP overload |
-| `socket_send` | per user | 20/min | WebSocket flood |
-| `general` | per IP | 120/min | Catch-all (existing) |
+| `chat_message` | per user | 10/60s | **Уже есть** (keep) |
+| `auth_connect` | per IP | 5/min | Brute-force protection (NEW) |
+| `billing_purchase` | per user | 5/min | Purchase abuse (NEW) |
+| `mcp_tool_call` | per user | 30/min | MCP overload (NEW) |
 
-- **Headers:** `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`
+- **Headers (NEW):** `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`
 - **Response:** `429 Too Many Requests` с `Retry-After` header
 
-### SEC-002: Security headers & CORS
+### SEC-002: Security headers (CORS already configured)
 
 - **Effort:** S | **Deps:** none
-- **Key files:** Entry point (FastAPI middleware), `frontend-vike/` nginx config (если есть)
-- **Headers:**
+- **Текущее состояние:** CORS уже configurable через `CORS_ALLOWED_ORIGINS` env. Prod: `https://app.ratex.ai,https://ratex.ai`
+- **Что добавить:** Security headers middleware
+- **Key files:** `app.py` (FastAPI middleware)
+- **Headers to add:**
   - `X-Content-Type-Options: nosniff`
   - `X-Frame-Options: DENY`
-  - `X-XSS-Protection: 1; mode=block`
   - `Referrer-Policy: strict-origin-when-cross-origin`
   - `Permissions-Policy: camera=(), microphone=(), geolocation=()`
   - `Strict-Transport-Security: max-age=31536000; includeSubDomains` (prod only)
-- **CORS:** `CORS_ORIGINS` из env variable (не hardcoded)
 
-### SEC-003: Docker production config
+### SEC-003: Docker production config + staging environment
 
 - **Effort:** M | **Deps:** none
-- **Что делаем:** Отдельный `docker-compose.prod.yml`
-- **Изменения vs dev compose:**
-  - Resource limits: `deploy.resources.limits` (CPU/memory)
-  - Network isolation: отдельные networks для frontend, backend, DB
-  - No dev volume mounts
-  - PostgreSQL + Redis с паролями
-  - Restart policies: `unless-stopped`
+- **Текущее состояние:** K8s manifests уже есть (`deploy/k8s/`): deployment, service, ingress (sticky sessions), HPA (1-5 replicas, CPU 70%/Mem 80%), configmap, secrets template. Docker compose — только dev (postgres + redis).
+- **Что делаем:**
+  - `docker-compose.prod.yml` для non-K8s deployments (Railway, VPS)
+  - **Staging environment** (CRITICAL из tech debt audit — "No staging, CI deploys directly to prod")
+  - Staging K8s namespace (`ratexai-chat-staging`) или separate Railway env
+  - Network isolation в Docker compose (frontend ↔ backend ↔ DB)
   - Logging driver: `json-file` с max-size/max-file
 
 ### SEC-004: Secrets management
@@ -348,15 +356,15 @@ services:
 - **`detect-secrets`:** baseline scan, добавить в pre-commit hooks
 - **CI:** GitHub Actions secrets для SENTRY_DSN, DB_PASSWORD, etc.
 
-### SEC-005: Input validation hardening
+### SEC-005: Input validation hardening (extend existing)
 
 - **Effort:** S | **Deps:** none
-- **Что делаем:**
-  - Max message length (e.g. 10,000 chars)
-  - IDOR prevention: verify user owns conversation в каждом endpoint
-  - Request size limits в uvicorn config
-  - WebSocket payload validation через Pydantic перед обработкой
-  - Sanitize HTML в widget responses (DOMPurify уже есть на FE)
+- **Текущее состояние:** Уже есть max 10KB message length, empty rejection, idempotency dedup (200 keys LRU). DOMPurify на FE.
+- **Что добавить:**
+  - IDOR prevention: verify user owns conversation/session в REST endpoints
+  - WebSocket payload validation через Pydantic models (не только string length)
+  - Rate limit abuse detection (repeated 429 → temporary ban)
+  - Content moderation hooks (optional, для prod)
 
 ---
 
@@ -763,13 +771,14 @@ CREATE INDEX idx_messages_search ON messages USING GIN(search_vector);
 
 > **Priority:** P3 | **Timeline:** 3-6 months post-launch
 
-### SCALE-001: Helm charts
+### SCALE-001: Helm charts (wrap existing K8s manifests)
 
-- **Effort:** L | **Deps:** SEC-003 (Docker prod)
-- **Charts:** `helm/ratexai/` (main app), separate charts for monitoring
-- **Templates:** deployment, service, ingress, HPA, PVC, configmap, secrets
-- **Subcharts:** bitnami/postgresql, bitnami/redis
-- **HPA:** CPU-based autoscaling (target 70%)
+- **Effort:** M | **Deps:** none
+- **Текущее состояние:** Raw K8s manifests в `deploy/k8s/` (deployment, service, ingress, HPA, configmap, secret). ArgoCD-managed.
+- **Что делаем:** Templating существующих manifests как Helm chart
+- **Charts:** `helm/ratexai/` (main app), separate values per environment
+- **Добавить:** bitnami/postgresql + bitnami/redis как subcharts
+- **Values per env:** `values-dev.yaml`, `values-staging.yaml`, `values-prod.yaml`
 
 ### SCALE-002: RAG pipeline (pgvector)
 
