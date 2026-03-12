@@ -10,6 +10,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef } from "react";
 import { useRecoilState, useSetRecoilState } from "recoil";
 import { io, type Socket } from "socket.io-client";
 
+import { initRemoteLog } from "../remote-log";
 import { ChatContext } from "../chat-api";
 import {
   actionState,
@@ -125,6 +126,7 @@ export function useChatSession() {
 
       // All handlers delegate to handlersRef.current for latest state
       socket.on("connect", () => {
+        initRemoteLog(socket);
         handlersRef.current.setConnected(true);
         handlersRef.current.setSession({ socket, error: false });
         socket.emit("connection_successful");
