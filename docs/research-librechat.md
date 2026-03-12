@@ -49,7 +49,7 @@
 |---|---|---|---|
 | **Bundler** | Vite 7.3 | Vite (через Vike) | Одинаковый bundler |
 | **Rendering** | SPA (client-side only) | SSR (Vike, server-side rendering) | SSR лучше для SEO и initial load. SPA проще для chat-app |
-| **State management** | Recoil (global UI) + React Query (server state) + Context | Recoil (atoms) | LibreChat разделяет UI state и server state. У нас всё в Recoil |
+| **State management** | Jotai atoms (global UI) + React Query (server state) + Context | Recoil (atoms) | LibreChat разделяет UI state и server state. У нас всё в Recoil |
 | **Server state** | React Query (@tanstack/react-query) | Manual Socket.IO event handlers | React Query даёт кэш, optimistic updates, stale-while-revalidate |
 | **UI library** | Radix UI + Headless UI + Tailwind | Custom SCSS + RateXAI Design System | LibreChat использует готовые accessible компоненты. У нас кастомный дизайн |
 | **Animations** | Framer Motion + React Spring | CSS transitions | LibreChat богаче в анимациях |
@@ -299,6 +299,7 @@ packages/data-provider/src/
 ```
 
 - **One schema definition** → generates TS types + validation + API client + React hooks
+- **130+ API functions** в data-service layer, consumed через React Query hooks
 - Frontend и backend **never disagree** on data shape
 
 **RateXAI's approach:**
@@ -378,8 +379,9 @@ class SwingAgent(BaseAgent): ...
 
 **LibreChat — Three-Layer State:**
 ```
-1. Recoil Atoms (global UI state)
+1. Jotai Atoms (global UI state)
    └── theme, selectedEndpoint, activeConversation, uiToggles
+   └── (migrated from Recoil to Jotai — lighter, no Provider wrapper needed)
 
 2. React Query (server state, cached)
    └── conversations, messages, agents, user, files
@@ -408,6 +410,7 @@ class SwingAgent(BaseAgent): ...
 - Role-based ACL (admin, user, custom roles)
 - PermissionService (29KB) — granular per-feature permissions
 - Agent ACL — пользователь видит только разрешённых агентов
+- Bitmask RBAC в PermissionService (MongoDB transactions для atomicity)
 - CLI tools: `create-user`, `ban-user`, `add-balance`, `list-balances`
 
 **RateXAI:**
