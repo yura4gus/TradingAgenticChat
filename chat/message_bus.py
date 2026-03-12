@@ -71,6 +71,33 @@ class SocketIOMessageBus(MessageBus):
 
         return get_current_sid()
 
+    def _get_chat_id(self) -> str:
+        """Resolve the active chat_id from the current CoinSession."""
+        try:
+            from runtime.session.adapter import session
+
+            asset = session.get("asset")
+            if asset and hasattr(asset, "symbol"):
+                from runtime.session.state import get_coin_session
+
+                cs = get_coin_session(asset.symbol)
+                return cs.chat_id
+        except Exception:
+            pass
+        return ""
+
+    def _get_asset_symbol(self) -> str:
+        """Resolve the active asset symbol from session."""
+        try:
+            from runtime.session.adapter import session
+
+            asset = session.get("asset")
+            if asset and hasattr(asset, "symbol"):
+                return asset.symbol
+        except Exception:
+            pass
+        return ""
+
     def _make_msg(
         self,
         content: str,
@@ -80,6 +107,8 @@ class SocketIOMessageBus(MessageBus):
     ) -> dict:
         return {
             "id": msg_id or uuid.uuid4().hex,
+            "chatId": self._get_chat_id(),
+            "assetSymbol": self._get_asset_symbol(),
             "content": content,
             "createdAt": _now_iso(),
             "author": "assistant",
@@ -107,6 +136,7 @@ class SocketIOMessageBus(MessageBus):
         if not sid or not self._sio:
             return
         resolved_asset = (asset or "").upper()
+        chat_id = self._get_chat_id()
         elements = []
         if html:
             el_id = uuid.uuid4().hex
@@ -116,6 +146,8 @@ class SocketIOMessageBus(MessageBus):
                     "type": "custom",
                     "name": "WidgetCard",
                     "display": "inline",
+                    "chatId": chat_id,
+                    "assetSymbol": resolved_asset,
                     "props": {
                         "html": html,
                         "widgetType": widget_type,
@@ -126,6 +158,7 @@ class SocketIOMessageBus(MessageBus):
             # Send element event
             await self._sio.emit("element", elements[0], to=sid)
         msg = self._make_msg(html, elements=elements)
+        msg["assetSymbol"] = resolved_asset
         await self._sio.emit("new_message", msg, to=sid)
 
     async def send_state(self, payload: dict[str, Any]) -> None:
@@ -136,12 +169,16 @@ class SocketIOMessageBus(MessageBus):
         )
         if not sid or not self._sio:
             return
+        # Inject chatId into state payload if not already present
+        if "chatId" not in payload:
+            payload = {**payload, "chatId": self._get_chat_id()}
         # Emulate the __RX_STATE__ transport — send as a step output
         step_id = uuid.uuid4().hex
         step = {
             "id": step_id,
             "name": "State",
             "type": "tool",
+            "chatId": payload.get("chatId", ""),
             "output": f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}",
             "createdAt": _now_iso(),
         }

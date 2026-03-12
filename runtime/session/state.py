@@ -323,6 +323,34 @@ async def cleanup_session() -> None:
     await _backend.cleanup_user(uid)
 
 
+async def resolve_chat_id_to_symbol(chat_id: str) -> str | None:
+    """Scan current user's coin contexts to find which asset owns *chat_id*.
+
+    Returns the asset symbol (e.g. "BTC") or None if not found.
+    Checks in-memory CoinSessions first, then storage backend.
+    """
+    if not chat_id:
+        return None
+
+    # 1. Check in-memory CoinSessions (fastest — current connection)
+    sessions: dict[str, CoinSession] = session.get("coin_sessions") or {}
+    for sym, cs in sessions.items():
+        if cs.chat_id == chat_id:
+            return sym
+
+    # 2. Scan storage backend for all known assets
+    user_id = _get_user_id()
+    for sym in KNOWN_ASSETS:
+        try:
+            ctx = await _backend.restore_coin_context(user_id, sym)
+            if ctx and ctx.get("chat_id") == chat_id:
+                return sym
+        except Exception:
+            continue
+
+    return None
+
+
 async def shutdown_storage() -> None:
     """Graceful shutdown — close storage backend and database connections."""
     await _backend.close()

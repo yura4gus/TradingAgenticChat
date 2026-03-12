@@ -44,6 +44,7 @@ from chat.handlers.flow_emitter import (  # noqa: F401
 from chat.handlers.billing_emitter import (  # noqa: F401
     check_credits,
     send_asset_state,
+    send_chat_state,
     send_credits_state,
     send_llm_state,
     send_profile_state,

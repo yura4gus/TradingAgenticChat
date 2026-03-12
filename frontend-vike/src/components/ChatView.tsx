@@ -220,6 +220,13 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       // AST-6: Send explicit asset context on initial connect
       initEnv.selected_asset = storedToken;
     }
+
+    // URL-routing: extract chatId from /chat/:chatId path
+    const pathMatch = window.location.pathname.match(/^\/chat\/([a-f0-9]{12})$/);
+    if (pathMatch) {
+      initEnv.chatId = pathMatch[1];
+    }
+
     connect({ transports: ["websocket"], userEnv: initEnv });
     // AST-6: Also set chatProfile so frontend and backend align from the start
     if (storedToken) {

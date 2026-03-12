@@ -32,6 +32,7 @@ from chat.handlers.state_emitters import (  # noqa: F401
     _widget_sources,
     check_credits,
     send_asset_state,
+    send_chat_state,
     send_credits_state,
     send_flow_state,
     send_llm_state,

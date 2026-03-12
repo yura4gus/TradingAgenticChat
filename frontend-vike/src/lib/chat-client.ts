@@ -40,6 +40,7 @@ export {
   sideViewState,
   tasklistState,
   connectedState,
+  chatIdState,
 } from "./chat-atoms";
 
 // ─── API Client & Context ─────────────────────────────────────────────────

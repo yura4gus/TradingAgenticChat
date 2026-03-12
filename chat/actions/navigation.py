@@ -23,6 +23,7 @@ from chat.handlers import (
     handle_trade_ideas,
     handle_trade_plan,
     send_asset_state,
+    send_chat_state,
     send_credits_state,
     send_flow_state,
     send_full_hydration,
@@ -89,6 +90,7 @@ async def on_set_asset_context(action):
         await send_profile_state(profile)
         await send_credits_state(profile)
     await send_asset_state(KNOWN_ASSETS[symbol])
+    await send_chat_state(KNOWN_ASSETS[symbol])
     if replayed == 0:
         await send_setup_state(symbol)
 

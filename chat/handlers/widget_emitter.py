@@ -40,6 +40,24 @@ async def send_widget(
                     "widget_type": widget_type,
                 },
             )
+            # P0.1: Fail-closed — queue widget to correct CoinSession for
+            # later hydration replay instead of sending to the wrong chat.
+            try:
+                from runtime.session.state import get_coin_session
+
+                cs = get_coin_session(resolved_asset)
+                if isinstance(html, str) and html.strip():
+                    html = f'<div data-asset="{resolved_asset}" data-widget-type="{widget_type}">{html}</div>'
+                cs.append_widget(
+                    {
+                        "html": html,
+                        "widget_type": widget_type,
+                        "asset": resolved_asset,
+                    }
+                )
+            except Exception:
+                logger.debug("Failed to queue mismatched widget for %s", resolved_asset)
+            return  # BLOCK: do not send to wrong chat
 
     if resolved_asset and isinstance(html, str) and html.strip():
         html = f'<div data-asset="{resolved_asset}" data-widget-type="{widget_type}">{html}</div>'
@@ -49,7 +67,6 @@ async def send_widget(
         extra={"event": "widget_rendered", "widget_type": widget_type, "asset": asset},
     )
 
-    resolved_asset = (asset or "").upper()
     if resolved_asset:
         try:
             from runtime.session.state import get_coin_session
@@ -139,6 +156,25 @@ class WidgetBatch:
 
     async def send(self, *, actions: list[dict] | None = None) -> None:
         for html, widget_type, asset in self._widgets:
+            # P0.1: Apply same fail-closed mismatch check as send_widget()
+            resolved = (asset or "").upper()
+            if resolved:
+                active_asset = ts.asset
+                active_sym = active_asset.symbol if active_asset else ""
+                if active_sym and resolved != active_sym:
+                    logger.warning(
+                        "Asset mismatch in WidgetBatch.send: widget=%s active=%s type=%s",
+                        resolved, active_sym, widget_type,
+                        extra={"event": "asset_mismatch_widget_batch",
+                               "widget_asset": resolved, "active_asset": active_sym},
+                    )
+                    try:
+                        from runtime.session.state import get_coin_session
+                        cs = get_coin_session(resolved)
+                        cs.append_widget({"html": html, "widget_type": widget_type, "asset": resolved})
+                    except Exception:
+                        pass
+                    continue  # skip sending to wrong chat
             await bus.send_widget(html, widget_type, asset)
         content = "\n\n".join(self._lines)
         if actions:

@@ -58,6 +58,19 @@ async def send_asset_state(asset: Asset) -> None:
     await bus.send_state(payload)
 
 
+async def send_chat_state(asset: Asset) -> None:
+    """Emit chat_state with chatId so frontend can update URL and isolate messages."""
+    from runtime.session.state import get_coin_session
+
+    cs = get_coin_session(asset.symbol)
+    payload = {
+        "event": "chat_state",
+        "chatId": cs.chat_id,
+        "assetSymbol": asset.symbol,
+    }
+    await bus.send_state(payload)
+
+
 async def send_setup_state(asset_symbol: str = "") -> None:
     """Emit state for all known trade setups in current session."""
     setups = ts.trade_setups
