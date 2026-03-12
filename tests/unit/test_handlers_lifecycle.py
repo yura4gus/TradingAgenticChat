@@ -4,7 +4,7 @@ Uses mocked session adapter and message bus to verify:
 - Completion gate blocks emits after request done
 - Per-coin process traces are isolated
 - Hydration replays only terminal events
-- Asset mismatch warnings in send_widget
+- Asset mismatch in send_widget blocks delivery (P0.1 fail-closed)
 """
 
 from __future__ import annotations
@@ -314,3 +314,112 @@ async def test_full_hydration_replays_widgets_and_states(
     ]
     assert len(hydration_calls) == 1
     assert hydration_calls[0][0][0]["isHydration"] is True
+
+
+# ---------------------------------------------------------------------------
+# P0.1: send_widget fail-closed on asset mismatch
+# ---------------------------------------------------------------------------
+
+
+class _FakeAsset:
+    """Minimal asset stub for typed_session mocking."""
+
+    def __init__(self, symbol: str):
+        self.symbol = symbol
+
+
+@pytest.mark.asyncio
+async def test_send_widget_blocks_on_mismatch(mock_bus):
+    """send_widget must NOT send when widget asset != active asset."""
+    eth_cs = CoinSession(symbol="ETH")
+
+    with (
+        patch("chat.handlers.widget_emitter.bus", mock_bus),
+        patch("chat.handlers.widget_emitter.ts") as mock_ts,
+        patch("runtime.session.state.get_coin_session", return_value=eth_cs),
+    ):
+        mock_ts.asset = _FakeAsset("BTC")  # active = BTC
+
+        from chat.handlers.widget_emitter import send_widget
+
+        await send_widget("<div>ETH chart</div>", "DASHBOARD", "ETH")
+
+    # Widget must NOT be sent to the bus (wrong chat)
+    mock_bus.send_widget.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_send_widget_queues_to_correct_coin_session(mock_bus):
+    """Mismatched widget should be queued to the correct CoinSession for hydration."""
+    eth_cs = CoinSession(symbol="ETH")
+
+    with (
+        patch("chat.handlers.widget_emitter.bus", mock_bus),
+        patch("chat.handlers.widget_emitter.ts") as mock_ts,
+        patch(
+            "runtime.session.state.get_coin_session",
+            return_value=eth_cs,
+        ),
+    ):
+        mock_ts.asset = _FakeAsset("BTC")
+
+        from chat.handlers.widget_emitter import send_widget
+
+        await send_widget("<div>ETH data</div>", "SNAPSHOT", "ETH")
+
+    # Widget should be in ETH CoinSession's widget_stack
+    assert len(eth_cs.widget_stack) == 1
+    assert eth_cs.widget_stack[0]["widget_type"] == "SNAPSHOT"
+    assert eth_cs.widget_stack[0]["asset"] == "ETH"
+
+
+@pytest.mark.asyncio
+async def test_send_widget_sends_when_asset_matches(mock_bus):
+    """send_widget must send normally when widget asset == active asset."""
+    btc_cs = CoinSession(symbol="BTC")
+
+    with (
+        patch("chat.handlers.widget_emitter.bus", mock_bus),
+        patch("chat.handlers.widget_emitter.ts") as mock_ts,
+        patch("runtime.session.state.get_coin_session", return_value=btc_cs),
+    ):
+        mock_ts.asset = _FakeAsset("BTC")
+
+        from chat.handlers.widget_emitter import send_widget
+
+        await send_widget("<div>BTC chart</div>", "DASHBOARD", "BTC")
+
+    # Widget SHOULD be sent (asset matches)
+    mock_bus.send_widget.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_send_widget_sends_when_no_active_asset(mock_bus):
+    """send_widget must send when there is no active asset (e.g. general context)."""
+    with (
+        patch("chat.handlers.widget_emitter.bus", mock_bus),
+        patch("chat.handlers.widget_emitter.ts") as mock_ts,
+    ):
+        mock_ts.asset = None  # no active asset
+
+        from chat.handlers.widget_emitter import send_widget
+
+        await send_widget("<div>general</div>", "COMMAND_CATALOG", "")
+
+    mock_bus.send_widget.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_send_widget_sends_when_no_asset_on_widget(mock_bus):
+    """send_widget with empty asset should always send (no mismatch possible)."""
+    with (
+        patch("chat.handlers.widget_emitter.bus", mock_bus),
+        patch("chat.handlers.widget_emitter.ts") as mock_ts,
+    ):
+        mock_ts.asset = _FakeAsset("BTC")
+
+        from chat.handlers.widget_emitter import send_widget
+
+        await send_widget("<div>profile</div>", "PROFILE_UPDATE", "")
+
+    mock_bus.send_widget.assert_called_once()
