@@ -1,6 +1,6 @@
 # RateXAI — Implementation Backlog
 
-> Структурированный бэклог на основе [LibreChat research](./research-librechat.md), [Technical Debt Audit](./TECHNICAL_DEBT_AUDIT.md) (99 findings), gap-анализа проекта, и бизнес-приоритетов.
+> Структурированный бэклог на основе [LibreChat research](./research-librechat.md), [Technical Debt Audit](./TECHNICAL_DEBT_AUDIT.md) (99 findings), gap-анализа проекта, [Database Architecture Design](./research/database-architecture-design.md), и бизнес-приоритетов.
 > Обновлён: 2026-03-12 | Версия проекта: 0.7.0 | Тесты: 842 (coverage 66.78%)
 >
 > **Связанные документы:**
@@ -8,6 +8,7 @@
 > - [STABILIZATION_PLAN.md](./STABILIZATION_PLAN.md) — 31 issues (все resolved в v0.7.0)
 > - [UX_POLISH_AUDIT.md](../UX_POLISH_AUDIT.md) — 8 post-Phase 6 UX issues
 > - [research-librechat.md](./research-librechat.md) — 1356 строк deep comparison с LibreChat
+> - [database-schema-final.md](./research/database-schema-final.md) — **40 tables**, P0/P1 priority, platform-grade schema (v3.0)
 
 ---
 
@@ -59,15 +60,18 @@
 
 | Audit Finding | Severity | Backlog Task | Phase |
 |---|---|---|---|
-| Missing auth/authorization on endpoints + Socket.IO | CRITICAL | **Partially done** (JWT auth exists). SEC-001 (extend rate limits) + FEAT-004 (RBAC) | 1 + 6 |
-| 45% modules zero test coverage (incl. financial execution) | CRITICAL | FE-003 (E2E) + increase unit coverage | 5 |
-| ChatView.tsx 756-line monolith | CRITICAL | FE-002 (component architecture) | 5 |
-| In-memory session state (won't survive restart) | CRITICAL | ARCH-007 (PostgreSQL EventStore) | 3 |
+| `append_message()` NEVER CALLED — messages not persisted | CRITICAL | **DB-002** (wire up persistence) | 2 |
+| No conversation model — only ephemeral sessions | CRITICAL | **DB-001** (new schema) + **DB-003** (history API) | 2 |
+| LLM calls not logged — no token/cost tracking | CRITICAL | **DB-004** (LLM transaction logging) | 2 |
+| Missing auth/authorization on endpoints + Socket.IO | CRITICAL | **Partially done** (JWT auth exists). SEC-001 (extend rate limits) + FEAT-004 (RBAC) | 1 + 7 |
+| 45% modules zero test coverage (incl. financial execution) | CRITICAL | FE-003 (E2E) + increase unit coverage | 6 |
+| ChatView.tsx 756-line monolith | CRITICAL | FE-002 (component architecture) | 6 |
+| In-memory session state (won't survive restart) | CRITICAL | ARCH-007 (PostgreSQL EventStore) | 4 |
 | No staging environment | CRITICAL | SEC-003 (staging env + Docker prod) | 1 |
-| `state_emitters.py` 1030-line god object | CRITICAL | ARCH-003 (middleware extraction) | 2 |
-| `TypedSession` 48 properties/methods | CRITICAL | ARCH-003 (middleware extraction) | 2 |
+| `state_emitters.py` 1030-line god object | CRITICAL | ARCH-003 (middleware extraction) | 3 |
+| `TypedSession` 48 properties/methods | CRITICAL | ARCH-003 (middleware extraction) | 3 |
 | Duplicated `_demo_plan()` across 5 agents (~350 lines) | CRITICAL | Refactoring (extract BaseAgent template) | Tech debt |
-| Hardcoded values / magic numbers | MEDIUM | ARCH-002 (YAML config system) | 2 |
+| Hardcoded values / magic numbers | MEDIUM | ARCH-002 (YAML config system) | 3 |
 
 > **Note:** Полный список 99 findings — в [TECHNICAL_DEBT_AUDIT.md](./TECHNICAL_DEBT_AUDIT.md). Задачи бэклога покрывают ~70% critical/high findings. Оставшиеся 30% — refactoring tasks, которые решаются при имплементации основных задач.
 
@@ -373,7 +377,174 @@ services:
 
 ---
 
-## Phase 2: Architecture — Type System & Config
+## Phase 2: Chat Persistence & History (CORE BUG FIX)
+
+> **Priority:** P0 | **Timeline:** Week 2-4 | **Goal:** исправить root cause — `database.append_message()` is dead code, messages never persisted
+>
+> **Root cause:** `chat/database.py:205` has `append_message()` that is NEVER CALLED anywhere. Messages exist only in frontend Recoil atoms and are lost on page refresh. See [gap analysis](./research/librechat-vs-ratexai-chat-history.md) and [DB architecture design](./research/database-architecture-design.md).
+
+### DB-001: New schema migration (conversations + messages + llm_transactions)
+
+- **Effort:** L | **Deps:** none
+- **Проблема:** Существующая `chat_history` (session_id, role, content, created_at) — нет conversation model, нет per-message provider/model, нет lifecycle, нет branching
+- **Решение:** Alembic migration → 18 P0 tables по [Database Schema Final](./research/database-schema-final.md)
+- **Key tables:**
+
+```sql
+-- conversations: container with metadata
+conversations (
+    id UUID PK, user_id TEXT, title TEXT, asset TEXT,
+    endpoint TEXT, model TEXT, parent_app TEXT,  -- "chat"|"wallet"|"defi"|"portfolio"
+    external_ref TEXT,  -- Legacy RateXAI reference
+    is_archived BOOLEAN, tags TEXT[], metadata JSONB,
+    created_at, updated_at, deleted_at  -- soft delete
+)
+
+-- messages: full lifecycle, per-message provider/model
+messages (
+    id UUID PK, message_id TEXT UNIQUE,  -- idempotency key
+    conversation_id UUID FK, parent_message_id TEXT,  -- branching
+    user_id TEXT, role TEXT, content TEXT, parts JSONB,  -- multimodal
+    provider TEXT, model TEXT,
+    status TEXT DEFAULT 'created',  -- created→streaming→complete→error
+    unfinished BOOLEAN, error BOOLEAN, finish_reason TEXT,
+    token_count INT, prompt_tokens INT, completion_tokens INT,
+    asset_symbol TEXT, asset_price_at NUMERIC, snapshot_id UUID,
+    metadata JSONB, created_at, updated_at
+)
+
+-- llm_transactions: append-only audit log, separate from messages
+llm_transactions (
+    id BIGSERIAL PK, user_id TEXT, conversation_id UUID FK,
+    message_id TEXT, request_id TEXT,
+    provider TEXT, model TEXT,
+    prompt_tokens INT, completion_tokens INT, total_tokens INT,
+    cache_read_tokens INT, reasoning_tokens INT,
+    raw_cost NUMERIC, credits_charged INT,
+    latency_ms INT, time_to_first_token_ms INT,
+    status TEXT, context TEXT,  -- "message"|"title_gen"|"summary"|"widget_data"
+    metadata JSONB, created_at
+)
+```
+
+- **Migration tool:** Alembic (not raw DDL). `alembic init` + first migration
+- **Backfill:** Stripe's 4-phase pattern: dual-write → backfill → verify → cutover
+- **Key files:** New `alembic/`, `alembic.ini`, `alembic/versions/001_conversations_messages_llm.py`
+
+### DB-002: Wire up message persistence in pipeline
+
+- **Effort:** M | **Deps:** DB-001
+- **Проблема:** `append_message()` exists in `chat/database.py:205` but is NEVER CALLED — the root cause bug
+- **Решение:** 3 integration points:
+
+```
+1. app.py:on_client_message() — AFTER validation, BEFORE route_command():
+   → db.save_message(conversation_id, user_id, "user", text, status="complete")
+
+2. chat/message_bus.py:send_message() — AFTER Socket.IO emit:
+   → db.save_message(conversation_id, user_id, "assistant", content, status="complete")
+   → db.save_llm_transaction(provider, model, tokens, latency, ...)
+
+3. chat/message_bus.py:send_widget() — AFTER emit:
+   → db.update_message(message_id, parts=[...widget parts...])
+```
+
+- **Message lifecycle tracking:**
+  - `status: "created"` → saved BEFORE LLM call starts
+  - `status: "streaming"` → updated when first chunk arrives (set `unfinished: true`)
+  - `status: "complete"` → updated on stream end (set `unfinished: false`, save token counts)
+  - `status: "error"` → updated on failure (preserve partial content)
+- **Session → Conversation mapping:** On first message, create conversation. Map session_id → conversation_id. Store mapping in session context
+- **Key files to modify:**
+  - `app.py:468` (after "Message received" log)
+  - `chat/message_bus.py:90-99` (SocketIOMessageBus.send_message)
+  - `chat/database.py` (rewrite append_message → save_message + update_message)
+
+### DB-003: History loading API + frontend integration
+
+- **Effort:** M | **Deps:** DB-002
+- **Проблема:** No endpoint to load history. Frontend `messagesState` resets to `[]` on refresh. `get_session_history()` defined but never called
+- **Решение:**
+
+**Backend:**
+```python
+# REST endpoint
+GET /api/chat/conversations                         # list user's conversations
+GET /api/chat/conversations/{id}/messages?limit=50   # load message history
+
+# Socket.IO event (for reconnect)
+socket.on("load_history", {conversation_id}) →
+  → query messages from DB
+  → emit("history_loaded", {messages: [...], conversation_id})
+```
+
+**Frontend changes:**
+- `useChatSession.ts`: On connect, emit `load_history` if resuming conversation
+- `useChatSession.ts`: Handle `history_loaded` event → populate `messagesState` from DB
+- `chat-atoms.ts`: Add `conversationsState` atom for conversation list
+- New `useChatHistory.ts` hook: fetch conversations, switch between them
+- **Ключевой принцип LibreChat:** Frontend ALWAYS loads from DB on conversation switch. Never rely on in-memory state
+
+### DB-004: LLM call logging (Transaction model)
+
+- **Effort:** M | **Deps:** DB-001
+- **Проблема:** LLM layer (`llm/provider.py`, `llm/factory.py`) has NO logging hooks. No token usage saved. No request/response audit trail
+- **Решение:** Hook into LLM pipeline to log every call:
+
+```python
+# llm/provider.py — add logging wrapper
+async def complete_with_logging(self, messages, **kwargs):
+    start = time.monotonic()
+    try:
+        result = await self._complete(messages, **kwargs)
+        await db.save_llm_transaction(
+            user_id=ctx.user_id,
+            conversation_id=ctx.conversation_id,
+            provider=self.provider_name,
+            model=self.model,
+            prompt_tokens=result.usage.prompt_tokens,
+            completion_tokens=result.usage.completion_tokens,
+            latency_ms=int((time.monotonic() - start) * 1000),
+            status="ok",
+            context="message",  # or "title_gen", "summary", etc.
+        )
+        return result
+    except Exception as e:
+        await db.save_llm_transaction(..., status="error", error_message=str(e))
+        raise
+```
+
+- **Every LLM call logged** — including internal calls (title generation, summary, process updates)
+- **Token tracking:** Per-call granularity, not just aggregate per-request
+- **Key files:** `llm/provider.py`, `llm/factory.py`, new `llm/logging.py`
+
+### DB-005: Context snapshots + financial state tracking
+
+- **Effort:** M | **Deps:** DB-002
+- **Проблема:** When LLM says "BTC looks bullish at support", no record of WHAT data it saw
+- **Решение:** `context_snapshots` table + `snapshot_id` FK on messages
+
+```sql
+context_snapshots (
+    id UUID PK, user_id TEXT, asset TEXT,
+    price NUMERIC,
+    technical JSONB,    -- {indicators, levels, ohlcv_summary}
+    onchain JSONB,      -- {quick_stats, whale_flows}
+    sentiment JSONB,    -- {fear_greed, social, funding_rate}
+    portfolio JSONB,    -- {holdings, total_value}
+    sources JSONB,      -- [{provider, freshness, latency_ms}]
+    data_mode TEXT,     -- "live"|"demo"|"mixed"
+    created_at
+)
+```
+
+- **When:** Create snapshot before LLM call with financial context
+- **Link:** `messages.snapshot_id` → full audit trail
+- **Key file:** New `chat/snapshots.py`, modify agent pipeline to create snapshots
+
+---
+
+## Phase 3: Architecture — Type System & Config
 
 > **Priority:** P1 | **Timeline:** Week 4-6 | **Goal:** фундамент для масштабирования
 
@@ -538,7 +709,160 @@ CREATE INDEX idx_events_context ON events(context_id, created_at);
 
 ---
 
-## Phase 4: MCP & Integrations
+## Phase 4b: Data Pipeline Integration
+
+> **Priority:** P1-P2 | **Timeline:** Week 8-12 | **Goal:** connect Iceberg/Spark/Kafka infrastructure to chat service via MCP providers
+>
+> **Architecture principle:** Chat service NEVER consumes Kafka directly. Spark pre-computes LLM-ready summaries → PostgreSQL/Redis → MCP providers read from there. See [DB Architecture Design §4](./research/database-architecture-design.md).
+
+### DATA-001: LLM-ready summary tables + Spark pipeline
+
+- **Effort:** L | **Deps:** DB-001
+- **Проблема:** Raw financial data is too large for LLM context (OHLCV ~15K tokens vs summary ~100 tokens). LLM can't consume Kafka directly
+- **Решение:** Spark pre-computes summaries → writes to PostgreSQL → MCP reads from PostgreSQL
+
+```sql
+-- Pre-computed summaries (written by Spark, read by MCP)
+llm_summaries (
+    id UUID PK, asset TEXT, summary_type TEXT,  -- "market_overview"|"ta_signal"|"onchain"
+    timeframe TEXT, summary_text TEXT,           -- LLM-ready text ~100 tokens
+    structured_data JSONB, key_metrics JSONB,
+    data_source TEXT, source_topics TEXT[],
+    data_freshness TEXT,  -- "realtime"|"near_rt"|"batch"
+    records_analyzed INT,
+    valid_from TIMESTAMPTZ, valid_until TIMESTAMPTZ,
+    is_current BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ
+)
+```
+
+- **Freshness tiers:**
+  - T1 real-time (<1s): Redis hot cache — prices, orderbook ticks
+  - T2 near-RT (1-60s): PostgreSQL — indicators, summaries, alerts
+  - T3 batch (hourly/daily): PostgreSQL — historical analysis, holder snapshots
+- **Token budget:** Summaries designed for ~100 tokens each. 10 summaries = ~1K tokens vs ~150K raw
+- **Key files:** New Spark job scripts (separate repo), `chat/database.py` (read queries)
+
+### DATA-002: Technical analysis tables (indicators + patterns + levels)
+
+- **Effort:** L | **Deps:** DATA-001
+- **Проблема:** Currently 13+ indicators computed in memory, no pattern detection, no persistence for S/R levels
+- **Решение:** 3 tables written by Spark, queried by MCP technical provider:
+
+```sql
+-- Latest indicators per asset/timeframe (Spark writes, MCP reads)
+ta_indicators (
+    id BIGSERIAL PK, asset TEXT, timeframe TEXT, price NUMERIC,
+    rsi, macd, macd_signal, macd_histogram,
+    ema_20, ema_50, ema_200, bb_upper, bb_lower, atr,
+    volume, volume_sma_20, extra_indicators JSONB,
+    overall_signal TEXT,  -- "strong_buy"|"buy"|"neutral"|"sell"|"strong_sell"
+    buy_signals INT, sell_signals INT, computed_at TIMESTAMPTZ
+)
+
+-- Chart patterns (Spark detects, LLM interprets confluence)
+ta_patterns (
+    id BIGSERIAL PK, asset TEXT, timeframe TEXT,
+    pattern_name TEXT,  -- "head_and_shoulders"|"double_bottom"|...
+    pattern_type TEXT,  -- "reversal"|"continuation"
+    confidence NUMERIC, probability NUMERIC,
+    formation_start TIMESTAMPTZ, formation_end TIMESTAMPTZ,
+    key_price NUMERIC, target_price NUMERIC, stop_price NUMERIC,
+    status TEXT,  -- "forming"|"confirmed"|"invalidated"
+    outcome TEXT, detected_by TEXT DEFAULT 'spark',
+    detection_data JSONB, created_at, updated_at
+)
+
+-- Support/resistance levels (algorithmically computed)
+price_levels (
+    id BIGSERIAL PK, asset TEXT, timeframe TEXT,
+    price NUMERIC, level_type TEXT,  -- "support"|"resistance"|"pivot"
+    strength INT, touches INT, source TEXT,
+    first_seen TIMESTAMPTZ, last_tested TIMESTAMPTZ,
+    is_active BOOLEAN, broken_at TIMESTAMPTZ,
+    metadata JSONB, created_at
+)
+```
+
+- **Hybrid pattern recognition:** Spark computes deterministically (RSI, MACD, patterns), LLM interprets confluence ("RSI oversold + double bottom forming near strong support = high-probability long setup")
+- **Key files:** MCP technical provider → read from these tables instead of computing in-memory
+
+### DATA-003: Kafka topic schema + Protobuf definitions
+
+- **Effort:** M | **Deps:** none (infrastructure prep)
+- **Что делаем:** Define Protobuf schemas for all Kafka topics + Confluent Schema Registry
+- **Topics defined in [DB Architecture Design §4.1](./research/database-architecture-design.md):**
+
+| Topic Pattern | Описание | Writer | Consumer |
+|---|---|---|---|
+| `market.prices.*` | Real-time prices | Exchange connectors | Redis cache, Spark |
+| `market.ohlcv.*` | OHLCV candles | Exchange connectors | Iceberg, Spark |
+| `onchain.transactions.*` | On-chain txns | Blockchain scanners | Spark, Iceberg |
+| `onchain.holders.*` | Holder snapshots | Blockchain scanners | Spark |
+| `social.trends.*` | Social media trends | Social scrapers | Spark |
+| `social.news.*` | News feeds | News aggregators | Spark |
+| `ta.indicators.*` | Computed indicators | Spark | PostgreSQL (Kafka Connect sink) |
+| `ta.patterns.*` | Detected patterns | Spark | PostgreSQL |
+| `ta.levels.*` | S/R levels | Spark | PostgreSQL |
+| `chat.events.*` | Chat audit events | Chat service | Iceberg (long-term storage) |
+| `chat.llm_usage.*` | LLM usage metrics | Chat service | Prometheus, Iceberg |
+
+- **Schema Registry:** Confluent Schema Registry for schema evolution (BACKWARD compatibility)
+- **Key files:** New `schemas/protobuf/` directory with `.proto` definitions
+
+### DATA-004: MCP provider evolution for data pipeline
+
+- **Effort:** L | **Deps:** DATA-001, DATA-002
+- **Проблема:** Current MCP providers compute data in-memory (13+ indicators) or return demo data. Need to read from PostgreSQL tables populated by Spark
+- **Решение:** Evolve MCP technical provider to read from `ta_indicators`, `ta_patterns`, `price_levels`, `llm_summaries`
+- **Current vs target:**
+
+| Data Source | Current State | Target State |
+|---|---|---|
+| Technical indicators | Computed in-memory (13+ indicators) | Read from `ta_indicators` (Spark-computed) |
+| Chart patterns | **MISSING** — no detection | Read from `ta_patterns` (Spark-detected) |
+| S/R levels | Simplified in-memory | Read from `price_levels` (algorithmically computed) |
+| Blogger/influencer data | **DEMO** stub | Real data via `social.influencers.*` → Spark → `llm_summaries` |
+| Social trends | **DEMO** stub | Real data via `social.trends.*` → Spark → `llm_summaries` |
+| News | **DEMO** stub | Real data via `social.news.*` → Spark → `llm_summaries` |
+| On-chain holder analysis | **DEMO** stub | Real data via `onchain.holders.*` → Spark → `llm_summaries` |
+| Knowledge base | **STUB** (empty list) | Real content via RAG (SCALE-002) |
+
+- **MCP tool catalog enrichment:** Add freshness/latency metadata per tool:
+```python
+tool_definitions = [{
+    "name": "get_technical_summary",
+    "data_freshness": "near_realtime",  # LLM sees this
+    "max_latency_ms": 500,
+    "cache_ttl_seconds": 60,
+}]
+```
+
+### DATA-005: LLM context assembly optimization
+
+- **Effort:** M | **Deps:** DATA-001, DB-005
+- **Проблема:** Need to assemble financial context for LLM efficiently — budget ~4K tokens for market data, leave rest for conversation
+- **Решение:** Tiered retrieval with pre-computed summaries:
+
+```
+LLM Context Budget (~8K tokens for financial data):
+├─ Market overview summary     ~100 tokens  (from llm_summaries)
+├─ Technical signals summary   ~150 tokens  (from llm_summaries)
+├─ Active patterns             ~200 tokens  (from ta_patterns WHERE status='forming')
+├─ Key S/R levels              ~100 tokens  (from price_levels WHERE is_active=TRUE)
+├─ On-chain summary            ~100 tokens  (from llm_summaries)
+├─ Social sentiment summary    ~100 tokens  (from llm_summaries)
+├─ User portfolio snapshot     ~200 tokens  (from context_snapshots)
+├─ User memory facts           ~200 tokens  (from user_memories, FEAT-006)
+└─ Conversation history        ~6-7K tokens (from messages)
+```
+
+- **vs raw data approach:** ~100 tokens per summary vs ~15,000 for raw OHLCV = **99% context savings**
+- **Key files:** Modify agent pipeline context assembly, `chat/snapshots.py`
+
+---
+
+## Phase 5: MCP & Integrations
 
 > **Priority:** P1-P2 | **Timeline:** Week 6-10 | **Goal:** MCP protocol maturity + wallet
 
@@ -605,7 +929,7 @@ class MCPManager:
 
 ---
 
-## Phase 5: Frontend Architecture
+## Phase 6: Frontend Architecture
 
 > **Priority:** P1-P2 | **Timeline:** Week 8-12 | **Goal:** масштабируемый frontend
 
@@ -674,7 +998,7 @@ frontend-vike/src/components/
 
 ---
 
-## Phase 6: Post-Production Features
+## Phase 7: Post-Production Features
 
 > **Priority:** P2 | **Timeline:** after stable prod launch
 
@@ -772,7 +1096,7 @@ CREATE INDEX idx_messages_search ON messages USING GIN(search_vector);
 
 ---
 
-## Phase 7: Future Scale
+## Phase 8: Future Scale
 
 > **Priority:** P3 | **Timeline:** 3-6 months post-launch
 
@@ -823,42 +1147,64 @@ CREATE INDEX idx_messages_search ON messages USING GIN(search_vector);
 ## Dependency Graph
 
 ```
-OBS-001 ──→ OBS-003 (Sentry bridge needs Sentry)
-OBS-005 ──→ OBS-006 (Grafana needs Prometheus)
-OBS-001 + OBS-002 ──→ OBS-007 (Alerts need both Sentry projects)
+Phase 0 (Observability):
+  OBS-001 ──→ OBS-003 (Sentry bridge needs Sentry)
+  OBS-005 ──→ OBS-006 (Grafana needs Prometheus)
+  OBS-001 + OBS-002 ──→ OBS-007 (Alerts need both Sentry projects)
 
-SEC-001 + SEC-002 ──→ ARCH-003 (Middleware extraction after rate limits + headers exist)
-SEC-003 ──→ SEC-004 (Secrets management needs prod compose)
+Phase 1 (Security):
+  SEC-001 + SEC-002 ──→ ARCH-003 (Middleware extraction after rate limits + headers exist)
+  SEC-003 ──→ SEC-004 (Secrets management needs prod compose)
 
-ARCH-002 ──→ MCP-002 (Protocol refactor uses YAML config)
-ARCH-006 ──→ ARCH-005 (Delta buffer needs Redis adapter for multi-instance)
+Phase 2 (Chat Persistence — CORE BUG FIX):
+  DB-001 ──→ DB-002 (Schema must exist before wiring persistence)
+  DB-001 ──→ DB-004 (Schema must exist before LLM logging)
+  DB-002 ──→ DB-003 (Persistence must work before history API)
+  DB-002 ──→ DB-005 (Message persistence before snapshot linking)
 
-MCP-002 ──→ MCP-001 (Wallet uses protocol abstraction)
-MCP-002 ──→ MCP-004 (Per-user uses protocol abstraction)
+Phase 3-4 (Architecture):
+  ARCH-002 ──→ MCP-002 (Protocol refactor uses YAML config)
+  ARCH-006 ──→ ARCH-005 (Delta buffer needs Redis adapter for multi-instance)
+  ARCH-004 already covered by DB-001 (conversation tree in new schema)
 
-FE-001 ──→ FE-002 (State migration before component restructure)
-ARCH-001 ──→ FE-002 (Shared types before component scaling)
+Phase 4b (Data Pipeline):
+  DATA-001 ──→ DATA-002 (Summary tables before TA tables)
+  DATA-001 + DATA-002 ──→ DATA-004 (Tables must exist before MCP reads from them)
+  DB-005 + DATA-001 ──→ DATA-005 (Snapshots + summaries before context assembly)
+  DATA-003 independent (Kafka schemas — infra prep)
 
-FEAT-004 ──→ FEAT-001 (RBAC before admin dashboard)
-FEAT-003 ──→ FEAT-007 (LLM abstraction before per-model pricing)
-ARCH-004 ──→ FEAT-005 (Tree model before search)
-FEAT-002 ──→ SCALE-002 (File upload before RAG)
-FEAT-004 + ARCH-002 ──→ SCALE-003 (RBAC + YAML before agent builder)
-FE-002 ──→ SCALE-005 (Component architecture before artifacts)
+Phase 5 (MCP):
+  MCP-002 ──→ MCP-001 (Wallet uses protocol abstraction)
+  MCP-002 ──→ MCP-004 (Per-user uses protocol abstraction)
+
+Phase 6 (Frontend):
+  FE-001 ──→ FE-002 (State migration before component restructure)
+  ARCH-001 ──→ FE-002 (Shared types before component scaling)
+  DB-003 ──→ FE-001 (History API before state management migration — enables React Query)
+
+Phase 7-8 (Post-prod + Scale):
+  FEAT-004 ──→ FEAT-001 (RBAC before admin dashboard)
+  FEAT-003 ──→ FEAT-007 (LLM abstraction before per-model pricing)
+  ARCH-004 ──→ FEAT-005 (Tree model before search)
+  FEAT-002 ──→ SCALE-002 (File upload before RAG)
+  FEAT-004 + ARCH-002 ──→ SCALE-003 (RBAC + YAML before agent builder)
+  FE-002 ──→ SCALE-005 (Component architecture before artifacts)
 ```
 
 ## Timeline Overview
 
 ```
-         Week 1   2   3   4   5   6   7   8   9  10  11  12
-Phase 0  ████████████                                          Observability
-Phase 1       ██████████                                       Security
-Phase 2                 ██████████                             Types & Config
-Phase 3                      ████████████                      Data & Streaming
-Phase 4                           ██████████████               MCP & Integrations
-Phase 5                                     ████████████       Frontend Architecture
-Phase 6  ─────────────── POST-PROD ──────────────────────────  Features
-Phase 7  ─────────────── 3-6 MONTHS ─────────────────────────  Scale
+         Week 1   2   3   4   5   6   7   8   9  10  11  12  13  14
+Phase 0  ████████████                                                 Observability
+Phase 1       ██████████                                              Security
+Phase 2    ██████████████                                             Chat Persistence ⚠️ P0
+Phase 3              ██████████                                       Types & Config
+Phase 4                   ████████████                                Data & Streaming
+Phase 4b                       ██████████████                         Data Pipeline
+Phase 5                             ██████████████                    MCP & Integrations
+Phase 6                                       ████████████            Frontend Architecture
+Phase 7  ────────────────── POST-PROD ──────────────────────────────  Features
+Phase 8  ────────────────── 3-6 MONTHS ─────────────────────────────  Scale
 ```
 
 ---
@@ -869,10 +1215,12 @@ Phase 7  ─────────────── 3-6 MONTHS ────�
 |---|---|---|---|---|---|
 | 0: Observability | 4 | 3 | — | — | 7 |
 | 1: Security | 3 | 2 | — | — | 5 |
-| 2: Types & Config | — | 3 | — | — | 3 |
-| 3: Data & Streaming | — | 5 | — | — | 5 |
-| 4: MCP | — | 2 | 2 | — | 4 |
-| 5: Frontend | — | 2 | 2 | — | 4 |
-| 6: Post-prod | — | — | 7 | — | 7 |
-| 7: Scale | — | — | — | 5 | 5 |
-| **Total** | **7** | **17** | **11** | **5** | **40** |
+| **2: Chat Persistence** | **5** | — | — | — | **5** |
+| 3: Types & Config | — | 3 | — | — | 3 |
+| 4: Data & Streaming | — | 5 | — | — | 5 |
+| 4b: Data Pipeline | — | 2 | 3 | — | 5 |
+| 5: MCP | — | 2 | 2 | — | 4 |
+| 6: Frontend | — | 2 | 2 | — | 4 |
+| 7: Post-prod | — | — | 7 | — | 7 |
+| 8: Scale | — | — | — | 5 | 5 |
+| **Total** | **12** | **19** | **14** | **5** | **50** |
