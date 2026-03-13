@@ -5,6 +5,7 @@ Duration: 10 working days
 Primary objective: make chat fully persistent and recoverable after refresh/reconnect/restart.
 Reference schema: `docs/research/database-schema-final v2.md`
 Reference migration packaging: `docs/research/database-schema-v2-alembic-packaging.md`
+Reference data contracts: `docs/DATA_CONTRACTS_AVRO_PLAN.md`
 
 ## Sprint outcome (must be true at end)
 
@@ -171,6 +172,7 @@ Acceptance criteria:
   - `db_write_request_ok/fail`
   - `db_read_history_ms`
 - [ ] S1-E5-T05: Add runbook entry for DB outage behavior (graceful degradation policy).
+- [x] S1-E5-T06: Bootstrap Avro v1 event contracts for Kafka/Spark/Iceberg handoff (`schemas/avro/*.avsc`).
 
 Acceptance criteria:
 - CI has green unit + integration + migration smoke suites.
@@ -185,12 +187,14 @@ Acceptance criteria:
 - Updated docs:
   - `docs/API.md` (new/updated endpoints)
   - `docs/RUNBOOKS.md` (DB persistence operational notes)
+  - `docs/DATA_CONTRACTS_AVRO_PLAN.md` (event contract plan)
 
 ## Out of scope for Sprint 1
 
 - `tool_calls`, `llm_transactions`, `billing_ledger` runtime integration.
 - RLS enablement in production (`016`) and append-only triggers (`015`).
 - Agent marketplace / wallet / execution domains.
+- Schema Registry wiring and Kafka producer publish path (contracts are added, integration is next sprint).
 
 ## Risks and mitigations
 

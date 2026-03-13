@@ -54,6 +54,9 @@ jobs:
           ruff check .
           ruff format --check .
 
+      - name: Validate Avro schemas
+        run: python scripts/validate_avro_schemas.py
+
       - name: Run tests
         run: python -m pytest -q --tb=short
 

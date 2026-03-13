@@ -1,0 +1,28 @@
+{
+  "type": "record",
+  "name": "ChatRequestRecordedV1",
+  "namespace": "com.ratexai.chat",
+  "doc": "Final request record envelope for process trace analytics and replay audit.",
+  "fields": [
+    { "name": "event_id", "type": "string" },
+    { "name": "event_type", "type": "string", "default": "chat.request.recorded.v1" },
+    { "name": "occurred_at", "type": { "type": "long", "logicalType": "timestamp-millis" } },
+
+    { "name": "workspace_id", "type": "string" },
+    { "name": "conversation_id", "type": "string" },
+    { "name": "chat_id", "type": ["null", "string"], "default": null },
+    { "name": "request_id", "type": "string" },
+
+    { "name": "request_kind", "type": ["null", "string"], "default": null },
+    { "name": "asset_symbol", "type": ["null", "string"], "default": null },
+    { "name": "status", "type": ["null", "string"], "default": null },
+    { "name": "duration_ms", "type": ["null", "int"], "default": null },
+
+    { "name": "completion_summary", "type": ["null", "string"], "default": null },
+    { "name": "final_outcome", "type": ["null", "string"], "default": null },
+
+    { "name": "record_json", "type": "string" },
+    { "name": "idempotency_key", "type": ["null", "string"], "default": null },
+    { "name": "metadata_json", "type": ["null", "string"], "default": null }
+  ]
+}

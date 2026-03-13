@@ -4,6 +4,9 @@ Date: 2026-03-13
 Source spec: `docs/research/database-schema-final v2.md`
 Target: PostgreSQL 16+, SQLAlchemy/Alembic
 
+Note: Kafka/Spark/Iceberg event contracts are managed separately in Avro files:
+`schemas/avro/*.avsc` and `docs/DATA_CONTRACTS_AVRO_PLAN.md`.
+
 ## Packaging goals
 
 - Keep deploys safe and reversible (except explicit append-only policy layer).

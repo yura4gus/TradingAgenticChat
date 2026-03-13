@@ -1,7 +1,7 @@
 # RateXAI Trading Chat — Development Commands
 # Usage: make lint | make test | make check | make fix
 
-.PHONY: lint test check fix format install dev frontend widget migrate-up migrate-down migrate-smoke
+.PHONY: lint test check fix format install dev frontend widget migrate-up migrate-down migrate-smoke contracts-check
 
 # ─── Quality Gates ──────────────────────────────────────────────
 
@@ -19,6 +19,9 @@ test:  ## Run pytest
 
 check: lint test  ## Run lint + tests (CI gate)
 	@echo "✓ All checks passed"
+
+contracts-check:  ## Validate Avro data contract files
+	python scripts/validate_avro_schemas.py
 
 # ─── Setup ──────────────────────────────────────────────────────
 

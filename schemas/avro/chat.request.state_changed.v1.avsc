@@ -1,0 +1,36 @@
+{
+  "type": "record",
+  "name": "ChatRequestStateChangedV1",
+  "namespace": "com.ratexai.chat",
+  "doc": "Request lifecycle transition event used by Spark state timelines and Iceberg operational marts.",
+  "fields": [
+    { "name": "event_id", "type": "string" },
+    { "name": "event_type", "type": "string", "default": "chat.request.state_changed.v1" },
+    { "name": "occurred_at", "type": { "type": "long", "logicalType": "timestamp-millis" } },
+
+    { "name": "workspace_id", "type": "string" },
+    { "name": "conversation_id", "type": "string" },
+    { "name": "chat_id", "type": ["null", "string"], "default": null },
+    { "name": "request_id", "type": "string" },
+    { "name": "user_id", "type": ["null", "string"], "default": null },
+
+    { "name": "request_kind", "type": "string" },
+    { "name": "stage", "type": ["null", "string"], "default": null },
+    {
+      "name": "status",
+      "type": {
+        "type": "enum",
+        "name": "RequestStatus",
+        "symbols": [
+          "pending", "running", "streaming", "awaiting_tool", "awaiting_approval",
+          "completed", "failed", "cancelled", "timeout"
+        ]
+      }
+    },
+    { "name": "progress", "type": "int", "default": 0 },
+    { "name": "asset_symbol", "type": ["null", "string"], "default": null },
+
+    { "name": "context_refs_json", "type": ["null", "string"], "default": null },
+    { "name": "metadata_json", "type": ["null", "string"], "default": null }
+  ]
+}

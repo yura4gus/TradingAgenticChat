@@ -8,6 +8,7 @@ References:
 - `docs/research/database-schema-final v2.md`
 - `docs/research/database-schema-v2-alembic-packaging.md`
 - `docs/SPRINT_1_BACKEND_TASK_LIST.md`
+- `docs/DATA_CONTRACTS_AVRO_PLAN.md`
 - `docs/architecture.md`
 
 ## Product and architecture goals
@@ -17,6 +18,7 @@ References:
 - Goal G3: multi-tenant isolation must be enforceable first by app logic, then by RLS.
 - Goal G4: schema growth must be phased to avoid big-bang risk.
 - Goal G5: every phase must ship with tests, observability, and rollback strategy.
+- Goal G6: analytics events must be Avro-contract-based for Spark/Iceberg compatibility.
 
 ## Non-negotiable principles
 
@@ -25,6 +27,7 @@ References:
 - Idempotent write paths for request and billing-sensitive records.
 - Append-only records for audit and financial traces.
 - Migration-first development: DB revision exists before service code relies on it.
+- Event-contract-first analytics: Kafka payloads must validate against versioned Avro schemas.
 
 ## Phase map (high level)
 
@@ -34,6 +37,7 @@ References:
 - Phase 4 (Sprint 4): agent runtime and marketplace foundation (P2)
 - Phase 5 (Sprint 5): alerts, wallet, execution flows (P2)
 - Phase 6 (Sprint 6): notifications, integrations, taxonomy, audio, ranking (P2)
+- Phase 7 (Sprint 7): Avro governance and lakehouse standardization (P1)
 
 ## Current progress snapshot
 
@@ -44,6 +48,7 @@ References:
   - Write path persistence for user/assistant messages, request state, and request records.
   - Assistant message lifecycle persistence (`created` -> `streaming` -> `complete|error`).
   - Reconnect API endpoint `GET /api/messages/{conversation_id}`.
+  - Initial Avro v1 contracts bootstrapped under `schemas/avro/`.
 - In progress:
   - Cursor and page-size tuning for high-volume message history endpoints.
   - Integration test coverage for linked-account ownership constraints and DB-backed reconnect.
@@ -210,6 +215,14 @@ Exit criteria:
 - [ ] Add drift alerts when billing and LLM/tool totals mismatch.
 - [ ] Add retry-safe writes for transient DB/network failures.
 
+## Epic P2-E5: Avro producer bootstrap
+
+- [ ] Publish `chat.message.created.v1` events from message persistence hooks.
+- [ ] Publish `chat.request.state_changed.v1` events from request state emitter.
+- [ ] Publish `chat.request.recorded.v1` events from request-record path.
+- [ ] Publish `chat.llm.transaction.v1` events from LLM provider usage path.
+- [ ] Validate payloads against Avro schema before broker publish.
+
 Exit criteria:
 - Every request has a traceable technical and financial footprint.
 
@@ -334,6 +347,29 @@ Exit criteria:
 Exit criteria:
 - Full product breadth is supported by durable, queryable backend storage.
 
+## Phase 7 - Avro Contracts and Lakehouse Standardization (P1)
+
+## Epic P7-E1: Schema Registry governance
+
+- [ ] Configure subject naming and `BACKWARD` compatibility mode.
+- [ ] Add CI compatibility checks for changed `.avsc` schemas.
+- [ ] Add release workflow to register new schema versions safely.
+
+## Epic P7-E2: Spark ingestion standardization
+
+- [ ] Decode Avro payloads from Kafka by schema-id in Spark jobs.
+- [ ] Map decoded events into curated Iceberg tables.
+- [ ] Add late-arrival handling and watermark policy per topic.
+
+## Epic P7-E3: Data quality and replay operations
+
+- [ ] Add alerts for schema decode failures and contract drift.
+- [ ] Add freshness/lag SLO dashboards per analytics topic.
+- [ ] Add replay runbook for failed windows/partitions.
+
+Exit criteria:
+- Spark and Iceberg ingestion uses only registered Avro contracts.
+
 ---
 
 ## Cross-phase engineering tracks (run continuously)
@@ -363,7 +399,13 @@ Exit criteria:
 - [ ] Introduce response schema snapshots and contract tests.
 - [ ] Add deprecation policy for legacy endpoints.
 
-## Track X5: Data lifecycle and compliance
+## Track X5: Data contract governance (Avro)
+
+- [ ] Keep `schemas/avro/` as single source of analytics event contracts.
+- [ ] Enforce schema compatibility checks in CI.
+- [ ] Require consumer-impact note for each contract change.
+
+## Track X6: Data lifecycle and compliance
 
 - [ ] Define retention policy per domain table.
 - [ ] Implement data export and deletion workflow for workspace-level requests.
