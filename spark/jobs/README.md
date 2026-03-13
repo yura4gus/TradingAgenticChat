@@ -5,13 +5,14 @@ and writing curated Iceberg tables.
 
 ## Included templates
 
-- `chat_events_to_iceberg.py` - generic Avro decode + route by event type.
+- `chat_events_to_iceberg.py` - Confluent Avro decode by schema-id from Schema Registry + Iceberg write.
 
 ## Runtime assumptions
 
 - Spark 3.5+ with Kafka and Iceberg connectors.
-- Schema Registry access for schema-id resolution OR static schema text from files.
-- Kafka payload follows Confluent wire format (magic-byte + schema-id + avro-bytes).
+- Python deps on executors: `fastavro`, `httpx`.
+- Schema Registry access via `SCHEMA_REGISTRY_URL`.
+- Kafka payload in Confluent wire format (magic-byte + schema-id + avro-bytes).
 
 ## Suggested submit command
 

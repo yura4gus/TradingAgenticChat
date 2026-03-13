@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import os
@@ -39,9 +40,25 @@ class AvroPublisherConfig:
     kafka_retries: int
     kafka_delivery_timeout_ms: int
     kafka_linger_ms: int
+    kafka_security_protocol: str
+    kafka_sasl_mechanism: str
+    kafka_sasl_username: str
+    kafka_sasl_password: str
+    kafka_ssl_ca_location: str
+    kafka_ssl_certificate_location: str
+    kafka_ssl_key_location: str
+    kafka_ssl_key_password: str
     schema_registry_url: str
     schema_registry_auto_register: bool
     schema_registry_subject_suffix: str
+    schema_registry_username: str
+    schema_registry_password: str
+    schema_registry_verify_ssl: bool
+    schema_registry_ca_bundle: str
+    publish_max_attempts: int
+    publish_retry_backoff_ms: int
+    dlq_enabled: bool
+    dlq_topic: str
     topics: AvroTopicMapping
 
 
@@ -66,9 +83,28 @@ def load_avro_publisher_config() -> AvroPublisherConfig:
             os.environ.get("KAFKA_DELIVERY_TIMEOUT_MS", "120000") or "120000"
         ),
         kafka_linger_ms=int(os.environ.get("KAFKA_LINGER_MS", "20") or "20"),
+        kafka_security_protocol=os.environ.get("KAFKA_SECURITY_PROTOCOL", "").strip(),
+        kafka_sasl_mechanism=os.environ.get("KAFKA_SASL_MECHANISM", "").strip(),
+        kafka_sasl_username=os.environ.get("KAFKA_SASL_USERNAME", "").strip(),
+        kafka_sasl_password=os.environ.get("KAFKA_SASL_PASSWORD", "").strip(),
+        kafka_ssl_ca_location=os.environ.get("KAFKA_SSL_CA_LOCATION", "").strip(),
+        kafka_ssl_certificate_location=os.environ.get("KAFKA_SSL_CERTIFICATE_LOCATION", "").strip(),
+        kafka_ssl_key_location=os.environ.get("KAFKA_SSL_KEY_LOCATION", "").strip(),
+        kafka_ssl_key_password=os.environ.get("KAFKA_SSL_KEY_PASSWORD", "").strip(),
         schema_registry_url=os.environ.get("SCHEMA_REGISTRY_URL", "").strip(),
         schema_registry_auto_register=_env_bool("SCHEMA_REGISTRY_AUTO_REGISTER", True),
         schema_registry_subject_suffix=os.environ.get("SCHEMA_REGISTRY_SUBJECT_SUFFIX", "").strip(),
+        schema_registry_username=os.environ.get("SCHEMA_REGISTRY_USERNAME", "").strip(),
+        schema_registry_password=os.environ.get("SCHEMA_REGISTRY_PASSWORD", "").strip(),
+        schema_registry_verify_ssl=_env_bool("SCHEMA_REGISTRY_VERIFY_SSL", True),
+        schema_registry_ca_bundle=os.environ.get("SCHEMA_REGISTRY_CA_BUNDLE", "").strip(),
+        publish_max_attempts=max(1, int(os.environ.get("AVRO_PUBLISH_MAX_ATTEMPTS", "3") or "3")),
+        publish_retry_backoff_ms=max(
+            10,
+            int(os.environ.get("AVRO_PUBLISH_RETRY_BACKOFF_MS", "250") or "250"),
+        ),
+        dlq_enabled=_env_bool("AVRO_DLQ_ENABLED", False),
+        dlq_topic=os.environ.get("AVRO_DLQ_TOPIC", "chat.events.dlq").strip() or "chat.events.dlq",
         topics=AvroTopicMapping(
             message_created=os.environ.get(
                 "AVRO_TOPIC_CHAT_MESSAGE_CREATED", "chat.events.message.created"
@@ -127,17 +163,33 @@ class KafkaAvroPublisher(BaseAvroPublisher):
             return self._producer
         from confluent_kafka import Producer  # type: ignore
 
-        self._producer = Producer(
-            {
-                "bootstrap.servers": self._config.kafka_bootstrap_servers,
-                "client.id": self._config.kafka_client_id,
-                "acks": self._config.kafka_acks,
-                "enable.idempotence": self._config.kafka_enable_idempotence,
-                "retries": self._config.kafka_retries,
-                "delivery.timeout.ms": self._config.kafka_delivery_timeout_ms,
-                "linger.ms": self._config.kafka_linger_ms,
-            }
-        )
+        conf: dict[str, Any] = {
+            "bootstrap.servers": self._config.kafka_bootstrap_servers,
+            "client.id": self._config.kafka_client_id,
+            "acks": self._config.kafka_acks,
+            "enable.idempotence": self._config.kafka_enable_idempotence,
+            "retries": self._config.kafka_retries,
+            "delivery.timeout.ms": self._config.kafka_delivery_timeout_ms,
+            "linger.ms": self._config.kafka_linger_ms,
+        }
+        if self._config.kafka_security_protocol:
+            conf["security.protocol"] = self._config.kafka_security_protocol
+        if self._config.kafka_sasl_mechanism:
+            conf["sasl.mechanism"] = self._config.kafka_sasl_mechanism
+        if self._config.kafka_sasl_username:
+            conf["sasl.username"] = self._config.kafka_sasl_username
+        if self._config.kafka_sasl_password:
+            conf["sasl.password"] = self._config.kafka_sasl_password
+        if self._config.kafka_ssl_ca_location:
+            conf["ssl.ca.location"] = self._config.kafka_ssl_ca_location
+        if self._config.kafka_ssl_certificate_location:
+            conf["ssl.certificate.location"] = self._config.kafka_ssl_certificate_location
+        if self._config.kafka_ssl_key_location:
+            conf["ssl.key.location"] = self._config.kafka_ssl_key_location
+        if self._config.kafka_ssl_key_password:
+            conf["ssl.key.password"] = self._config.kafka_ssl_key_password
+
+        self._producer = Producer(conf)
         return self._producer
 
     def _load_fastavro(self):
@@ -174,12 +226,23 @@ class KafkaAvroPublisher(BaseAvroPublisher):
         if not self._config.schema_registry_url:
             raise RuntimeError("SCHEMA_REGISTRY_URL is required for kafka backend")
         url = self._config.schema_registry_url.rstrip("/") + path
+        auth = None
+        if self._config.schema_registry_username:
+            auth = (
+                self._config.schema_registry_username,
+                self._config.schema_registry_password,
+            )
+        verify: str | bool = self._config.schema_registry_verify_ssl
+        if self._config.schema_registry_ca_bundle:
+            verify = self._config.schema_registry_ca_bundle
         with httpx.Client(timeout=10.0) as client:
             response = client.request(
                 method,
                 url,
                 headers={"Content-Type": "application/vnd.schemaregistry.v1+json"},
                 json=payload,
+                auth=auth,
+                verify=verify,
             )
             if response.status_code >= 400:
                 raise RuntimeError(
@@ -217,22 +280,73 @@ class KafkaAvroPublisher(BaseAvroPublisher):
     def _confluent_wire_payload(self, schema_id: int, avro_payload: bytes) -> bytes:
         return b"\x00" + struct.pack(">I", schema_id) + avro_payload
 
-    async def publish(self, *, subject: str, topic: str, payload: dict[str, Any]) -> None:
+    async def _send_to_dlq(
+        self,
+        *,
+        source_topic: str,
+        subject: str,
+        payload: dict[str, Any],
+        error_text: str,
+    ) -> None:
+        if not self._config.dlq_enabled:
+            return
         producer = self._get_producer()
-        encoded = self._encode_avro(subject, payload)
-        schema_id = self._resolve_schema_id(subject)
-        value = self._confluent_wire_payload(schema_id, encoded)
+        dlq_payload = {
+            "event": "avro_dlq_record",
+            "source_topic": source_topic,
+            "subject": subject,
+            "error": error_text,
+            "payload": payload,
+            "occurred_at": int(time.time() * 1000),
+        }
         producer.produce(
-            topic=topic,
-            value=value,
-            headers={
-                "avro-subject": subject,
-                "avro-schema-id": str(schema_id),
-                "schema-registry-url": self._config.schema_registry_url,
-            },
+            topic=self._config.dlq_topic,
+            value=json.dumps(dlq_payload, separators=(",", ":")).encode("utf-8"),
+            headers={"content-type": "application/json"},
             on_delivery=self._delivery_callback,
         )
         producer.poll(0)
+
+    async def publish(self, *, subject: str, topic: str, payload: dict[str, Any]) -> None:
+        producer = self._get_producer()
+        for attempt in range(1, self._config.publish_max_attempts + 1):
+            try:
+                encoded = self._encode_avro(subject, payload)
+                schema_id = self._resolve_schema_id(subject)
+                value = self._confluent_wire_payload(schema_id, encoded)
+
+                delivery_error: dict[str, str] = {}
+
+                def _on_delivery(err, msg) -> None:  # pragma: no cover
+                    if err is not None:
+                        delivery_error["error"] = str(err)
+                    self._delivery_callback(err, msg)
+
+                producer.produce(
+                    topic=topic,
+                    value=value,
+                    headers={
+                        "avro-subject": subject,
+                        "avro-schema-id": str(schema_id),
+                        "schema-registry-url": self._config.schema_registry_url,
+                    },
+                    on_delivery=_on_delivery,
+                )
+                producer.flush(10)
+
+                if delivery_error.get("error"):
+                    raise RuntimeError(delivery_error["error"])
+                return
+            except Exception as exc:
+                if attempt >= self._config.publish_max_attempts:
+                    await self._send_to_dlq(
+                        source_topic=topic,
+                        subject=subject,
+                        payload=payload,
+                        error_text=str(exc),
+                    )
+                    raise
+                await asyncio.sleep(self._config.publish_retry_backoff_ms / 1000)
 
 
 _publisher: BaseAvroPublisher | None = None

@@ -177,6 +177,8 @@ Acceptance criteria:
 - [x] S1-E5-T08: Emit Avro events from persistence hooks (`message`, `request_state`, `request_record`, `llm_transaction`).
 - [x] S1-E5-T09: Add Schema Registry compatibility checker script and CI step.
 - [x] S1-E5-T10: Add Spark/Iceberg ingestion starter templates for Avro topics.
+- [x] S1-E5-T11: Add production hardening for Avro publisher (Kafka/Registry auth+TLS, retry policy, DLQ).
+- [x] S1-E5-T12: Upgrade Spark ingestion template to Confluent Avro decode by schema-id.
 
 Acceptance criteria:
 - CI has green unit + integration + migration smoke suites.

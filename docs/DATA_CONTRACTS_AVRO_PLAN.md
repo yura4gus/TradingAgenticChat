@@ -43,6 +43,17 @@ Scope: unified event contracts for Kafka -> Spark -> Iceberg
 - `AVRO_TOPIC_CHAT_REQUEST_RECORDED`
 - `AVRO_TOPIC_CHAT_LLM_TRANSACTION`
 
+Security and reliability settings:
+
+- `KAFKA_SECURITY_PROTOCOL`, `KAFKA_SASL_MECHANISM`
+- `KAFKA_SASL_USERNAME`, `KAFKA_SASL_PASSWORD`
+- `KAFKA_SSL_CA_LOCATION`, `KAFKA_SSL_CERTIFICATE_LOCATION`
+- `KAFKA_SSL_KEY_LOCATION`, `KAFKA_SSL_KEY_PASSWORD`
+- `SCHEMA_REGISTRY_USERNAME`, `SCHEMA_REGISTRY_PASSWORD`
+- `SCHEMA_REGISTRY_VERIFY_SSL`, `SCHEMA_REGISTRY_CA_BUNDLE`
+- `AVRO_PUBLISH_MAX_ATTEMPTS`, `AVRO_PUBLISH_RETRY_BACKOFF_MS`
+- `AVRO_DLQ_ENABLED`, `AVRO_DLQ_TOPIC`
+
 ## Compatibility and evolution rules
 
 - Registry mode: `BACKWARD`.
@@ -82,9 +93,12 @@ Scope: unified event contracts for Kafka -> Spark -> Iceberg
 - Spark/Iceberg starter templates added:
   - `spark/jobs/chat_events_to_iceberg.py`
   - `spark/sql/iceberg_chat_events.sql`
+- Kafka publisher hardening added:
+  - producer idempotence/acks/retries/delivery timeouts,
+  - registry auth/TLS options,
+  - retry and DLQ flow for failed publishes.
+- Spark ingestion now decodes Confluent Avro payloads by schema-id via Schema Registry.
 
 ## Not done yet
 
-- Confluent Avro decode UDF in Spark job (currently template uses JSON placeholder).
-- Registry auth/TLS production hardening.
 - Data quality monitors and replay automation.

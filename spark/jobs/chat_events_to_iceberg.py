@@ -1,9 +1,15 @@
 from __future__ import annotations
 
+import io
+import json
 import os
+import struct
+from functools import lru_cache
 
+import fastavro
+import httpx
 from pyspark.sql import SparkSession
-from pyspark.sql.functions import col, from_json
+from pyspark.sql.functions import col, from_json, udf
 from pyspark.sql.types import StringType, StructField, StructType
 
 
@@ -17,6 +23,36 @@ def _event_header_schema() -> StructType:
             StructField("event_id", StringType(), False),
         ]
     )
+
+
+@lru_cache(maxsize=512)
+def _schema_by_id(schema_registry_url: str, schema_id: int) -> dict:
+    url = schema_registry_url.rstrip("/") + f"/schemas/ids/{schema_id}"
+    with httpx.Client(timeout=10.0) as client:
+        resp = client.get(url)
+        resp.raise_for_status()
+        body = resp.json()
+    schema_text = body.get("schema", "")
+    return fastavro.parse_schema(json.loads(schema_text))
+
+
+def _decode_confluent_avro(
+    payload: bytes | None,
+    schema_registry_url: str,
+) -> str | None:
+    if payload is None or len(payload) < 5:
+        return None
+    if payload[0] != 0:
+        return None
+
+    try:
+        schema_id = struct.unpack(">I", payload[1:5])[0]
+        parsed_schema = _schema_by_id(schema_registry_url, schema_id)
+        buff = io.BytesIO(payload[5:])
+        record = fastavro.schemaless_reader(buff, parsed_schema)
+        return json.dumps(record, separators=(",", ":"), ensure_ascii=False)
+    except Exception:
+        return None
 
 
 def _build_spark() -> SparkSession:
@@ -43,6 +79,7 @@ def main() -> None:
         "chat.events.message.created,chat.events.request.state_changed,chat.events.request.recorded,chat.events.llm.transaction",
     )
     checkpoint = os.environ.get("SPARK_CHECKPOINT_PATH", "/tmp/ratexai/checkpoints/chat_events")
+    schema_registry_url = os.environ.get("SCHEMA_REGISTRY_URL", "http://localhost:8081")
 
     spark = _build_spark()
 
@@ -54,9 +91,15 @@ def main() -> None:
         .load()
     )
 
-    # Placeholder decode path: producer can additionally emit JSON in debug channel.
-    # For full Confluent Avro decode, replace with a schema-registry aware UDF.
-    decoded = raw.selectExpr("CAST(value AS STRING) AS value_json", "topic", "timestamp")
+    decode_udf = udf(
+        lambda value: _decode_confluent_avro(value, schema_registry_url),
+        StringType(),
+    )
+    decoded = raw.select(
+        decode_udf(col("value")).alias("value_json"),
+        col("topic"),
+        col("timestamp"),
+    )
     parsed = decoded.select(
         from_json(col("value_json"), _event_header_schema()).alias("event"),
         col("topic"),
