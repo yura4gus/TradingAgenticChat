@@ -78,9 +78,13 @@ Scope: unified event contracts for Kafka -> Spark -> Iceberg
   - `persist_request_record`
   - `persist_llm_transaction`
 - CI contract validation script added: `scripts/validate_avro_schemas.py`.
+- Schema Registry compatibility checker added: `scripts/check_schema_registry_compat.py`.
+- Spark/Iceberg starter templates added:
+  - `spark/jobs/chat_events_to_iceberg.py`
+  - `spark/sql/iceberg_chat_events.sql`
 
 ## Not done yet
 
-- Runtime publisher wiring to Kafka.
-- Registry registration pipeline.
-- Spark/Iceberg ingestion code and operational monitors.
+- Confluent Avro decode UDF in Spark job (currently template uses JSON placeholder).
+- Registry auth/TLS production hardening.
+- Data quality monitors and replay automation.

@@ -57,6 +57,12 @@ jobs:
       - name: Validate Avro schemas
         run: python scripts/validate_avro_schemas.py
 
+      - name: Check Avro compatibility (optional)
+        env:
+          SCHEMA_REGISTRY_URL: ${{ secrets.SCHEMA_REGISTRY_URL }}
+          SCHEMA_REGISTRY_SUBJECT_SUFFIX: ${{ vars.SCHEMA_REGISTRY_SUBJECT_SUFFIX }}
+        run: python scripts/check_schema_registry_compat.py
+
       - name: Run tests
         run: python -m pytest -q --tb=short
 

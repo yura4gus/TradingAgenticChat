@@ -51,6 +51,7 @@ References:
   - Initial Avro v1 contracts bootstrapped under `schemas/avro/`.
   - Avro publisher abstraction added with env-based backend/topic mapping.
   - Avro emit hooks wired from message/request/record/llm persistence paths.
+  - Schema Registry compatibility check script and Spark/Iceberg ingestion templates added.
 - In progress:
   - Cursor and page-size tuning for high-volume message history endpoints.
   - Integration test coverage for linked-account ownership constraints and DB-backed reconnect.
@@ -354,13 +355,13 @@ Exit criteria:
 ## Epic P7-E1: Schema Registry governance
 
 - [ ] Configure subject naming and `BACKWARD` compatibility mode.
-- [ ] Add CI compatibility checks for changed `.avsc` schemas.
+- [x] Add CI compatibility checks for changed `.avsc` schemas.
 - [ ] Add release workflow to register new schema versions safely.
 
 ## Epic P7-E2: Spark ingestion standardization
 
 - [ ] Decode Avro payloads from Kafka by schema-id in Spark jobs.
-- [ ] Map decoded events into curated Iceberg tables.
+- [x] Map decoded events into curated Iceberg tables.
 - [ ] Add late-arrival handling and watermark policy per topic.
 
 ## Epic P7-E3: Data quality and replay operations

@@ -175,6 +175,8 @@ Acceptance criteria:
 - [x] S1-E5-T06: Bootstrap Avro v1 event contracts for Kafka/Spark/Iceberg handoff (`schemas/avro/*.avsc`).
 - [x] S1-E5-T07: Add Avro publisher abstraction with runtime backends (`noop`/`stdout`/`kafka`) and env config.
 - [x] S1-E5-T08: Emit Avro events from persistence hooks (`message`, `request_state`, `request_record`, `llm_transaction`).
+- [x] S1-E5-T09: Add Schema Registry compatibility checker script and CI step.
+- [x] S1-E5-T10: Add Spark/Iceberg ingestion starter templates for Avro topics.
 
 Acceptance criteria:
 - CI has green unit + integration + migration smoke suites.

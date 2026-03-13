@@ -5,11 +5,14 @@ from __future__ import annotations
 import io
 import json
 import os
+import struct
 import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+import httpx
 
 from logging_config import get_logger
 
@@ -31,7 +34,14 @@ class AvroPublisherConfig:
     schema_dir: str
     kafka_bootstrap_servers: str
     kafka_client_id: str
+    kafka_acks: str
+    kafka_enable_idempotence: bool
+    kafka_retries: int
+    kafka_delivery_timeout_ms: int
+    kafka_linger_ms: int
     schema_registry_url: str
+    schema_registry_auto_register: bool
+    schema_registry_subject_suffix: str
     topics: AvroTopicMapping
 
 
@@ -49,7 +59,16 @@ def load_avro_publisher_config() -> AvroPublisherConfig:
         schema_dir=os.environ.get("AVRO_SCHEMA_DIR", "schemas/avro").strip() or "schemas/avro",
         kafka_bootstrap_servers=os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "").strip(),
         kafka_client_id=os.environ.get("KAFKA_CLIENT_ID", "ratexai-chat").strip() or "ratexai-chat",
+        kafka_acks=os.environ.get("KAFKA_ACKS", "all").strip() or "all",
+        kafka_enable_idempotence=_env_bool("KAFKA_ENABLE_IDEMPOTENCE", True),
+        kafka_retries=int(os.environ.get("KAFKA_RETRIES", "1000000") or "1000000"),
+        kafka_delivery_timeout_ms=int(
+            os.environ.get("KAFKA_DELIVERY_TIMEOUT_MS", "120000") or "120000"
+        ),
+        kafka_linger_ms=int(os.environ.get("KAFKA_LINGER_MS", "20") or "20"),
         schema_registry_url=os.environ.get("SCHEMA_REGISTRY_URL", "").strip(),
+        schema_registry_auto_register=_env_bool("SCHEMA_REGISTRY_AUTO_REGISTER", True),
+        schema_registry_subject_suffix=os.environ.get("SCHEMA_REGISTRY_SUBJECT_SUFFIX", "").strip(),
         topics=AvroTopicMapping(
             message_created=os.environ.get(
                 "AVRO_TOPIC_CHAT_MESSAGE_CREATED", "chat.events.message.created"
@@ -97,6 +116,11 @@ class KafkaAvroPublisher(BaseAvroPublisher):
         self._config = config
         self._producer = None
         self._fastavro = None
+        self._schema_id_cache: dict[str, int] = {}
+
+    def _subject_for_registry(self, subject: str) -> str:
+        suffix = self._config.schema_registry_subject_suffix
+        return f"{subject}{suffix}" if suffix else subject
 
     def _get_producer(self):
         if self._producer is not None:
@@ -107,6 +131,11 @@ class KafkaAvroPublisher(BaseAvroPublisher):
             {
                 "bootstrap.servers": self._config.kafka_bootstrap_servers,
                 "client.id": self._config.kafka_client_id,
+                "acks": self._config.kafka_acks,
+                "enable.idempotence": self._config.kafka_enable_idempotence,
+                "retries": self._config.kafka_retries,
+                "delivery.timeout.ms": self._config.kafka_delivery_timeout_ms,
+                "linger.ms": self._config.kafka_linger_ms,
             }
         )
         return self._producer
@@ -128,16 +157,80 @@ class KafkaAvroPublisher(BaseAvroPublisher):
         fastavro.schemaless_writer(buff, parsed, payload)
         return buff.getvalue()
 
+    def _delivery_callback(self, err, msg) -> None:  # pragma: no cover
+        if err is not None:
+            logger.error(
+                "Kafka Avro delivery failed",
+                extra={
+                    "event": "avro_delivery_failed",
+                    "topic": msg.topic() if msg else "",
+                    "error": str(err),
+                },
+            )
+
+    def _registry_request(
+        self, method: str, path: str, payload: dict[str, Any] | None = None
+    ) -> dict:
+        if not self._config.schema_registry_url:
+            raise RuntimeError("SCHEMA_REGISTRY_URL is required for kafka backend")
+        url = self._config.schema_registry_url.rstrip("/") + path
+        with httpx.Client(timeout=10.0) as client:
+            response = client.request(
+                method,
+                url,
+                headers={"Content-Type": "application/vnd.schemaregistry.v1+json"},
+                json=payload,
+            )
+            if response.status_code >= 400:
+                raise RuntimeError(
+                    "schema registry request failed: "
+                    f"{method} {path} -> {response.status_code} {response.text}"
+                )
+            return response.json() if response.content else {}
+
+    def _resolve_schema_id(self, subject: str) -> int:
+        if subject in self._schema_id_cache:
+            return self._schema_id_cache[subject]
+
+        registry_subject = self._subject_for_registry(subject)
+        schema_path = Path(self._config.schema_dir) / f"{subject}.avsc"
+        schema_text = schema_path.read_text(encoding="utf-8")
+
+        try:
+            data = self._registry_request("GET", f"/subjects/{registry_subject}/versions/latest")
+            schema_id = int(data.get("id"))
+            self._schema_id_cache[subject] = schema_id
+            return schema_id
+        except Exception:
+            if not self._config.schema_registry_auto_register:
+                raise
+
+        data = self._registry_request(
+            "POST",
+            f"/subjects/{registry_subject}/versions",
+            payload={"schema": schema_text},
+        )
+        schema_id = int(data.get("id"))
+        self._schema_id_cache[subject] = schema_id
+        return schema_id
+
+    def _confluent_wire_payload(self, schema_id: int, avro_payload: bytes) -> bytes:
+        return b"\x00" + struct.pack(">I", schema_id) + avro_payload
+
     async def publish(self, *, subject: str, topic: str, payload: dict[str, Any]) -> None:
         producer = self._get_producer()
         encoded = self._encode_avro(subject, payload)
+        schema_id = self._resolve_schema_id(subject)
+        value = self._confluent_wire_payload(schema_id, encoded)
         producer.produce(
             topic=topic,
-            value=encoded,
+            value=value,
             headers={
                 "avro-subject": subject,
+                "avro-schema-id": str(schema_id),
                 "schema-registry-url": self._config.schema_registry_url,
             },
+            on_delivery=self._delivery_callback,
         )
         producer.poll(0)
 

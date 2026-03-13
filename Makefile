@@ -1,7 +1,7 @@
 # RateXAI Trading Chat — Development Commands
 # Usage: make lint | make test | make check | make fix
 
-.PHONY: lint test check fix format install dev frontend widget migrate-up migrate-down migrate-smoke contracts-check
+.PHONY: lint test check fix format install dev frontend widget migrate-up migrate-down migrate-smoke contracts-check contracts-compat
 
 # ─── Quality Gates ──────────────────────────────────────────────
 
@@ -22,6 +22,9 @@ check: lint test  ## Run lint + tests (CI gate)
 
 contracts-check:  ## Validate Avro data contract files
 	python scripts/validate_avro_schemas.py
+
+contracts-compat:  ## Check Avro compatibility with Schema Registry
+	python scripts/check_schema_registry_compat.py
 
 # ─── Setup ──────────────────────────────────────────────────────
 
