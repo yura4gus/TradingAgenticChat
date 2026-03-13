@@ -243,6 +243,10 @@ Key counters:
 - `avro_dlq_published_total`
 - `avro_publish_delivery_failed_total`
 
+Prometheus alert rule examples:
+
+- `docs/STREAMING_ALERTS_PROMQL.md`
+
 ### Check Schema Registry Compatibility
 
 ```bash

@@ -104,6 +104,7 @@ Security and reliability settings:
 - DLQ replay script added: `scripts/replay_avro_dlq.py`.
 - Prometheus-style streaming counters exposed at backend endpoint `GET /metrics`.
 - Spark decode failure counter emitted in streaming job logs (`spark_avro_decode_failure_total`).
+- PromQL alert pack added: `docs/STREAMING_ALERTS_PROMQL.md`.
 
 ## Not done yet
 

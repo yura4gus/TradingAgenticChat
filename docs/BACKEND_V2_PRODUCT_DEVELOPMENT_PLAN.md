@@ -58,6 +58,7 @@ References:
   - DLQ replay script added for operational recovery.
   - Streaming counters added (`/metrics`) for publish failures/retries/DLQ volume.
   - Spark decode failures now emitted as Prometheus-style counter logs.
+  - PromQL alert pack documented for backend streaming SLO/incident detection.
 - In progress:
   - Cursor and page-size tuning for high-volume message history endpoints.
   - Integration test coverage for linked-account ownership constraints and DB-backed reconnect.
