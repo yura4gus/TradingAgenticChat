@@ -183,6 +183,7 @@ Acceptance criteria:
 - [x] S1-E5-T14: Add DLQ replay utility script for operational recovery.
 - [x] S1-E5-T15: Add Prometheus-style streaming counters (`/metrics`) and decode-failure metric output.
 - [x] S1-E5-T16: Add copy-paste PromQL alert rules pack for streaming reliability incidents.
+- [x] S1-E5-T17: Add dashboard query pack for freshness/lag/replay SLO monitoring.
 
 Acceptance criteria:
 - CI has green unit + integration + migration smoke suites.

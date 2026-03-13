@@ -15,7 +15,7 @@ from typing import Any
 
 import httpx
 
-from chat.streaming_metrics import inc_counter
+from chat.streaming_metrics import inc_counter, set_gauge
 from logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -352,6 +352,22 @@ class KafkaAvroPublisher(BaseAvroPublisher):
                     topic=topic,
                     subject=subject,
                 )
+                now_s = time.time()
+                set_gauge(
+                    "avro_publish_last_success_unixtime",
+                    now_s,
+                    topic=topic,
+                    subject=subject,
+                )
+                occurred_at = payload.get("occurred_at")
+                if isinstance(occurred_at, (int, float)):
+                    lag_ms = max(0.0, (now_s * 1000.0) - float(occurred_at))
+                    set_gauge(
+                        "avro_publish_event_lag_ms",
+                        lag_ms,
+                        topic=topic,
+                        subject=subject,
+                    )
                 return
             except Exception as exc:
                 if attempt < self._config.publish_max_attempts:

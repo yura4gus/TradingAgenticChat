@@ -73,6 +73,27 @@ groups:
         annotations:
           summary: "Avro publish success rate below 99.5%"
           description: "Sustained success-rate drop over 15m window."
+
+      - alert: AvroPublishFreshnessStale
+        expr: |
+          time() - max by (topic) (avro_publish_last_success_unixtime{job="ratexai-backend"}) > 300
+        for: 5m
+        labels:
+          severity: critical
+          team: backend
+        annotations:
+          summary: "Streaming freshness stale (>5m)"
+          description: "No successful Avro publish for topic {{ $labels.topic }} in the last 5 minutes."
+
+      - alert: AvroPublishLagHigh
+        expr: max by (topic) (avro_publish_event_lag_ms{job="ratexai-backend"}) > 120000
+        for: 10m
+        labels:
+          severity: warning
+          team: backend
+        annotations:
+          summary: "Avro publish lag high (>120s)"
+          description: "Event publish lag is elevated for topic {{ $labels.topic }}."
 ```
 
 ## Optional SLO recording rules

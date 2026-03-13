@@ -105,6 +105,10 @@ Security and reliability settings:
 - Prometheus-style streaming counters exposed at backend endpoint `GET /metrics`.
 - Spark decode failure counter emitted in streaming job logs (`spark_avro_decode_failure_total`).
 - PromQL alert pack added: `docs/STREAMING_ALERTS_PROMQL.md`.
+- Dashboard query pack added: `docs/STREAMING_DASHBOARD_QUERIES.md`.
+- Freshness/lag gauges added:
+  - `avro_publish_last_success_unixtime`
+  - `avro_publish_event_lag_ms`
 
 ## Not done yet
 

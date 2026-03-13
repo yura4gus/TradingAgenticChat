@@ -28,6 +28,42 @@ Readiness probe. Checks Redis, MCP, and LLM connectivity.
 }
 ```
 
+### GET /metrics
+
+Prometheus-style metrics endpoint for backend observability.
+
+**Response:** `text/plain; version=0.0.4`
+
+Key streaming counters/gauges:
+
+- `avro_publish_success_total`
+- `avro_publish_failure_total`
+- `avro_publish_retry_total`
+- `avro_dlq_published_total`
+- `avro_publish_last_success_unixtime`
+- `avro_publish_event_lag_ms`
+
+### POST /project/threads
+
+Returns chat threads from persisted v2 conversations.
+
+### GET /api/chat/{chat_id}
+
+Resolves a chat id to conversation metadata and asset symbol.
+
+### GET /api/chat/{chat_id}/messages
+
+Cursor-based message history endpoint.
+
+Query params:
+
+- `cursor=<created_at>|<message_id>`
+- `limit` (default `50`, max `200`)
+
+### GET /api/messages/{conversation_id}
+
+Returns persisted messages by conversation id (used for reconnect/page refresh hydration).
+
 **Response (503):**
 ```json
 {

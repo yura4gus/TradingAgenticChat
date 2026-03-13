@@ -59,6 +59,7 @@ References:
   - Streaming counters added (`/metrics`) for publish failures/retries/DLQ volume.
   - Spark decode failures now emitted as Prometheus-style counter logs.
   - PromQL alert pack documented for backend streaming SLO/incident detection.
+  - Freshness/lag dashboard query pack added for topic-level SLO monitoring.
 - In progress:
   - Cursor and page-size tuning for high-volume message history endpoints.
   - Integration test coverage for linked-account ownership constraints and DB-backed reconnect.
@@ -374,7 +375,7 @@ Exit criteria:
 ## Epic P7-E3: Data quality and replay operations
 
 - [x] Add alerts for schema decode failures and contract drift.
-- [ ] Add freshness/lag SLO dashboards per analytics topic.
+- [x] Add freshness/lag SLO dashboards per analytics topic.
 - [x] Add replay runbook for failed windows/partitions.
 
 Exit criteria:

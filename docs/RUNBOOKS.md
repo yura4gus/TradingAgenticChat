@@ -246,6 +246,7 @@ Key counters:
 Prometheus alert rule examples:
 
 - `docs/STREAMING_ALERTS_PROMQL.md`
+- `docs/STREAMING_DASHBOARD_QUERIES.md`
 
 ### Check Schema Registry Compatibility
 
