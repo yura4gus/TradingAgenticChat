@@ -102,6 +102,8 @@ Security and reliability settings:
   - watermark + `event_id` dedupe,
   - split to `chat_events_raw` and `chat_events_late` tables.
 - DLQ replay script added: `scripts/replay_avro_dlq.py`.
+- Prometheus-style streaming counters exposed at backend endpoint `GET /metrics`.
+- Spark decode failure counter emitted in streaming job logs (`spark_avro_decode_failure_total`).
 
 ## Not done yet
 

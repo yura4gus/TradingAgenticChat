@@ -50,6 +50,13 @@ def _write_batch(
         ontime_df.writeTo(raw_table).append()
 
 
+def _report_decode_failures(df: DataFrame, _batch_id: int) -> None:
+    count = df.count()
+    if count <= 0:
+        return
+    print(f"spark_avro_decode_failure_total {count}")
+
+
 @lru_cache(maxsize=512)
 def _schema_by_id(schema_registry_url: str, schema_id: int) -> dict:
     url = schema_registry_url.rstrip("/") + f"/schemas/ids/{schema_id}"
@@ -136,6 +143,8 @@ def main() -> None:
         col("value_json"),
     )
 
+    decode_failures = decoded.where(col("value_json").isNull())
+
     normalized = parsed.select(
         col("event.event_id").alias("event_id"),
         col("event.event_type").alias("event_type"),
@@ -159,7 +168,15 @@ def main() -> None:
         ["event_id"]
     )
 
-    (
+    decode_failure_query = (
+        decode_failures.writeStream.outputMode("append")
+        .option("checkpointLocation", f"{checkpoint}_decode_failures")
+        .trigger(processingTime="30 seconds")
+        .foreachBatch(_report_decode_failures)
+        .start()
+    )
+
+    main_query = (
         deduped.writeStream.outputMode("append")
         .option("checkpointLocation", checkpoint)
         .trigger(processingTime="30 seconds")
@@ -172,8 +189,11 @@ def main() -> None:
             )
         )
         .start()
-        .awaitTermination()
     )
+    try:
+        main_query.awaitTermination()
+    finally:
+        decode_failure_query.stop()
 
 
 if __name__ == "__main__":

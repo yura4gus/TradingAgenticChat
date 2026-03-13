@@ -229,6 +229,20 @@ redis-cli KEYS "ff:*"
 make contracts-check
 ```
 
+### Streaming Metrics Endpoint
+
+```bash
+curl http://localhost:8000/metrics
+```
+
+Key counters:
+
+- `avro_publish_success_total`
+- `avro_publish_failure_total`
+- `avro_publish_retry_total`
+- `avro_dlq_published_total`
+- `avro_publish_delivery_failed_total`
+
 ### Check Schema Registry Compatibility
 
 ```bash
@@ -260,6 +274,10 @@ export SPARK_WATERMARK_SECONDS=7200
 
 Late events are written to `lakehouse.analytics.chat_events_late`,
 while on-time events go to `lakehouse.analytics.chat_events_raw`.
+
+Spark decode failures are printed as a Prometheus-style line:
+
+`spark_avro_decode_failure_total <count>`
 
 ---
 

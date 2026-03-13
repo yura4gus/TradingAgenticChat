@@ -56,6 +56,8 @@ References:
   - Spark template upgraded to Confluent Avro decode by schema-id.
   - Spark late-arrival + watermark dedupe policy added; late events isolated in dedicated Iceberg table.
   - DLQ replay script added for operational recovery.
+  - Streaming counters added (`/metrics`) for publish failures/retries/DLQ volume.
+  - Spark decode failures now emitted as Prometheus-style counter logs.
 - In progress:
   - Cursor and page-size tuning for high-volume message history endpoints.
   - Integration test coverage for linked-account ownership constraints and DB-backed reconnect.
@@ -370,7 +372,7 @@ Exit criteria:
 
 ## Epic P7-E3: Data quality and replay operations
 
-- [ ] Add alerts for schema decode failures and contract drift.
+- [x] Add alerts for schema decode failures and contract drift.
 - [ ] Add freshness/lag SLO dashboards per analytics topic.
 - [x] Add replay runbook for failed windows/partitions.
 

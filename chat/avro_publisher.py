@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx
 
+from chat.streaming_metrics import inc_counter
 from logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -306,6 +307,11 @@ class KafkaAvroPublisher(BaseAvroPublisher):
             on_delivery=self._delivery_callback,
         )
         producer.poll(0)
+        inc_counter(
+            "avro_dlq_published_total",
+            source_topic=source_topic,
+            subject=subject,
+        )
 
     async def publish(self, *, subject: str, topic: str, payload: dict[str, Any]) -> None:
         producer = self._get_producer()
@@ -335,10 +341,31 @@ class KafkaAvroPublisher(BaseAvroPublisher):
                 producer.flush(10)
 
                 if delivery_error.get("error"):
+                    inc_counter(
+                        "avro_publish_delivery_failed_total",
+                        topic=topic,
+                        subject=subject,
+                    )
                     raise RuntimeError(delivery_error["error"])
+                inc_counter(
+                    "avro_publish_success_total",
+                    topic=topic,
+                    subject=subject,
+                )
                 return
             except Exception as exc:
+                if attempt < self._config.publish_max_attempts:
+                    inc_counter(
+                        "avro_publish_retry_total",
+                        topic=topic,
+                        subject=subject,
+                    )
                 if attempt >= self._config.publish_max_attempts:
+                    inc_counter(
+                        "avro_publish_failure_total",
+                        topic=topic,
+                        subject=subject,
+                    )
                     await self._send_to_dlq(
                         source_topic=topic,
                         subject=subject,

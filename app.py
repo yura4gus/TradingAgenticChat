@@ -109,6 +109,15 @@ async def health():
     return {"status": "ok"}
 
 
+@app.get("/metrics")
+async def metrics():
+    from starlette.responses import PlainTextResponse
+
+    from chat.streaming_metrics import render_prometheus
+
+    return PlainTextResponse(render_prometheus(), media_type="text/plain; version=0.0.4")
+
+
 @app.get("/health/ready")
 async def health_ready():
     """Deep readiness check — verifies Redis, storage backend, and MCP connectivity."""

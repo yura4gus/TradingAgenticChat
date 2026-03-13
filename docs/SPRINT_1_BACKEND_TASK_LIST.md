@@ -181,6 +181,7 @@ Acceptance criteria:
 - [x] S1-E5-T12: Upgrade Spark ingestion template to Confluent Avro decode by schema-id.
 - [x] S1-E5-T13: Add Spark watermark + late-arrival split policy (`chat_events_raw` vs `chat_events_late`).
 - [x] S1-E5-T14: Add DLQ replay utility script for operational recovery.
+- [x] S1-E5-T15: Add Prometheus-style streaming counters (`/metrics`) and decode-failure metric output.
 
 Acceptance criteria:
 - CI has green unit + integration + migration smoke suites.
