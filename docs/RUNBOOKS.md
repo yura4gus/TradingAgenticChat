@@ -221,6 +221,48 @@ redis-cli KEYS "ff:*"
 
 ---
 
+## 8. Avro Streaming Ops
+
+### Validate Avro Contracts
+
+```bash
+make contracts-check
+```
+
+### Check Schema Registry Compatibility
+
+```bash
+export SCHEMA_REGISTRY_URL=http://localhost:8081
+make contracts-compat
+```
+
+### Replay DLQ Records
+
+```bash
+export KAFKA_BOOTSTRAP_SERVERS=localhost:9092
+export AVRO_DLQ_TOPIC=chat.events.dlq
+
+# Preview only
+export AVRO_DLQ_REPLAY_DRY_RUN=true
+make dlq-replay
+
+# Actual replay
+export AVRO_DLQ_REPLAY_DRY_RUN=false
+make dlq-replay
+```
+
+### Spark Late-Arrival Settings
+
+```bash
+export SPARK_LATE_ARRIVAL_SECONDS=3600
+export SPARK_WATERMARK_SECONDS=7200
+```
+
+Late events are written to `lakehouse.analytics.chat_events_late`,
+while on-time events go to `lakehouse.analytics.chat_events_raw`.
+
+---
+
 ## 8. Development
 
 ### Run Tests Locally

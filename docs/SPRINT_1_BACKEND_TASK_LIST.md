@@ -179,6 +179,8 @@ Acceptance criteria:
 - [x] S1-E5-T10: Add Spark/Iceberg ingestion starter templates for Avro topics.
 - [x] S1-E5-T11: Add production hardening for Avro publisher (Kafka/Registry auth+TLS, retry policy, DLQ).
 - [x] S1-E5-T12: Upgrade Spark ingestion template to Confluent Avro decode by schema-id.
+- [x] S1-E5-T13: Add Spark watermark + late-arrival split policy (`chat_events_raw` vs `chat_events_late`).
+- [x] S1-E5-T14: Add DLQ replay utility script for operational recovery.
 
 Acceptance criteria:
 - CI has green unit + integration + migration smoke suites.

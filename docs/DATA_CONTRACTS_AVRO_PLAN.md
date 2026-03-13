@@ -98,7 +98,12 @@ Security and reliability settings:
   - registry auth/TLS options,
   - retry and DLQ flow for failed publishes.
 - Spark ingestion now decodes Confluent Avro payloads by schema-id via Schema Registry.
+- Late-arrival policy and dedupe added to Spark template:
+  - watermark + `event_id` dedupe,
+  - split to `chat_events_raw` and `chat_events_late` tables.
+- DLQ replay script added: `scripts/replay_avro_dlq.py`.
 
 ## Not done yet
 
 - Data quality monitors and replay automation.
+- Full Avro re-publish preserving original wire payload for lossless replay (current DLQ replay is JSON envelope based).

@@ -54,6 +54,8 @@ References:
   - Schema Registry compatibility check script and Spark/Iceberg ingestion templates added.
   - Kafka/Registry auth-TLS knobs, retry policy, and DLQ publishing added.
   - Spark template upgraded to Confluent Avro decode by schema-id.
+  - Spark late-arrival + watermark dedupe policy added; late events isolated in dedicated Iceberg table.
+  - DLQ replay script added for operational recovery.
 - In progress:
   - Cursor and page-size tuning for high-volume message history endpoints.
   - Integration test coverage for linked-account ownership constraints and DB-backed reconnect.
@@ -364,13 +366,13 @@ Exit criteria:
 
 - [x] Decode Avro payloads from Kafka by schema-id in Spark jobs.
 - [x] Map decoded events into curated Iceberg tables.
-- [ ] Add late-arrival handling and watermark policy per topic.
+- [x] Add late-arrival handling and watermark policy per topic.
 
 ## Epic P7-E3: Data quality and replay operations
 
 - [ ] Add alerts for schema decode failures and contract drift.
 - [ ] Add freshness/lag SLO dashboards per analytics topic.
-- [ ] Add replay runbook for failed windows/partitions.
+- [x] Add replay runbook for failed windows/partitions.
 
 Exit criteria:
 - Spark and Iceberg ingestion uses only registered Avro contracts.

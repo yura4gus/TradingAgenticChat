@@ -7,6 +7,20 @@ and writing curated Iceberg tables.
 
 - `chat_events_to_iceberg.py` - Confluent Avro decode by schema-id from Schema Registry + Iceberg write.
 
+## Late arrival and dedupe policy
+
+- Watermark-based dedupe by `event_id`.
+- Records older than `SPARK_LATE_ARRIVAL_SECONDS` are written to
+  `lakehouse.analytics.chat_events_late`.
+- Main stream table: `lakehouse.analytics.chat_events_raw`.
+
+Environment knobs:
+
+- `SPARK_LATE_ARRIVAL_SECONDS` (default `3600`)
+- `SPARK_WATERMARK_SECONDS` (default `7200`)
+- `ICEBERG_EVENTS_RAW_TABLE`
+- `ICEBERG_EVENTS_LATE_TABLE`
+
 ## Runtime assumptions
 
 - Spark 3.5+ with Kafka and Iceberg connectors.
