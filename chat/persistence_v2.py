@@ -2,8 +2,15 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
+from chat.avro_publisher import (
+    publish_llm_transaction,
+    publish_message_created,
+    publish_request_recorded,
+    publish_request_state_changed,
+)
 from chat.database import get_database
 from logging_config import get_logger
 from runtime.session.adapter import session
@@ -85,7 +92,7 @@ async def persist_user_message(
     if not conversation_id:
         return
 
-    await db.append_v2_message(
+    message_id = await db.append_v2_message(
         conversation_id=conversation_id,
         role="user",
         content=content,
@@ -94,6 +101,33 @@ async def persist_user_message(
         stream_status="created",
         metadata={"source": "client_message"},
     )
+    if message_id:
+        try:
+            await publish_message_created(
+                workspace_id=str(session.get("workspace_id") or ""),
+                conversation_id=conversation_id,
+                message_id=message_id,
+                role="user",
+                status="visible",
+                stream_status="created",
+                chat_id=chat_id,
+                request_id=request_id,
+                sender_user_id=str(session.get("user_id") or "") or None,
+                sender_agent_id=None,
+                text_preview=content[:500],
+                error_text=None,
+                parts=[
+                    {
+                        "ordinal": 1,
+                        "type": "text",
+                        "body": content,
+                        "payload_json": "{}",
+                    }
+                ],
+                metadata={"source": "client_message"},
+            )
+        except Exception:
+            logger.debug("Failed to publish Avro message.created (user)", exc_info=True)
 
 
 async def start_assistant_message_stream(*, request_id: str) -> str:
@@ -123,6 +157,25 @@ async def start_assistant_message_stream(*, request_id: str) -> str:
     )
     if message_id:
         _set_assistant_message_id(request_id, message_id)
+        try:
+            await publish_message_created(
+                workspace_id=str(session.get("workspace_id") or ""),
+                conversation_id=conversation_id,
+                message_id=message_id,
+                role="assistant",
+                status="visible",
+                stream_status="streaming",
+                chat_id=chat_id,
+                request_id=request_id,
+                sender_user_id=None,
+                sender_agent_id=None,
+                text_preview=None,
+                error_text=None,
+                parts=[],
+                metadata={"source": "message_bus", "streaming": True},
+            )
+        except Exception:
+            logger.debug("Failed to publish Avro message.created (assistant)", exc_info=True)
     return message_id or ""
 
 
@@ -179,7 +232,7 @@ async def persist_assistant_message(*, content: str, request_id: str | None = No
     if not conversation_id:
         return
 
-    await db.append_v2_message(
+    message_id = await db.append_v2_message(
         conversation_id=conversation_id,
         role="assistant",
         content=content,
@@ -187,6 +240,35 @@ async def persist_assistant_message(*, content: str, request_id: str | None = No
         stream_status="complete",
         metadata={"source": "message_bus"},
     )
+    if message_id:
+        try:
+            await publish_message_created(
+                workspace_id=str(session.get("workspace_id") or ""),
+                conversation_id=conversation_id,
+                message_id=message_id,
+                role="assistant",
+                status="visible",
+                stream_status="complete",
+                chat_id=chat_id,
+                request_id=request_id,
+                sender_user_id=None,
+                sender_agent_id=None,
+                text_preview=content[:500],
+                error_text=None,
+                parts=[
+                    {
+                        "ordinal": 1,
+                        "type": "text",
+                        "body": content,
+                        "payload_json": "{}",
+                    }
+                ],
+                metadata={"source": "message_bus"},
+            )
+        except Exception:
+            logger.debug(
+                "Failed to publish Avro message.created (assistant complete)", exc_info=True
+            )
 
 
 async def persist_llm_transaction(
@@ -213,7 +295,7 @@ async def persist_llm_transaction(
     if not conversation_id:
         return
 
-    await db.append_v2_llm_transaction(
+    persisted = await db.append_v2_llm_transaction(
         workspace_id=str(session.get("workspace_id") or ""),
         user_id=str(session.get("user_id") or ""),
         request_id=request_id,
@@ -225,6 +307,24 @@ async def persist_llm_transaction(
         latency_ms=latency_ms,
         cost_usd=cost_usd,
     )
+    try:
+        await publish_llm_transaction(
+            workspace_id=str(session.get("workspace_id") or ""),
+            conversation_id=conversation_id,
+            request_id=request_id,
+            user_id=str(session.get("user_id") or "") or None,
+            provider=provider,
+            model=model,
+            status="completed",
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
+            latency_ms=latency_ms,
+            cost_usd=cost_usd,
+            purpose="user_chat",
+            metadata={"persisted_to_db": bool(persisted)},
+        )
+    except Exception:
+        logger.debug("Failed to publish Avro llm.transaction", exc_info=True)
 
 
 async def persist_request_state(
@@ -259,6 +359,27 @@ async def persist_request_state(
         progress=progress,
         asset_symbol=symbol,
     )
+    try:
+        await publish_request_state_changed(
+            workspace_id=str(session.get("workspace_id") or ""),
+            conversation_id=conversation_id,
+            request_id=request_id,
+            chat_id=chat_id,
+            user_id=str(session.get("user_id") or "") or None,
+            request_kind=request_kind,
+            stage=stage,
+            status={
+                "in_progress": "running",
+                "done": "completed",
+                "stopped": "cancelled",
+            }.get(status, status),
+            progress=int(progress),
+            asset_symbol=symbol or None,
+            context_refs_json=None,
+            metadata={"source": "request_emitter"},
+        )
+    except Exception:
+        logger.debug("Failed to publish Avro request.state_changed", exc_info=True)
 
 
 async def persist_request_record(payload: dict[str, Any], *, asset_symbol: str) -> None:
@@ -283,3 +404,22 @@ async def persist_request_record(payload: dict[str, Any], *, asset_symbol: str) 
         workspace_id=str(session.get("workspace_id") or ""),
         payload=payload,
     )
+    try:
+        duration = payload.get("durationMs")
+        await publish_request_recorded(
+            workspace_id=str(session.get("workspace_id") or ""),
+            conversation_id=conversation_id,
+            request_id=request_id,
+            chat_id=chat_id,
+            request_kind=str(payload.get("requestKind") or "") or None,
+            asset_symbol=symbol or None,
+            status=str(payload.get("status") or "") or None,
+            duration_ms=int(duration) if duration is not None else None,
+            completion_summary=str(payload.get("completionSummary") or "") or None,
+            final_outcome=str(payload.get("finalOutcome") or "") or None,
+            record_json=json.dumps(payload, separators=(",", ":"), ensure_ascii=False),
+            idempotency_key=str(payload.get("idempotencyKey") or "") or None,
+            metadata={"source": "request_record"},
+        )
+    except Exception:
+        logger.debug("Failed to publish Avro request.recorded", exc_info=True)

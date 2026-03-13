@@ -30,6 +30,19 @@ Scope: unified event contracts for Kafka -> Spark -> Iceberg
 - Subject: `chat.request.recorded.v1` -> Topic: `chat.events.request.recorded`
 - Subject: `chat.llm.transaction.v1` -> Topic: `chat.events.llm.transaction`
 
+## Runtime env config
+
+- `AVRO_PUBLISHER_ENABLED` (`true|false`)
+- `AVRO_PUBLISHER_BACKEND` (`stdout|kafka`)
+- `AVRO_SCHEMA_DIR` (default: `schemas/avro`)
+- `KAFKA_BOOTSTRAP_SERVERS`
+- `KAFKA_CLIENT_ID`
+- `SCHEMA_REGISTRY_URL`
+- `AVRO_TOPIC_CHAT_MESSAGE_CREATED`
+- `AVRO_TOPIC_CHAT_REQUEST_STATE_CHANGED`
+- `AVRO_TOPIC_CHAT_REQUEST_RECORDED`
+- `AVRO_TOPIC_CHAT_LLM_TRANSACTION`
+
 ## Compatibility and evolution rules
 
 - Registry mode: `BACKWARD`.
@@ -58,6 +71,13 @@ Scope: unified event contracts for Kafka -> Spark -> Iceberg
 
 - Avro contract directory bootstrapped under `schemas/avro/`.
 - Initial v1 schemas created for message, request-state, request-record, llm-transaction.
+- Avro publisher abstraction implemented with backends: `noop`, `stdout`, `kafka`.
+- Emit hooks wired from runtime persistence paths:
+  - `persist_user_message` / `start_assistant_message_stream` / `persist_assistant_message`
+  - `persist_request_state`
+  - `persist_request_record`
+  - `persist_llm_transaction`
+- CI contract validation script added: `scripts/validate_avro_schemas.py`.
 
 ## Not done yet
 

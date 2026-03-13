@@ -49,6 +49,8 @@ References:
   - Assistant message lifecycle persistence (`created` -> `streaming` -> `complete|error`).
   - Reconnect API endpoint `GET /api/messages/{conversation_id}`.
   - Initial Avro v1 contracts bootstrapped under `schemas/avro/`.
+  - Avro publisher abstraction added with env-based backend/topic mapping.
+  - Avro emit hooks wired from message/request/record/llm persistence paths.
 - In progress:
   - Cursor and page-size tuning for high-volume message history endpoints.
   - Integration test coverage for linked-account ownership constraints and DB-backed reconnect.
@@ -217,11 +219,11 @@ Exit criteria:
 
 ## Epic P2-E5: Avro producer bootstrap
 
-- [ ] Publish `chat.message.created.v1` events from message persistence hooks.
-- [ ] Publish `chat.request.state_changed.v1` events from request state emitter.
-- [ ] Publish `chat.request.recorded.v1` events from request-record path.
-- [ ] Publish `chat.llm.transaction.v1` events from LLM provider usage path.
-- [ ] Validate payloads against Avro schema before broker publish.
+- [x] Publish `chat.message.created.v1` events from message persistence hooks.
+- [x] Publish `chat.request.state_changed.v1` events from request state emitter.
+- [x] Publish `chat.request.recorded.v1` events from request-record path.
+- [x] Publish `chat.llm.transaction.v1` events from LLM provider usage path.
+- [x] Validate payloads against Avro schema before broker publish.
 
 Exit criteria:
 - Every request has a traceable technical and financial footprint.

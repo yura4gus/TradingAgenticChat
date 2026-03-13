@@ -173,6 +173,8 @@ Acceptance criteria:
   - `db_read_history_ms`
 - [ ] S1-E5-T05: Add runbook entry for DB outage behavior (graceful degradation policy).
 - [x] S1-E5-T06: Bootstrap Avro v1 event contracts for Kafka/Spark/Iceberg handoff (`schemas/avro/*.avsc`).
+- [x] S1-E5-T07: Add Avro publisher abstraction with runtime backends (`noop`/`stdout`/`kafka`) and env config.
+- [x] S1-E5-T08: Emit Avro events from persistence hooks (`message`, `request_state`, `request_record`, `llm_transaction`).
 
 Acceptance criteria:
 - CI has green unit + integration + migration smoke suites.

@@ -24,6 +24,10 @@ postgres = [
 sentry = [
     "sentry-sdk[fastapi]>=2.0.0,<3.0.0",
 ]
+streaming = [
+    "fastavro>=1.9.0,<2.0.0",
+    "confluent-kafka>=2.5.0,<3.0.0",
+]
 production = [
     "redis[hiredis]>=5.0.0,<6.0.0",
     "asyncpg>=0.29.0,<1.0.0",
