@@ -63,11 +63,57 @@ async def send_full_hydration(symbol: str) -> int:
     replayed = 0
 
     # P1.1: Emit hydration_start so frontend can fence old-coin messages
-    await bus.send_state({
-        "event": "hydration_start",
-        "isHydration": True,
-        "assetSymbol": symbol,
-    })
+    await bus.send_state(
+        {
+            "event": "hydration_start",
+            "isHydration": True,
+            "assetSymbol": symbol,
+        }
+    )
+
+    # 0. Replay persisted DB messages first (DB is source of truth).
+    try:
+        from chat.database import get_database
+        from runtime.session.adapter import get_current_sid, session
+
+        db = await get_database()
+        sid = get_current_sid()
+        workspace_id = str(session.get("workspace_id") or "")
+        if db and sid and workspace_id and cs.chat_id and getattr(bus, "_sio", None):
+            chat = await db.resolve_v2_chat(workspace_id=workspace_id, chat_id=cs.chat_id)
+            if chat and chat.get("id"):
+                rows = await db.list_v2_messages(
+                    conversation_id=str(chat["id"]),
+                    workspace_id=workspace_id,
+                    limit=200,
+                )
+                for m in rows:
+                    parts = m.get("parts") or []
+                    content = ""
+                    for p in parts:
+                        if p.get("type") == "text" and p.get("body"):
+                            content += str(p.get("body"))
+                    if not content:
+                        content = str(m.get("text_preview") or "")
+                    role = str(m.get("role") or "assistant")
+                    author = "user" if role in {"user", "human_participant"} else "assistant"
+                    payload = {
+                        "id": str(m.get("id") or ""),
+                        "chatId": cs.chat_id,
+                        "assetSymbol": symbol,
+                        "content": content,
+                        "createdAt": str(m.get("created_at") or ""),
+                        "author": author,
+                        "type": "user_message" if author == "user" else "assistant_message",
+                        "elements": [],
+                        "isHydration": True,
+                        "streamStatus": m.get("stream_status"),
+                        "errorText": m.get("error_text"),
+                    }
+                    await bus._sio.emit("new_message", payload, to=sid)
+                    replayed += 1
+    except Exception:
+        logger.debug("DB-first hydration replay failed", exc_info=True)
 
     # 1. Replay cached widgets from the widget_stack
     for widget in cs.widget_stack:

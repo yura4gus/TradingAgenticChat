@@ -6,6 +6,7 @@ so agents are model-agnostic.
 
 from __future__ import annotations
 
+import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
@@ -76,6 +77,7 @@ class ClaudeProvider(LLMProvider):
         if not client:
             raise RuntimeError("anthropic package not installed")
 
+        started = time.monotonic()
         try:
             response = await client.messages.create(
                 model=self.model_id,
@@ -97,6 +99,7 @@ class ClaudeProvider(LLMProvider):
             "input_tokens": response.usage.input_tokens,
             "output_tokens": response.usage.output_tokens,
         }
+        latency_ms = int((time.monotonic() - started) * 1000)
 
         # Track LLM call in active SourceTracker
         total_tokens = usage.get("input_tokens", 0) + usage.get("output_tokens", 0)
@@ -106,9 +109,30 @@ class ClaudeProvider(LLMProvider):
             tracker = get_tracker()
             if tracker:
                 tracker.record_call(
-                    "llm_claude", "llm",
+                    "llm_claude",
+                    "llm",
                     freshness="AI-generated",
                     tokens=total_tokens,
+                )
+        except Exception:
+            pass
+
+        try:
+            from chat.persistence_v2 import persist_llm_transaction
+            from runtime.session.adapter import session
+
+            request_state = session.get("request_state") or {}
+            request_id = request_state.get("requestId") if isinstance(request_state, dict) else ""
+            if request_id:
+                total_tokens = usage.get("input_tokens", 0) + usage.get("output_tokens", 0)
+                await persist_llm_transaction(
+                    request_id=request_id,
+                    tokens_in=int(usage.get("input_tokens", 0)),
+                    tokens_out=int(usage.get("output_tokens", 0)),
+                    latency_ms=max(1, latency_ms),
+                    cost_usd=round(total_tokens * 0.0000015, 6),
+                    model=self.model_id,
+                    provider="claude",
                 )
         except Exception:
             pass
@@ -187,6 +211,7 @@ class QwenProvider(LLMProvider):
             "temperature": 0.7,
         }
 
+        started = time.monotonic()
         response = await client.post("/chat/completions", json=payload)
         response.raise_for_status()
         data = response.json()
@@ -197,6 +222,7 @@ class QwenProvider(LLMProvider):
             "input_tokens": usage.get("prompt_tokens", 0),
             "output_tokens": usage.get("completion_tokens", 0),
         }
+        latency_ms = int((time.monotonic() - started) * 1000)
 
         # Track LLM call in active SourceTracker
         total_tokens = llm_usage["input_tokens"] + llm_usage["output_tokens"]
@@ -206,9 +232,30 @@ class QwenProvider(LLMProvider):
             tracker = get_tracker()
             if tracker:
                 tracker.record_call(
-                    "llm_qwen", "llm",
+                    "llm_qwen",
+                    "llm",
                     freshness="AI-generated",
                     tokens=total_tokens,
+                )
+        except Exception:
+            pass
+
+        try:
+            from chat.persistence_v2 import persist_llm_transaction
+            from runtime.session.adapter import session
+
+            request_state = session.get("request_state") or {}
+            request_id = request_state.get("requestId") if isinstance(request_state, dict) else ""
+            if request_id:
+                total_tokens = llm_usage["input_tokens"] + llm_usage["output_tokens"]
+                await persist_llm_transaction(
+                    request_id=request_id,
+                    tokens_in=int(llm_usage["input_tokens"]),
+                    tokens_out=int(llm_usage["output_tokens"]),
+                    latency_ms=max(1, latency_ms),
+                    cost_usd=round(total_tokens * 0.0000015, 6),
+                    model=self.model_id,
+                    provider="qwen",
                 )
         except Exception:
             pass

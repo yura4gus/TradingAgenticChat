@@ -32,6 +32,7 @@ from fastapi.staticfiles import StaticFiles
 import chat.actions  # noqa: F401
 from chat.auth import require_auth, validate_message_length
 from chat.command_router import route_command
+from chat.database import get_database
 from chat.handlers import (
     send_asset_state,
     send_chat_state,
@@ -192,11 +193,21 @@ async def handle_action(request: Request):
 
     # #3: Actions that perform real work and need process_flow for history
     _FLOW_ACTIONS = {
-        "confirm_execute", "generate_setup", "apply_setup",
-        "check_position", "show_trace", "show_risk_warning",
-        "show_dashboard", "hot_command",
-        "qa_sentiment", "qa_whale_tracker", "qa_daily_alpha",
-        "qa_btc_analysis", "qa_trade_ideas", "qa_compare", "quick_action",
+        "confirm_execute",
+        "generate_setup",
+        "apply_setup",
+        "check_position",
+        "show_trace",
+        "show_risk_warning",
+        "show_dashboard",
+        "hot_command",
+        "qa_sentiment",
+        "qa_whale_tracker",
+        "qa_daily_alpha",
+        "qa_btc_analysis",
+        "qa_trade_ideas",
+        "qa_compare",
+        "quick_action",
     }
 
     if sid:
@@ -235,9 +246,65 @@ async def get_user():
     return None
 
 
+def _extract_auth_token(request: Request) -> str:
+    auth_header = request.headers.get("authorization", "")
+    token = auth_header.removeprefix("Bearer ").strip() if auth_header else ""
+    if not token:
+        token = request.query_params.get("token", "")
+    return token
+
+
+async def _resolve_identity_from_request(request: Request) -> tuple[dict | None, dict | None]:
+    token = _extract_auth_token(request)
+    claims = require_auth({"token": token} if token else None)
+    if claims is None:
+        return None, None
+
+    db = await get_database()
+    if db is None:
+        return claims, None
+
+    external_id = str(claims.get("sub") or "")
+    identity = await db.bootstrap_user_identity(external_id=external_id, claims=claims)
+    return claims, identity
+
+
 @app.post("/project/threads")
-async def get_threads():
-    return {"data": [], "pageInfo": {"hasNextPage": False}}
+async def get_threads(request: Request):
+    from fastapi.responses import JSONResponse
+
+    claims, identity = await _resolve_identity_from_request(request)
+    if claims is None:
+        return JSONResponse({"error": "Authentication required"}, status_code=401)
+
+    db = await get_database()
+    if db is None or not identity:
+        return {"data": [], "pageInfo": {"hasNextPage": False}}
+
+    workspace_id = identity.get("workspace_id", "")
+    user_id = identity.get("user_id", "")
+    limit = int(request.query_params.get("limit", "50") or 50)
+    rows = await db.list_v2_threads(
+        workspace_id=workspace_id,
+        user_id=user_id,
+        limit=max(1, min(100, limit)),
+    )
+    data = [
+        {
+            "id": str(r.get("chat_id") or r.get("id") or ""),
+            "chatId": str(r.get("chat_id") or ""),
+            "conversationId": str(r.get("id") or ""),
+            "title": r.get("title") or "",
+            "assetSymbol": r.get("asset_symbol") or "",
+            "status": r.get("status") or "active",
+            "lastMessageAt": r.get("last_message_at"),
+            "messageCount": int(r.get("message_count") or 0),
+            "createdAt": r.get("created_at"),
+            "updatedAt": r.get("updated_at"),
+        }
+        for r in rows
+    ]
+    return {"data": data, "pageInfo": {"hasNextPage": len(rows) >= limit}}
 
 
 @app.get("/api/chat/{chat_id}")
@@ -249,15 +316,22 @@ async def get_chat_by_id(chat_id: str, request: Request):
     """
     from fastapi.responses import JSONResponse
 
-    # Auth check
-    auth_header = request.headers.get("authorization", "")
-    token = auth_header.removeprefix("Bearer ").strip() if auth_header else ""
-    if not token:
-        # Try query param fallback for simple GET requests
-        token = request.query_params.get("token", "")
-    claims = require_auth({"token": token} if token else None)
+    claims, identity = await _resolve_identity_from_request(request)
     if claims is None:
         return JSONResponse({"error": "Authentication required"}, status_code=401)
+
+    db = await get_database()
+    workspace_id = identity.get("workspace_id", "") if identity else ""
+    if db is not None and workspace_id:
+        resolved = await db.resolve_v2_chat(workspace_id=workspace_id, chat_id=chat_id)
+        if resolved:
+            return {
+                "chatId": chat_id,
+                "conversationId": str(resolved.get("id") or ""),
+                "assetSymbol": resolved.get("asset_symbol") or "",
+                "status": resolved.get("status") or "active",
+                "title": resolved.get("title") or "",
+            }
 
     # Resolve chatId → asset symbol by scanning known assets
     # This requires a temporary session binding for storage access
@@ -278,6 +352,89 @@ async def get_chat_by_id(chat_id: str, request: Request):
         return JSONResponse({"error": "Chat not found"}, status_code=404)
 
     return {"chatId": chat_id, "assetSymbol": symbol}
+
+
+@app.get("/api/chat/{chat_id}/messages")
+async def get_chat_messages(chat_id: str, request: Request):
+    from fastapi.responses import JSONResponse
+
+    claims, identity = await _resolve_identity_from_request(request)
+    if claims is None:
+        return JSONResponse({"error": "Authentication required"}, status_code=401)
+
+    db = await get_database()
+    if db is None or not identity:
+        return {
+            "data": [],
+            "pageInfo": {"hasNextPage": False, "nextCursor": ""},
+            "chatId": chat_id,
+        }
+
+    workspace_id = identity.get("workspace_id", "")
+    resolved = await db.resolve_v2_chat(workspace_id=workspace_id, chat_id=chat_id)
+    if not resolved:
+        return JSONResponse({"error": "Chat not found"}, status_code=404)
+
+    conversation_id = str(resolved.get("id") or "")
+    cursor = request.query_params.get("cursor", "")
+    cursor_created_at = None
+    cursor_message_id = None
+    if cursor and "|" in cursor:
+        cursor_created_at, cursor_message_id = cursor.split("|", 1)
+
+    limit = int(request.query_params.get("limit", "50") or 50)
+    rows = await db.list_v2_messages_paginated(
+        conversation_id=conversation_id,
+        workspace_id=workspace_id,
+        cursor_created_at=cursor_created_at,
+        cursor_message_id=cursor_message_id,
+        limit=max(1, min(200, limit)),
+    )
+    next_cursor = ""
+    if rows:
+        last = rows[-1]
+        next_cursor = f"{last.get('created_at')}|{last.get('id')}"
+
+    return {
+        "data": rows,
+        "chatId": chat_id,
+        "conversationId": conversation_id,
+        "pageInfo": {
+            "hasNextPage": len(rows) >= limit,
+            "nextCursor": next_cursor,
+        },
+    }
+
+
+@app.get("/api/messages/{conversation_id}")
+async def get_messages(conversation_id: str, request: Request):
+    """Return persisted messages for reconnect/page refresh hydration."""
+    from fastapi.responses import JSONResponse
+
+    auth_header = request.headers.get("authorization", "")
+    token = auth_header.removeprefix("Bearer ").strip() if auth_header else ""
+    if not token:
+        token = request.query_params.get("token", "")
+    claims = require_auth({"token": token} if token else None)
+    if claims is None:
+        return JSONResponse({"error": "Authentication required"}, status_code=401)
+
+    db = await get_database()
+    if not db:
+        return {"data": [], "conversationId": conversation_id}
+
+    external_id = str(claims.get("sub") or "")
+    identity = await db.bootstrap_user_identity(external_id=external_id, claims=claims)
+    workspace_id = identity.get("workspace_id", "") if identity else ""
+    if not workspace_id:
+        return JSONResponse({"error": "Workspace not found"}, status_code=403)
+
+    messages = await db.list_v2_messages(
+        conversation_id=conversation_id,
+        workspace_id=workspace_id,
+        limit=200,
+    )
+    return {"data": messages, "conversationId": conversation_id}
 
 
 # ---------------------------------------------------------------------------
@@ -361,12 +518,44 @@ async def on_connect(sid, environ, auth=None):
     # Bind sid and initialize
     bind_sid(sid)
     try:
+        external_user_id = claims.get("sub") or server_session_id
+        logger.info(
+            "Identity bootstrap started",
+            extra={"event": "identity_bootstrap_started", "sid": sid},
+        )
+        bootstrap_user_id = external_user_id
+        bootstrap_workspace_id = ""
+        db = await get_database()
+        if db is not None:
+            identity = await db.bootstrap_user_identity(
+                external_id=external_user_id,
+                claims=claims,
+            )
+            if identity:
+                bootstrap_user_id = identity.get("user_id") or external_user_id
+                bootstrap_workspace_id = identity.get("workspace_id") or ""
+                logger.info(
+                    "Identity bootstrap succeeded",
+                    extra={
+                        "event": "identity_bootstrap_succeeded",
+                        "sid": sid,
+                        "user_id": bootstrap_user_id,
+                        "workspace_id": bootstrap_workspace_id,
+                    },
+                )
+            else:
+                logger.warning(
+                    "Identity bootstrap failed",
+                    extra={"event": "identity_bootstrap_failed", "sid": sid},
+                )
+
         session.set("chat_profile", chat_profile)
         session.set("user_env", user_env)
         session.set("server_session_id", server_session_id)
-        # Use authenticated user_id from claims, falling back to server-generated ID
-        user_id = claims.get("sub") or server_session_id
-        session.set("user_id", user_id)
+        session.set("external_user_id", external_user_id)
+        session.set("user_id", bootstrap_user_id)
+        if bootstrap_workspace_id:
+            session.set("workspace_id", bootstrap_workspace_id)
     finally:
         unbind_sid()
 
@@ -468,6 +657,7 @@ async def on_disconnect(sid):
 async def on_client_message(sid, data):
     """Handle user message (replaces @cl.on_message)."""
     bind_sid(sid)
+    req_id: str | None = None
     try:
         trace_id = session.get("trace_id") or uuid.uuid4().hex[:12]
         bind_trace_id(trace_id)
@@ -492,12 +682,15 @@ async def on_client_message(sid, data):
         if idempotency_key:
             seen = _seen_message_ids.setdefault(sid, set())
             if idempotency_key in seen:
-                logger.info("Duplicate message rejected", extra={"event": "idempotency_reject", "key": idempotency_key})
+                logger.info(
+                    "Duplicate message rejected",
+                    extra={"event": "idempotency_reject", "key": idempotency_key},
+                )
                 return
             seen.add(idempotency_key)
             if len(seen) > _SEEN_IDS_MAX:
                 # Prune: keep only last half
-                trimmed = list(seen)[-(_SEEN_IDS_MAX // 2):]
+                trimmed = list(seen)[-(_SEEN_IDS_MAX // 2) :]
                 _seen_message_ids[sid] = set(trimmed)
 
         profile: UserProfile | None = session.get("profile")
@@ -530,15 +723,57 @@ async def on_client_message(sid, data):
         # Multi-command split (semicolons, pipes, newlines)
         parts = [p.strip() for p in re.split(r"[;|\n]+", text_lower) if p.strip()]
         if len(parts) > 1:
+            from chat.persistence_v2 import persist_user_message
+            from runtime.session.state import get_coin_session
+
+            chat_id = get_coin_session(asset.symbol).chat_id
             for part in parts:
-                await route_command(part, profile, asset, request_id=uuid.uuid4().hex[:10])
+                req_id = uuid.uuid4().hex[:10]
+                from chat.persistence_v2 import start_assistant_message_stream
+
+                await persist_user_message(
+                    content=part,
+                    asset_symbol=asset.symbol,
+                    chat_id=chat_id,
+                    request_id=req_id,
+                )
+                await start_assistant_message_stream(request_id=req_id)
+                await route_command(part, profile, asset, request_id=req_id)
+                from chat.persistence_v2 import finalize_assistant_message
+
+                await finalize_assistant_message(request_id=req_id)
             await sio.emit("task_end", to=sid)
             return
 
-        await route_command(text_lower, profile, asset, request_id=uuid.uuid4().hex[:10])
+        from chat.persistence_v2 import (
+            persist_user_message,
+            start_assistant_message_stream,
+        )
+        from runtime.session.state import get_coin_session
+
+        req_id = uuid.uuid4().hex[:10]
+        chat_id = get_coin_session(asset.symbol).chat_id
+        await persist_user_message(
+            content=text_lower,
+            asset_symbol=asset.symbol,
+            chat_id=chat_id,
+            request_id=req_id,
+        )
+        await start_assistant_message_stream(request_id=req_id)
+        await route_command(text_lower, profile, asset, request_id=req_id)
+        from chat.persistence_v2 import finalize_assistant_message
+
+        await finalize_assistant_message(request_id=req_id)
         await sio.emit("task_end", to=sid)
-    except Exception:
+    except Exception as exc:
         logger.exception("Error handling message from %s", sid)
+        if req_id:
+            try:
+                from chat.persistence_v2 import fail_assistant_message
+
+                await fail_assistant_message(request_id=req_id, error_text=str(exc)[:300])
+            except Exception:
+                logger.debug("Failed to mark assistant message as error", exc_info=True)
         await sio.emit("task_end", to=sid)
     finally:
         unbind_sid()
@@ -605,6 +840,7 @@ def _handle_shutdown(signum: int, _frame: object) -> None:
 async def _shutdown_all() -> None:
     """Shut down all shared resources."""
     from mcp_bus.http_pool import close_pool
+
     await close_pool()
     await shutdown_storage()
 

@@ -22,7 +22,6 @@ from runtime.session.adapter import session
 from runtime.session.bindings import typed_session as ts
 from runtime.session.state import credit_manager, mcp, save_coin_context
 
-
 # ---------------------------------------------------------------------------
 # Process state helpers
 # ---------------------------------------------------------------------------
@@ -172,6 +171,20 @@ async def send_request_state(
         except Exception:
             logger.debug("Failed to persist coin context for %s", resolved_symbol)
 
+    try:
+        from chat.persistence_v2 import persist_request_state
+
+        await persist_request_state(
+            request_id=request_id,
+            request_kind=request_kind,
+            stage=stage,
+            status=status,
+            progress=max(0, min(100, progress)),
+            asset_symbol=resolved_symbol,
+        )
+    except Exception:
+        logger.debug("Failed to persist request_state for %s", request_id)
+
     await send_process_state(
         request_id=request_id,
         request_kind=request_kind,
@@ -208,9 +221,7 @@ async def send_process_state(
 
         cs = get_coin_session(asset_symbol)
         if not cs.is_request_active(request_id) and status != "done":
-            logger.debug(
-                "Completion gate blocked process_state for %s", request_id
-            )
+            logger.debug("Completion gate blocked process_state for %s", request_id)
             return
 
     if asset_symbol:
@@ -370,7 +381,7 @@ async def emit_request_record(
     import time as _time
 
     from chat.process_step import ProcessFlow
-    from chat.request_record import RequestRecord, StepRecord, CostBreakdown
+    from chat.request_record import CostBreakdown, RequestRecord, StepRecord
 
     if not isinstance(flow, ProcessFlow):
         return
@@ -382,7 +393,7 @@ async def emit_request_record(
         duration = 0
         if s.started_at and s.completed_at:
             try:
-                from datetime import datetime, timezone
+                from datetime import datetime
 
                 t0 = datetime.fromisoformat(s.started_at)
                 t1 = datetime.fromisoformat(s.completed_at)
@@ -469,6 +480,13 @@ async def emit_request_record(
     payload = record.to_dict()
     _buffer_state_event(asset_symbol, payload)
     await bus.send_state(payload)
+
+    try:
+        from chat.persistence_v2 import persist_request_record
+
+        await persist_request_record(payload, asset_symbol=asset_symbol)
+    except Exception:
+        logger.debug("Failed to persist request_record for %s", flow.request_id)
 
     if asset_symbol:
         try:

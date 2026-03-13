@@ -120,18 +120,54 @@ class SocketIOMessageBus(MessageBus):
         sid = self._get_sid()
         logger.info(
             "BUS send_message sid=%s has_sio=%s content_len=%d",
-            sid, self._sio is not None, len(content),
+            sid,
+            self._sio is not None,
+            len(content),
         )
         if not sid or not self._sio:
             return
+        request_id: str | None = None
         msg = self._make_msg(content)
         await self._sio.emit("new_message", msg, to=sid)
+        try:
+            from chat.persistence_v2 import (
+                append_assistant_message_chunk,
+                finalize_assistant_message,
+                persist_assistant_message,
+            )
+            from runtime.session.adapter import session
+
+            request_state = session.get("request_state") or {}
+            request_id = request_state.get("requestId") if isinstance(request_state, dict) else None
+            if request_id:
+                chunks = [content[i : i + 240] for i in range(0, len(content), 240)] or [""]
+                for idx, chunk in enumerate(chunks):
+                    await append_assistant_message_chunk(request_id=request_id, chunk=chunk)
+                    await self._sio.emit(
+                        "message_chunk",
+                        {
+                            "requestId": request_id,
+                            "index": idx,
+                            "delta": chunk,
+                            "done": idx == (len(chunks) - 1),
+                            "createdAt": _now_iso(),
+                        },
+                        to=sid,
+                    )
+                await finalize_assistant_message(request_id=request_id)
+            else:
+                await persist_assistant_message(content=content, request_id=None)
+        except Exception:
+            logger.debug("Failed to persist assistant message", exc_info=True)
 
     async def send_widget(self, html: str, widget_type: str = "", asset: str = "") -> None:
         sid = self._get_sid()
         logger.info(
             "BUS send_widget sid=%s has_sio=%s type=%s asset=%s",
-            sid, self._sio is not None, widget_type, asset,
+            sid,
+            self._sio is not None,
+            widget_type,
+            asset,
         )
         if not sid or not self._sio:
             return
@@ -160,12 +196,24 @@ class SocketIOMessageBus(MessageBus):
         msg = self._make_msg(html, elements=elements)
         msg["assetSymbol"] = resolved_asset
         await self._sio.emit("new_message", msg, to=sid)
+        try:
+            from chat.persistence_v2 import persist_assistant_message
+            from runtime.session.adapter import session
+
+            request_state = session.get("request_state") or {}
+            request_id = request_state.get("requestId") if isinstance(request_state, dict) else None
+            widget_stub = f"[widget:{widget_type}]"
+            await persist_assistant_message(content=widget_stub, request_id=request_id)
+        except Exception:
+            logger.debug("Failed to persist widget message", exc_info=True)
 
     async def send_state(self, payload: dict[str, Any]) -> None:
         sid = self._get_sid()
         logger.info(
             "BUS send_state sid=%s has_sio=%s event=%s",
-            sid, self._sio is not None, payload.get("event", "?"),
+            sid,
+            self._sio is not None,
+            payload.get("event", "?"),
         )
         if not sid or not self._sio:
             return

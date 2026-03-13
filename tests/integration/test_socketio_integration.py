@@ -4,7 +4,6 @@ Tests the real sio_app ASGI application using httpx for REST
 and socketio.AsyncClient for Socket.IO events.
 """
 
-
 import httpx
 import pytest
 
@@ -73,6 +72,16 @@ async def test_threads_endpoint(http_client):
     data = resp.json()
     assert "data" in data
     assert "pageInfo" in data
+
+
+@pytest.mark.asyncio
+async def test_chat_messages_cursor_endpoint(http_client):
+    resp = await http_client.get("/api/chat/test-chat/messages")
+    assert resp.status_code in (200, 404)
+    if resp.status_code == 200:
+        data = resp.json()
+        assert "data" in data
+        assert "pageInfo" in data
 
 
 @pytest.mark.asyncio
