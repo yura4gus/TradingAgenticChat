@@ -190,6 +190,66 @@ Acceptance criteria:
 - CI has green unit + integration + migration smoke suites.
 - P95 history fetch latency target met in staging (target <= 250ms for small threads).
 
+## Epic S1-E6: Post-UAT stabilization and debug (Sprint 1 extension)
+
+- [x] S1-E6-T01: Fix FK ordering bug in write path: guarantee `requests` row exists before any write to `messages.request_id` and `request_records.request_id`.
+  - Current error: `fk_messages_request` and `request_records_request_id_fkey` violations in runtime logs.
+  - Implementation target: add explicit request bootstrap call (`persist_request_state`/upsert) at message start before `persist_user_message`.
+- [x] S1-E6-T02: Make request bootstrap atomic and idempotent per request.
+  - Same normalized request UUID must be reused across message/step/record writes.
+  - Add integration test for strict ordering: `request created -> message inserted -> request_record inserted`.
+- [~] S1-E6-T03: Fix reconnect "Connecting..." infinite state after page refresh.
+  - Verify Socket.IO handshake + `connection_successful` flow always triggers `_on_chat_start`.
+  - Add timeout/fallback path to force hydration and emit terminal connection state when handshake is partial.
+  - Add browser-level integration test: refresh during active/just-finished request must recover to ready state.
+- [~] S1-E6-T04: Fix asset race warnings and stale widget replay on fast asset switching.
+  - Current warning: `Asset mismatch in send_widget` for `widget != active` asset.
+  - Ensure widget/request emissions are filtered by active chat context at emit/hydration time.
+- [~] S1-E6-T05: Validate hydration consistency after reconnect.
+  - No duplicate or unanchored `request_record` on reload (`anchoredRecords == requestRecords`).
+  - Add regression tests for multi-asset navigation + reconnect.
+- [x] S1-E6-T06: Improve observability for stabilization incidents.
+  - Add counters for FK write failures by table/constraint.
+  - Add explicit metric for reconnect handshake timeout/fallback activation.
+- [~] S1-E6-T07: Update runbook/debug checklist for manual QA.
+  - Include exact commands/log patterns for: FK violation, stuck Connecting state, asset mismatch warnings.
+
+Legend: `[x]` done, `[~]` in progress/partially done.
+
+## Epic S1-E7: Unified chat event protocol (single standard for all artifacts)
+
+- [ ] S1-E7-T01: Define and document `ChatEventV1` envelope used by all emitted artifacts.
+  - Required fields: `event_id`, `seq`, `chat_id`, `request_id`, `artifact_type`, `source`, `ts`, `payload`.
+  - `chat_id` is mandatory for every event type (messages, widgets, process logs, records, states).
+- [ ] S1-E7-T02: Implement backend single emit path (`emit_event`) and remove ad-hoc event branches.
+  - `send_message`, `send_widget`, `send_state`, `request_record` must all map to one contract.
+- [ ] S1-E7-T03: Enforce contract validation at emit-time and log/drop invalid events.
+  - Add metric `event_drop_invalid_contract_total`.
+- [ ] S1-E7-T04: Make reconnect/switch hydration DB-first and protocol-first.
+  - Snapshot from DB by `chat_id`, then live events after last `seq`.
+  - No history replay from mixed runtime caches.
+- [ ] S1-E7-T05: Implement strict chat isolation for live tails.
+  - On chat switch, late events from previous chat are discarded (not just warned).
+  - `Asset mismatch` warnings should converge to zero.
+- [ ] S1-E7-T06: Frontend single reducer by protocol key (`chat_id`,`seq`,`event_id`).
+  - Remove asset-based routing heuristics from rendering pipeline.
+  - Any artifact without matching `chat_id` is ignored.
+- [ ] S1-E7-T07: Add end-to-end browser tests for protocol correctness.
+  - `refresh without cookie cleanup` retains full user+LLM+widget+process history.
+  - `switch during active request` does not leak artifacts across chats.
+  - 30-cycle stress scenario passes without divergence.
+
+Acceptance criteria:
+- For a given `chat_id`, frontend visible timeline equals DB timeline for latest N events.
+- User messages, LLM responses, widgets, and process logs all survive refresh/reconnect.
+- No cross-chat artifact leakage in logs or UI.
+
+Acceptance criteria:
+- No FK violations in backend logs during 30+ manual message rounds with refreshes.
+- Refresh/reconnect never stays in "Connecting..." longer than configured timeout.
+- Widget stream remains asset-consistent after fast symbol switching.
+- `health/ready` stays `ready` under local Postgres + Redis setup.
+
 ## Sprint 1 deliverables
 
 - Alembic revisions `001..005` committed and documented.
@@ -206,7 +266,7 @@ Acceptance criteria:
 - `tool_calls`, `llm_transactions`, `billing_ledger` runtime integration.
 - RLS enablement in production (`016`) and append-only triggers (`015`).
 - Agent marketplace / wallet / execution domains.
-- Schema Registry wiring and Kafka producer publish path (contracts are added, integration is next sprint).
+- Schema Registry production rollout and ops hardening in staging/prod environments.
 
 ## Risks and mitigations
 

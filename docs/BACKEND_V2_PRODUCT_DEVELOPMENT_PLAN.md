@@ -64,8 +64,18 @@ References:
   - End-to-end streaming release-readiness checklist added.
   - Linked-account idempotency/ownership test coverage added.
 - In progress:
+  - Sprint-1 stabilization (`S1-E6`): reconnect loop hardening, FK ordering fixes, hydration replay cleanup.
+  - Chat protocol unification (`S1-E7`): one event standard for messages/widgets/process logs/request records.
   - Cursor and page-size tuning for high-volume message history endpoints.
   - Integration test coverage for linked-account ownership constraints and DB-backed reconnect.
+
+Runtime findings from manual UAT + logs:
+- DB persistence for user/assistant messages is working (rows present in `messages`).
+- Primary user-visible defect is protocol divergence at replay/render time:
+  - mixed hydration/live tails,
+  - oversized `request_record` replay on reconnect,
+  - cross-asset late-widget tails (`Asset mismatch`) during chat switch.
+- Current remediation direction is protocol-first (`chat_id` mandatory for all artifacts) and DB-first hydrate by chat timeline.
 
 ---
 
@@ -190,6 +200,7 @@ Alembic revisions: `010`, `011`, `017` (views/FTS/extensions)
 - [ ] Implement cursor-based message history API with parts.
 - [ ] Hydration reads persisted DB history first, runtime cache second.
 - [ ] Ensure request records replay in strict order.
+- [ ] Replace mixed replay with DB-first snapshot + live tail by `chat_id` and monotonic `seq`.
 
 ## Epic P1-E5: P0 quality gates
 
@@ -197,10 +208,29 @@ Alembic revisions: `010`, `011`, `017` (views/FTS/extensions)
 - [ ] Negative tests for unauthorized workspace access.
 - [ ] Metrics and logs for DB read/write failures.
 - [ ] Runbook for DB degraded mode.
+- [ ] Browser E2E for refresh/switch correctness without cookie reset.
+
+## Epic P1-E6: Stabilization extension (post-UAT)
+
+- [x] Enforce request-row bootstrap before FK-dependent message/request_record writes.
+- [x] Add reconnect and persistence integration tests for cross-workspace and hydration paths.
+- [~] Reduce hydration replay noise and deduplicate widget/request_record replay payloads.
+- [~] Eliminate `Asset mismatch` tails by strict chat-bound live event isolation.
+- [~] Close reconnect loops causing user-visible perpetual `Connecting...` states.
+
+## Epic P1-E7: Unified Chat Protocol (single standard for all artifacts)
+
+- [ ] Define `ChatEventV1` envelope for all artifacts (`user_message`, `assistant_message`, `widget`, `process_event`, `request_record`, `system_state`).
+- [ ] Require `chat_id` + `event_id` + `source` for every emitted event.
+- [ ] Unify backend emit path (`emit_event`) and remove ad-hoc artifact branches.
+- [ ] Build one frontend reducer keyed by (`chat_id`, `seq`, `event_id`) with idempotent apply.
+- [ ] Implement DB snapshot + live tail protocol for reconnect/switch.
+- [ ] Validate with 30-cycle browser stress suite (refresh/switch/active request handoff).
 
 Exit criteria:
 - Chat is durable and replayable.
 - No dependency on ephemeral-only storage for historical chat.
+- One protocol governs all artifacts; no separate widget/text/process replay semantics.
 
 ## Phase 2 - Processing and Billing Traceability (P1)
 
