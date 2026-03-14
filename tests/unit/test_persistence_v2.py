@@ -70,6 +70,7 @@ async def test_persist_user_message_writes_message(monkeypatch: pytest.MonkeyPat
         request_id="req-1",
     )
 
+    assert fake_db.upsert_v2_request_state.await_count == 1
     assert fake_db.append_v2_message.await_count == 1
 
 
@@ -89,6 +90,7 @@ async def test_persist_request_record_writes(monkeypatch: pytest.MonkeyPatch):
     payload = {"requestId": "req-22", "completionSummary": "done"}
     await persistence_v2.persist_request_record(payload, asset_symbol="BTC")
 
+    assert fake_db.upsert_v2_request_state.await_count == 1
     assert fake_db.append_v2_request_record.await_count == 1
 
 

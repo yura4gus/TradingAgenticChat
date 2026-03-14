@@ -11,10 +11,17 @@ import { ChatAPI, ChatContext } from "@/lib/chat-client";
  */
 function getServerUrl(): string {
   if (typeof window === "undefined") return "http://localhost:8000";
-  return (
-    (import.meta as any).env?.VITE_SERVER_URL ??
-    window.location.origin
-  );
+  const explicit = (import.meta as any).env?.VITE_SERVER_URL;
+  if (explicit) return explicit;
+
+  // Dev default: frontend runs on Vite (:5175), backend on :8000.
+  // Using backend origin directly avoids proxy/cookie edge cases that
+  // can cause intermittent reconnect loops after refresh.
+  const { protocol, hostname, port, origin } = window.location;
+  if ((hostname === "localhost" || hostname === "127.0.0.1") && port === "5175") {
+    return `${protocol}//${hostname}:8000`;
+  }
+  return origin;
 }
 
 /**

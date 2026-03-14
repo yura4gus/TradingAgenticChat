@@ -727,6 +727,101 @@ class Database:
             logger.exception("Failed to list paginated v2 messages")
             return []
 
+    async def list_v2_messages_recent(
+        self,
+        *,
+        conversation_id: str,
+        workspace_id: str | None = None,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        """Return the latest N messages in chronological order."""
+        if not self._pool:
+            return []
+        conv_uuid = _to_uuid_or_none(conversation_id)
+        if conv_uuid is None:
+            return []
+        ws_uuid = _to_uuid_or_none(workspace_id) if workspace_id else None
+        try:
+            async with self._pool.acquire() as conn:
+                rows = await conn.fetch(
+                    """
+                    WITH recent AS (
+                        SELECT m.id, m.request_id, m.role, m.status, m.stream_status,
+                               m.error_text, m.text_preview, m.metadata, m.created_at
+                        FROM messages m
+                        JOIN conversations c ON c.id = m.conversation_id
+                        WHERE m.conversation_id = $1
+                          AND ($3::uuid IS NULL OR c.workspace_id = $3)
+                        ORDER BY m.created_at DESC, m.id DESC
+                        LIMIT $2
+                    )
+                    SELECT r.id, r.request_id, r.role, r.status, r.stream_status,
+                           r.error_text, r.text_preview, r.metadata, r.created_at,
+                           COALESCE(
+                             jsonb_agg(
+                               jsonb_build_object(
+                                 'id', mp.id,
+                                 'ordinal', mp.ordinal,
+                                 'type', mp.type,
+                                 'body', mp.body,
+                                 'payload', mp.payload,
+                                 'created_at', mp.created_at
+                               ) ORDER BY mp.ordinal
+                             ) FILTER (WHERE mp.id IS NOT NULL),
+                             '[]'::jsonb
+                           ) AS parts
+                    FROM recent r
+                    LEFT JOIN message_parts mp ON mp.message_id = r.id
+                    GROUP BY r.id, r.request_id, r.role, r.status, r.stream_status,
+                             r.error_text, r.text_preview, r.metadata, r.created_at
+                    ORDER BY r.created_at ASC, r.id ASC
+                    """,
+                    conv_uuid,
+                    max(1, min(500, int(limit))),
+                    ws_uuid,
+                )
+                return [dict(r) for r in rows]
+        except Exception:
+            logger.exception("Failed to list recent v2 messages")
+            return []
+
+    async def list_v2_request_records(
+        self,
+        *,
+        conversation_id: str,
+        workspace_id: str,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        """Return latest request_records payloads in chronological order."""
+        if not self._pool:
+            return []
+        conv_uuid = _to_uuid_or_none(conversation_id)
+        ws_uuid = _to_uuid_or_none(workspace_id)
+        if conv_uuid is None or ws_uuid is None:
+            return []
+        try:
+            async with self._pool.acquire() as conn:
+                rows = await conn.fetch(
+                    """
+                    SELECT * FROM (
+                        SELECT request_id, payload, idempotency_key, created_at
+                        FROM request_records
+                        WHERE conversation_id = $1
+                          AND workspace_id = $2
+                        ORDER BY created_at DESC, id DESC
+                        LIMIT $3
+                    ) t
+                    ORDER BY created_at ASC
+                    """,
+                    conv_uuid,
+                    ws_uuid,
+                    max(1, min(500, int(limit))),
+                )
+                return [dict(r) for r in rows]
+        except Exception:
+            logger.exception("Failed to list v2 request records")
+            return []
+
     async def list_v2_threads(
         self,
         *,

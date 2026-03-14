@@ -71,23 +71,37 @@ class SocketIOMessageBus(MessageBus):
 
         return get_current_sid()
 
-    def _get_chat_id(self) -> str:
-        """Resolve the active chat_id from the current CoinSession."""
+    def _sid_connected(self, sid: str | None) -> bool:
+        if not sid or not self._sio:
+            return False
+        try:
+            if not hasattr(self._sio, "manager"):
+                return True
+            return bool(self._sio.manager.is_connected(sid, namespace="/"))
+        except Exception:
+            return True
+
+    def _get_chat_id(self, asset_symbol: str = "") -> str:
+        """Resolve chat_id from CoinSession for a specific (or active) asset."""
         try:
             from runtime.session.adapter import session
 
-            asset = session.get("asset")
-            if asset and hasattr(asset, "symbol"):
+            symbol = (asset_symbol or "").upper()
+            if not symbol:
+                asset = session.get("asset")
+                if asset and hasattr(asset, "symbol"):
+                    symbol = str(asset.symbol or "").upper()
+            if symbol:
                 from runtime.session.state import get_coin_session
 
-                cs = get_coin_session(asset.symbol)
-                return cs.chat_id
+                cs = get_coin_session(symbol)
+                return str(cs.chat_id or "")
         except Exception:
             pass
         return ""
 
     def _get_asset_symbol(self) -> str:
-        """Resolve the active asset symbol from session."""
+        """Resolve active asset symbol from session."""
         try:
             from runtime.session.adapter import session
 
@@ -98,17 +112,58 @@ class SocketIOMessageBus(MessageBus):
             pass
         return ""
 
+    def _asset_for_request(self, request_id: str | None) -> str:
+        """Resolve pinned asset symbol for a request_id."""
+        rid = (request_id or "").strip()
+        if not rid:
+            return ""
+        try:
+            from runtime.session.bindings import typed_session as ts
+
+            return str((ts.request_asset_map or {}).get(rid, "") or "").upper()
+        except Exception:
+            return ""
+
+    def _resolve_context(
+        self,
+        *,
+        request_id: str | None = None,
+        asset_symbol: str = "",
+        chat_id: str = "",
+    ) -> tuple[str, str]:
+        """Resolve non-empty (asset_symbol, chat_id) for all outbound events."""
+        rid = (request_id or "").strip()
+        resolved_asset = (asset_symbol or "").upper().strip()
+        if not resolved_asset and rid:
+            resolved_asset = self._asset_for_request(rid)
+        if not resolved_asset:
+            resolved_asset = (self._get_asset_symbol() or "").upper().strip()
+
+        resolved_chat = (chat_id or "").strip()
+        if not resolved_chat:
+            resolved_chat = self._get_chat_id(resolved_asset)
+        if not resolved_chat:
+            resolved_chat = self._get_chat_id()
+
+        return resolved_asset, resolved_chat
+
     def _make_msg(
         self,
         content: str,
         *,
         elements: list[dict] | None = None,
         msg_id: str | None = None,
+        asset_symbol: str = "",
+        chat_id: str = "",
     ) -> dict:
+        resolved_asset, resolved_chat = self._resolve_context(
+            asset_symbol=asset_symbol,
+            chat_id=chat_id,
+        )
         return {
             "id": msg_id or uuid.uuid4().hex,
-            "chatId": self._get_chat_id(),
-            "assetSymbol": self._get_asset_symbol(),
+            "chatId": resolved_chat,
+            "assetSymbol": resolved_asset,
             "content": content,
             "createdAt": _now_iso(),
             "author": "assistant",
@@ -124,21 +179,31 @@ class SocketIOMessageBus(MessageBus):
             self._sio is not None,
             len(content),
         )
-        if not sid or not self._sio:
+        if not sid or not self._sio or not self._sid_connected(sid):
             return
         request_id: str | None = None
-        msg = self._make_msg(content)
-        await self._sio.emit("new_message", msg, to=sid)
         try:
             from chat.persistence_v2 import (
                 append_assistant_message_chunk,
                 finalize_assistant_message,
                 persist_assistant_message,
             )
+            from runtime.requests.context import get_current_asset_symbol, get_current_request_id
             from runtime.session.adapter import session
 
             request_state = session.get("request_state") or {}
             request_id = request_state.get("requestId") if isinstance(request_state, dict) else None
+            if not request_id:
+                request_id = get_current_request_id() or None
+            request_asset = self._asset_for_request(request_id)
+            if not request_asset:
+                request_asset = (get_current_asset_symbol() or "").upper()
+            msg = self._make_msg(
+                content,
+                asset_symbol=request_asset,
+                chat_id=self._get_chat_id(request_asset),
+            )
+            await self._sio.emit("new_message", msg, to=sid)
             if request_id:
                 chunks = [content[i : i + 240] for i in range(0, len(content), 240)] or [""]
                 for idx, chunk in enumerate(chunks):
@@ -158,6 +223,8 @@ class SocketIOMessageBus(MessageBus):
             else:
                 await persist_assistant_message(content=content, request_id=None)
         except Exception:
+            msg = self._make_msg(content)
+            await self._sio.emit("new_message", msg, to=sid)
             logger.debug("Failed to persist assistant message", exc_info=True)
 
     async def send_widget(self, html: str, widget_type: str = "", asset: str = "") -> None:
@@ -169,10 +236,9 @@ class SocketIOMessageBus(MessageBus):
             widget_type,
             asset,
         )
-        if not sid or not self._sio:
+        if not sid or not self._sio or not self._sid_connected(sid):
             return
-        resolved_asset = (asset or "").upper()
-        chat_id = self._get_chat_id()
+        resolved_asset, chat_id = self._resolve_context(asset_symbol=asset)
         elements = []
         if html:
             el_id = uuid.uuid4().hex
@@ -193,15 +259,18 @@ class SocketIOMessageBus(MessageBus):
             )
             # Send element event
             await self._sio.emit("element", elements[0], to=sid)
-        msg = self._make_msg(html, elements=elements)
+        msg = self._make_msg(html, elements=elements, asset_symbol=resolved_asset, chat_id=chat_id)
         msg["assetSymbol"] = resolved_asset
         await self._sio.emit("new_message", msg, to=sid)
         try:
             from chat.persistence_v2 import persist_assistant_message
+            from runtime.requests.context import get_current_request_id
             from runtime.session.adapter import session
 
             request_state = session.get("request_state") or {}
             request_id = request_state.get("requestId") if isinstance(request_state, dict) else None
+            if not request_id:
+                request_id = get_current_request_id() or None
             widget_stub = f"[widget:{widget_type}]"
             await persist_assistant_message(content=widget_stub, request_id=request_id)
         except Exception:
@@ -215,18 +284,27 @@ class SocketIOMessageBus(MessageBus):
             self._sio is not None,
             payload.get("event", "?"),
         )
-        if not sid or not self._sio:
+        if not sid or not self._sio or not self._sid_connected(sid):
             return
-        # Inject chatId into state payload if not already present
-        if "chatId" not in payload:
-            payload = {**payload, "chatId": self._get_chat_id()}
+        request_id = str(payload.get("requestId") or "")
+        resolved_asset, resolved_chat = self._resolve_context(
+            request_id=request_id,
+            asset_symbol=str(payload.get("assetSymbol") or ""),
+            chat_id=str(payload.get("chatId") or ""),
+        )
+        payload = {
+            **payload,
+            "assetSymbol": resolved_asset,
+            "chatId": resolved_chat,
+        }
         # Emulate the __RX_STATE__ transport — send as a step output
         step_id = uuid.uuid4().hex
         step = {
             "id": step_id,
             "name": "State",
             "type": "tool",
-            "chatId": payload.get("chatId", ""),
+            "chatId": resolved_chat,
+            "assetSymbol": resolved_asset,
             "output": f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}",
             "createdAt": _now_iso(),
         }
@@ -234,13 +312,16 @@ class SocketIOMessageBus(MessageBus):
 
     async def send_step_output(self, name: str, output: str) -> None:
         sid = self._get_sid()
-        if not sid or not self._sio:
+        if not sid or not self._sio or not self._sid_connected(sid):
             return
+        resolved_asset, resolved_chat = self._resolve_context()
         step_id = uuid.uuid4().hex
         step = {
             "id": step_id,
             "name": name,
             "type": "tool",
+            "chatId": resolved_chat,
+            "assetSymbol": resolved_asset,
             "output": output,
             "createdAt": _now_iso(),
         }
@@ -252,7 +333,7 @@ class SocketIOMessageBus(MessageBus):
         actions: list[dict[str, Any]],
     ) -> dict[str, Any] | None:
         sid = self._get_sid()
-        if not sid or not self._sio:
+        if not sid or not self._sio or not self._sid_connected(sid):
             return None
         # Send message with actions as separate action events
         msg = self._make_msg(content)
@@ -265,6 +346,8 @@ class SocketIOMessageBus(MessageBus):
                 "payload": a.get("payload", {}),
                 "tooltip": a.get("tooltip", ""),
                 "forId": msg["id"],
+                "chatId": msg.get("chatId", ""),
+                "assetSymbol": msg.get("assetSymbol", ""),
             }
             await self._sio.emit("action", action_event, to=sid)
         # Note: In the current implementation, action responses come back via
@@ -273,7 +356,7 @@ class SocketIOMessageBus(MessageBus):
 
     async def ask_user(self, content: str, timeout: int = 120) -> str | None:
         sid = self._get_sid()
-        if not sid or not self._sio:
+        if not sid or not self._sio or not self._sid_connected(sid):
             return None
         msg = self._make_msg(content)
         await self._sio.emit("new_message", msg, to=sid)

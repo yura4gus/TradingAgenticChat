@@ -62,6 +62,7 @@ export interface FlatMessage {
   output: string;
   createdAt: string;
   assetSymbol?: string;
+  chatId?: string;
   streaming?: boolean;
   widgetHtml?: string;
 }

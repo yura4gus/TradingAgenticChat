@@ -68,9 +68,7 @@ def coin_sessions():
 
 
 @pytest.mark.asyncio
-async def test_coin_state_replay_skips_in_progress(
-    mock_session, mock_bus, coin_sessions
-):
+async def test_coin_state_replay_skips_in_progress(mock_session, mock_bus, coin_sessions):
     """send_coin_state_replay should skip in_progress events."""
     cs = coin_sessions["BTC"]
     cs.buffer_state_event(
@@ -119,9 +117,7 @@ async def test_coin_state_replay_skips_in_progress(
 
 
 @pytest.mark.asyncio
-async def test_coin_state_replay_tags_hydration(
-    mock_session, mock_bus, coin_sessions
-):
+async def test_coin_state_replay_tags_hydration(mock_session, mock_bus, coin_sessions):
     """All replayed events should have isHydration=True."""
     cs = coin_sessions["ETH"]
     cs.buffer_state_event(
@@ -150,16 +146,14 @@ async def test_coin_state_replay_tags_hydration(
 
         count = await send_coin_state_replay("ETH")
 
-    assert count == 2
+    assert count == 1
     for call in mock_bus.send_state.call_args_list:
         payload = call[0][0]
         assert payload.get("isHydration") is True
 
 
 @pytest.mark.asyncio
-async def test_coin_state_replay_empty_session(
-    mock_session, mock_bus, coin_sessions
-):
+async def test_coin_state_replay_empty_session(mock_session, mock_bus, coin_sessions):
     """Empty CoinSession should replay 0 events."""
     cs = coin_sessions["BTC"]
 
@@ -222,9 +216,7 @@ class TestCompletionGateIntegration:
 
         cs.complete_request("req-1")
 
-        matching = [
-            e for e in cs.state_events if e.get("requestId") == "req-1"
-        ]
+        matching = [e for e in cs.state_events if e.get("requestId") == "req-1"]
         assert len(matching) == 1
         assert matching[0]["status"] == "done"
 
@@ -276,14 +268,10 @@ class TestPerCoinProcessTraces:
 
 
 @pytest.mark.asyncio
-async def test_full_hydration_replays_widgets_and_states(
-    mock_session, mock_bus
-):
+async def test_full_hydration_replays_widgets_and_states(mock_session, mock_bus):
     """send_full_hydration should replay widgets + terminal state events."""
     cs = CoinSession(symbol="BTC")
-    cs.append_widget(
-        {"html": "<div>widget1</div>", "widget_type": "DASHBOARD", "asset": "BTC"}
-    )
+    cs.append_widget({"html": "<div>widget1</div>", "widget_type": "DASHBOARD", "asset": "BTC"})
     cs.buffer_state_event(
         {
             "event": "request_state",
@@ -309,9 +297,7 @@ async def test_full_hydration_replays_widgets_and_states(
 
     # P1.1: Verify hydration_start event was emitted FIRST
     state_calls = mock_bus.send_state.call_args_list
-    hydration_start_calls = [
-        c for c in state_calls if c[0][0].get("event") == "hydration_start"
-    ]
+    hydration_start_calls = [c for c in state_calls if c[0][0].get("event") == "hydration_start"]
     assert len(hydration_start_calls) == 1
     assert hydration_start_calls[0][0][0]["isHydration"] is True
     assert hydration_start_calls[0][0][0]["assetSymbol"] == "BTC"

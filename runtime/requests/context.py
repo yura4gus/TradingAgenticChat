@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from contextvars import ContextVar
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -44,6 +45,19 @@ if TYPE_CHECKING:
     from models.asset import Asset
 
 logger = get_logger(__name__)
+
+_current_request_id: ContextVar[str] = ContextVar("current_request_id", default="")
+_current_asset_symbol: ContextVar[str] = ContextVar("current_asset_symbol", default="")
+
+
+def get_current_request_id() -> str:
+    """Return request_id bound to the current async context."""
+    return _current_request_id.get("")
+
+
+def get_current_asset_symbol() -> str:
+    """Return asset_symbol bound to the current async context."""
+    return _current_asset_symbol.get("")
 
 
 @dataclass(slots=True)
@@ -106,7 +120,8 @@ async def handler_span(
         Used as ``request_kind`` if params don't contain one.
     """
     request_id, request_kind, param_asset = _extract_request_meta(
-        params, fallback_kind or handler_name,
+        params,
+        fallback_kind or handler_name,
     )
     asset_symbol = (asset.symbol if asset else None) or param_asset or "-"
 
@@ -120,6 +135,8 @@ async def handler_span(
     )
 
     t0 = time.monotonic()
+    req_token = _current_request_id.set(request_id)
+    asset_token = _current_asset_symbol.set(asset_symbol)
     logger.info(
         "handler.enter %s [%s] asset=%s",
         handler_name,
@@ -135,6 +152,8 @@ async def handler_span(
         error = exc
         raise
     finally:
+        _current_request_id.reset(req_token)
+        _current_asset_symbol.reset(asset_token)
         elapsed_ms = (time.monotonic() - t0) * 1000
         status = "error" if error else "ok"
         extra = {**ctx.log_extra(), "elapsed_ms": round(elapsed_ms, 1), "status": status}
@@ -189,6 +208,8 @@ async def workflow_span(
     )
 
     t0 = time.monotonic()
+    req_token = _current_request_id.set(request_id)
+    asset_token = _current_asset_symbol.set(asset_symbol)
     logger.info(
         "workflow.enter %s [%s] asset=%s",
         workflow_name,
@@ -204,6 +225,8 @@ async def workflow_span(
         error = exc
         raise
     finally:
+        _current_request_id.reset(req_token)
+        _current_asset_symbol.reset(asset_token)
         elapsed_ms = (time.monotonic() - t0) * 1000
         status = "error" if error else "ok"
         extra = {

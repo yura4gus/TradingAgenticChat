@@ -84,6 +84,42 @@ async def get_or_create_conversation_id(asset_symbol: str, chat_id: str) -> str:
     return conversation_id or ""
 
 
+async def _ensure_request_row(
+    *,
+    request_id: str,
+    conversation_id: str,
+    asset_symbol: str,
+    request_kind: str = "conversation",
+    stage: str = "accepted",
+    status: str = "running",
+    progress: int = 0,
+) -> bool:
+    """Guarantee a request row exists before FK-dependent writes."""
+    if not request_id:
+        return False
+    db = await get_database()
+    if not db:
+        return False
+    if not hasattr(db, "upsert_v2_request_state"):
+        return True
+    try:
+        request_uuid = await db.upsert_v2_request_state(
+            request_id=request_id,
+            conversation_id=conversation_id,
+            workspace_id=str(session.get("workspace_id") or ""),
+            user_id=str(session.get("user_id") or ""),
+            request_kind=request_kind,
+            status=status,
+            stage=stage,
+            progress=progress,
+            asset_symbol=(asset_symbol or "").upper(),
+        )
+        return bool(request_uuid)
+    except Exception:
+        logger.exception("Failed to bootstrap request row")
+        return False
+
+
 async def persist_user_message(
     *, content: str, asset_symbol: str, chat_id: str, request_id: str
 ) -> None:
@@ -94,13 +130,32 @@ async def persist_user_message(
     if not conversation_id:
         return
 
+    linked_request_id: str | None = request_id
+    if request_id:
+        ensured = await _ensure_request_row(
+            request_id=request_id,
+            conversation_id=conversation_id,
+            asset_symbol=asset_symbol,
+            request_kind="conversation",
+            stage="accepted",
+            status="running",
+            progress=0,
+        )
+        if not ensured:
+            inc_counter("db_write_request_fail", stage="bootstrap")
+            logger.warning(
+                "Request bootstrap failed before user message write; storing without request link",
+                extra={"request_id": request_id, "asset": (asset_symbol or "").upper()},
+            )
+            linked_request_id = None
+
     try:
         message_id = await db.append_v2_message(
             conversation_id=conversation_id,
             role="user",
             content=content,
             sender_user_id=str(session.get("user_id") or ""),
-            request_id=request_id,
+            request_id=linked_request_id,
             stream_status="created",
             metadata={"source": "client_message"},
         )
@@ -118,7 +173,7 @@ async def persist_user_message(
                 status="visible",
                 stream_status="created",
                 chat_id=chat_id,
-                request_id=request_id,
+                request_id=linked_request_id,
                 sender_user_id=str(session.get("user_id") or "") or None,
                 sender_agent_id=None,
                 text_preview=content[:500],
@@ -140,7 +195,7 @@ async def persist_user_message(
         role="user",
         content=content,
         asset_symbol=asset_symbol,
-        request_id=request_id,
+        request_id=linked_request_id,
         metadata={"source": "client_message", "v2_conversation_id": conversation_id},
     )
 
@@ -162,12 +217,30 @@ async def start_assistant_message_stream(*, request_id: str) -> str:
     if not conversation_id:
         return ""
 
+    linked_request_id: str | None = request_id
+    ensured = await _ensure_request_row(
+        request_id=request_id,
+        conversation_id=conversation_id,
+        asset_symbol=symbol,
+        request_kind="conversation",
+        stage="streaming_start",
+        status="streaming",
+        progress=5,
+    )
+    if not ensured:
+        inc_counter("db_write_request_fail", stage="bootstrap")
+        logger.warning(
+            "Request bootstrap failed before assistant stream start; storing without request link",
+            extra={"request_id": request_id, "asset": symbol},
+        )
+        linked_request_id = None
+
     try:
         message_id = await db.append_v2_message(
             conversation_id=conversation_id,
             role="assistant",
             content="",
-            request_id=request_id,
+            request_id=linked_request_id,
             stream_status="streaming",
             metadata={"source": "message_bus", "streaming": True},
         )
@@ -186,7 +259,7 @@ async def start_assistant_message_stream(*, request_id: str) -> str:
                 status="visible",
                 stream_status="streaming",
                 chat_id=chat_id,
-                request_id=request_id,
+                request_id=linked_request_id,
                 sender_user_id=None,
                 sender_agent_id=None,
                 text_preview=None,
@@ -252,12 +325,27 @@ async def persist_assistant_message(*, content: str, request_id: str | None = No
     if not conversation_id:
         return
 
+    linked_request_id: str | None = request_id
+    if request_id:
+        ensured = await _ensure_request_row(
+            request_id=request_id,
+            conversation_id=conversation_id,
+            asset_symbol=symbol,
+            request_kind="conversation",
+            stage="assistant_complete",
+            status="running",
+            progress=90,
+        )
+        if not ensured:
+            inc_counter("db_write_request_fail", stage="bootstrap")
+            linked_request_id = None
+
     try:
         message_id = await db.append_v2_message(
             conversation_id=conversation_id,
             role="assistant",
             content=content,
-            request_id=request_id,
+            request_id=linked_request_id,
             stream_status="complete",
             metadata={"source": "message_bus"},
         )
@@ -275,7 +363,7 @@ async def persist_assistant_message(*, content: str, request_id: str | None = No
                 status="visible",
                 stream_status="complete",
                 chat_id=chat_id,
-                request_id=request_id,
+                request_id=linked_request_id,
                 sender_user_id=None,
                 sender_agent_id=None,
                 text_preview=content[:500],
@@ -299,7 +387,7 @@ async def persist_assistant_message(*, content: str, request_id: str | None = No
         role="assistant",
         content=content,
         asset_symbol=symbol,
-        request_id=request_id,
+        request_id=linked_request_id,
         metadata={"source": "message_bus", "v2_conversation_id": conversation_id},
     )
 
@@ -326,6 +414,19 @@ async def persist_llm_transaction(
     chat_id = get_coin_session(symbol).chat_id
     conversation_id = await get_or_create_conversation_id(symbol, chat_id)
     if not conversation_id:
+        return
+
+    ensured = await _ensure_request_row(
+        request_id=request_id,
+        conversation_id=conversation_id,
+        asset_symbol=symbol,
+        request_kind="conversation",
+        stage="llm_complete",
+        status="running",
+        progress=95,
+    )
+    if not ensured:
+        inc_counter("db_write_request_fail", stage="bootstrap")
         return
 
     persisted = await db.append_v2_llm_transaction(
@@ -434,6 +535,23 @@ async def persist_request_record(payload: dict[str, Any], *, asset_symbol: str) 
     chat_id = get_coin_session(symbol).chat_id if symbol else ""
     conversation_id = await get_or_create_conversation_id(symbol, chat_id)
     if not conversation_id:
+        return
+
+    ensured = await _ensure_request_row(
+        request_id=request_id,
+        conversation_id=conversation_id,
+        asset_symbol=symbol,
+        request_kind=str(payload.get("requestKind") or "request"),
+        stage=str(payload.get("stage") or "recorded"),
+        status=str(payload.get("status") or "running"),
+        progress=int(payload.get("progress") or 100),
+    )
+    if not ensured:
+        inc_counter("db_write_request_fail", stage="bootstrap")
+        logger.warning(
+            "Request bootstrap failed before request record write; skipping request record",
+            extra={"request_id": request_id, "asset": symbol},
+        )
         return
 
     try:

@@ -15,6 +15,7 @@ import {
   loadingState,
   sideViewState,
   tasklistState,
+  chatIdState,
   ChatContext,
   type IAction,
 } from "@/lib/chat-client";
@@ -62,6 +63,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   const { sendMessage, stopTask } = useChatInteract();
   const { loading, connected, disabled, askUser, elements, actions } = useChatData();
   const tokenCount = useRecoilValue(tokenCountState);
+  const currentChatId = useRecoilValue(chatIdState);
 
   const setMessages = useSetRecoilState(messagesState);
   const setElements = useSetRecoilState(elementState);
@@ -83,6 +85,38 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   const [isSwitching, setIsSwitching] = useState(false);
 
   const activeToken = chatProfile || undefined;
+
+  // Debug: log every UI button click to backend terminal.
+  // This provides a precise click trail during manual QA sessions.
+  useEffect(() => {
+    const handler = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      const el = target.closest("button, [role='button']") as HTMLElement | null;
+      if (!el) return;
+
+      const text = (el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 120);
+      const dataAttrs = Object.fromEntries(
+        Object.entries(el.dataset || {}).map(([k, v]) => [k, String(v || "")]),
+      );
+
+      remoteLog("ui_button_click", {
+        tag: el.tagName.toLowerCase(),
+        id: el.id || null,
+        className: el.className || null,
+        text: text || null,
+        title: el.getAttribute("title") || null,
+        ariaLabel: el.getAttribute("aria-label") || null,
+        disabled: (el as HTMLButtonElement).disabled === true,
+        data: dataAttrs,
+        activeToken: (activeToken || "").toUpperCase() || null,
+        path: window.location.pathname,
+      });
+    };
+
+    document.addEventListener("click", handler, true);
+    return () => document.removeEventListener("click", handler, true);
+  }, [activeToken]);
 
   // --- Hooks ---
   const billing = useBillingState([]);
@@ -106,7 +140,24 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
   }, [setMessages, setElements, setActions, setTokenCount, setFirstInteraction, setLoading, setSideView, setTasklist]);
 
   // --- Derived state ---
-  const stateEvents = useMemo(() => collectStateEvents(messages), [messages]);
+  const routeChatId = (() => {
+    const match = window.location.pathname.match(/^\/chat\/([a-f0-9]{12})$/);
+    return match ? match[1] : "";
+  })();
+  const effectiveChatId = routeChatId || currentChatId || "";
+
+  const stateEvents = useMemo(() => {
+    const all = collectStateEvents(messages);
+    if (!effectiveChatId) return all;
+    const active = String(activeToken || "").toUpperCase();
+    return all.filter((ev) => {
+      const evChatId = String(ev.chatId || "");
+      if (evChatId) return evChatId === effectiveChatId;
+      const evAsset = String(ev.assetSymbol || "").toUpperCase();
+      if (active && evAsset) return evAsset === active;
+      return true;
+    });
+  }, [messages, effectiveChatId, activeToken]);
 
   // Phase 6: Unified runtime state from backend events
   const runtimeState = useRuntimeState(stateEvents, activeToken || "");
@@ -117,23 +168,24 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     [messages, elements, stateEvents, activeToken],
   );
   const visibleMessages = useMemo(() => {
-    const active = (activeToken || "").toUpperCase();
-    if (!active) return flatMessages;
-    // WDG-3: In asset-specific mode, exclude messages without an asset tag
+    if (!effectiveChatId) return flatMessages;
+    const active = String(activeToken || "").toUpperCase();
     return flatMessages.filter((m) => {
+      const msgChatId = String(m.chatId || "");
+      if (msgChatId) return msgChatId === effectiveChatId;
       const msgAsset = String(m.assetSymbol || "").toUpperCase();
-      if (!msgAsset) return false;
-      return msgAsset === active;
+      if (active && msgAsset) return msgAsset === active;
+      return true;
     });
-  }, [flatMessages, activeToken]);
+  }, [flatMessages, effectiveChatId, activeToken]);
 
-  const traces = useRequestTraces(stateEvents, activeToken, visibleMessages, outboundUserMessageOrderRef);
+  const traces = useRequestTraces(stateEvents, undefined, visibleMessages, outboundUserMessageOrderRef);
 
   // V2: Process flow state (runtime-driven, replaces traces when available)
-  const processFlow = useProcessFlow(stateEvents, activeToken || "", visibleMessages);
+  const processFlow = useProcessFlow(stateEvents, "", visibleMessages);
 
   // V2: Request records (completed request trails persisted in chat history)
-  const requestRecords = useRequestRecords(stateEvents, activeToken || "");
+  const requestRecords = useRequestRecords(stateEvents, "");
 
   // V2: Anchor each completed request record to the user message that triggered it.
   // This ensures RequestRecordCards persist in the chat independently of processFlow.
@@ -143,24 +195,42 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
     // Build ordered list of user messages
     const userMsgs = visibleMessages.filter((m) => m.type === "user_message");
-    if (userMsgs.length === 0) return map;
+    const anyMsgs = visibleMessages.filter((m) => m.type === "user_message" || m.type === "assistant_message");
+    if (userMsgs.length === 0 && anyMsgs.length === 0) return map;
 
     // For each record, find the process_step event to determine timing,
     // then anchor to the last user message before that event.
     for (const [requestId, record] of requestRecords) {
+      const recAsset = String(record.assetSymbol || activeToken || "").toUpperCase();
       const firstEvent = stateEvents.find(
-        (ev) => (ev.event === "process_step" || ev.event === "process_state") && ev.requestId === requestId,
+        (ev) => {
+          if ((ev.event !== "process_step" && ev.event !== "process_state") || ev.requestId !== requestId) {
+            return false;
+          }
+          const evAsset = String(ev.assetSymbol || "").toUpperCase();
+          if (!recAsset || !evAsset) return true;
+          return evAsset === recAsset;
+        },
       );
       const eventTime = firstEvent?.createdAt || record.startedAt || "";
 
       let anchorId: string | null = null;
-      for (const msg of userMsgs) {
-        if (!eventTime || msg.createdAt <= eventTime) {
-          anchorId = msg.id;
+
+      if (userMsgs.length > 0) {
+        for (const msg of userMsgs) {
+          if (!eventTime || msg.createdAt <= eventTime) {
+            anchorId = msg.id;
+          }
         }
+        // Fallback: last user message
+        if (!anchorId) anchorId = userMsgs[userMsgs.length - 1].id;
+      } else if (anyMsgs.length > 0) {
+        // Hydration fallback: when user messages are absent in this view,
+        // anchor record to latest visible message to keep cards attached.
+        anchorId = anyMsgs[anyMsgs.length - 1].id;
       }
-      // Fallback: last user message
-      if (!anchorId) anchorId = userMsgs[userMsgs.length - 1].id;
+
+      if (!anchorId) continue;
 
       const existing = map.get(anchorId) || [];
       existing.push(record);
@@ -204,11 +274,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
 
   // Keep connectFnRef in sync
   useEffect(() => {
-    const prev = connectFnRef.current;
     connectFnRef.current = connect;
-    if (prev !== connect) {
-      (prev as unknown as { cancel?: () => void }).cancel?.();
-    }
   }, [connect]);
 
   // FE-2: StrictMode guard — prevent double connections on double-render
@@ -231,14 +297,12 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
       initEnv.chatId = pathMatch[1];
     }
 
-    connect({ transports: ["websocket"], userEnv: initEnv });
+    connect({ transports: ["websocket", "polling"], userEnv: initEnv });
     // AST-6: Also set chatProfile so frontend and backend align from the start
     if (storedToken) {
       setChatProfile(storedToken);
     }
     return () => {
-      hasConnectedRef.current = false;
-      disconnect();
       if (coinCache.connectTimeoutRef.current) {
         clearTimeout(coinCache.connectTimeoutRef.current);
       }
@@ -416,7 +480,7 @@ export function ChatView({ compact = false }: ChatViewProps = {}) {
     disconnect();
     resetClientState();
     coinCache.connectTimeoutRef.current = setTimeout(() => {
-      connectFnRef.current({ transports: ["websocket"], userEnv: {} });
+      connectFnRef.current({ transports: ["websocket", "polling"], userEnv: {} });
     }, 100);
   }, [coinCache, visibleMessages, chatProfile, sessionId, messages, elements, actions, resetClientState, disconnect]);
 

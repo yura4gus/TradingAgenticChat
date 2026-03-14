@@ -48,23 +48,26 @@ export function flattenMessages(
     // WDG-1: Ensure every message gets an asset tag — fall back to DEFAULT_ASSET
     // when activeAsset is empty (no tab selected)
     const wireAsset = String(step.assetSymbol || "").toUpperCase();
-    const inferredAsset =
+    const inferredFromTags =
       wireAsset
       || String(widgetAssetByStepId.get(step.id) || "").toUpperCase()
-      || String(userMessageAssetMap[String(step.id)] || "").toUpperCase()
-      || fallbackAsset
-      || DEFAULT_ASSET;
+      || String(userMessageAssetMap[String(step.id)] || "").toUpperCase();
+    const inferredAsset =
+      inferredFromTags
+      || (step.type === "user_message" ? (fallbackAsset || DEFAULT_ASSET) : "");
+    const inferredChatId = String(step.chatId || "");
 
     if (step.type === "user_message") {
-      result.push({
-        id: step.id,
-        name: step.name || "You",
-        type: step.type,
-        output,
-        createdAt,
-        assetSymbol: inferredAsset,
-        streaming: step.streaming,
-      });
+        result.push({
+          id: step.id,
+          name: step.name || "You",
+          type: step.type,
+          output,
+          createdAt,
+          assetSymbol: inferredAsset,
+          chatId: inferredChatId,
+          streaming: step.streaming,
+        });
     } else if ((hasContent || hasWidget) && step.type !== "tool" && step.type !== "llm") {
       if (hasContent) {
         result.push({
@@ -74,6 +77,7 @@ export function flattenMessages(
           output,
           createdAt,
           assetSymbol: inferredAsset,
+          chatId: inferredChatId,
           streaming: step.streaming,
         });
       }
@@ -86,6 +90,7 @@ export function flattenMessages(
             output: "",
             createdAt,
             assetSymbol: inferredAsset,
+            chatId: inferredChatId,
             streaming: false,
             widgetHtml,
           });

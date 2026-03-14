@@ -42,6 +42,7 @@ from chat.handlers import (
     send_profile_state,
     send_setup_state,
 )
+from chat.handlers.hydration import send_full_hydration
 from chat.message_bus import bus, get_sio_bus
 from chat.runtime_guard import validate_runtime_config
 from chat.streaming_metrics import set_gauge
@@ -53,7 +54,7 @@ from runtime.session.adapter import bind_sid, session, unbind_sid
 from runtime.session.state import (
     DEFAULT_ASSET_SYMBOL,
     KNOWN_ASSETS,
-    cleanup_session,
+    get_coin_session,
     get_global_profile,
     init_agent,
     init_session_services,
@@ -496,13 +497,31 @@ _SEEN_IDS_MAX = 200  # max keys per session before pruning
 @sio.on("connect")
 async def on_connect(sid, environ, auth=None):
     """Client connected — initialize session with auth validation."""
-    logger.info("Socket.IO connect", extra={"event": "sio_connect", "sid": sid})
+    auth = auth or {}
+    logger.info(
+        "Socket.IO connect",
+        extra={
+            "event": "sio_connect",
+            "sid": sid,
+            "auth_has_token": bool(auth.get("token")),
+            "auth_has_session_id": bool(auth.get("sessionId")),
+            "auth_has_chat_profile": bool(auth.get("chatProfile")),
+            "auth_has_user_env": bool(auth.get("userEnv")),
+        },
+    )
 
     # Validate authentication
-    auth = auth or {}
     claims = require_auth(auth)
     if claims is None:
-        logger.warning("Socket.IO auth rejected", extra={"event": "sio_auth_rejected", "sid": sid})
+        logger.warning(
+            "Socket.IO auth rejected",
+            extra={
+                "event": "sio_auth_rejected",
+                "sid": sid,
+                "auth_has_token": bool(auth.get("token")),
+                "auth_has_session_id": bool(auth.get("sessionId")),
+            },
+        )
         raise ConnectionRefusedError("Authentication required")
 
     chat_profile = auth.get("chatProfile", "")
@@ -588,6 +607,9 @@ async def on_connect(sid, environ, auth=None):
 @sio.on("connection_successful")
 async def on_connection_successful(sid):
     """Client confirmed connection — run chat_start logic."""
+    logger.info(
+        "Socket.IO connection_successful", extra={"event": "sio_connection_successful", "sid": sid}
+    )
     bind_sid(sid)
     try:
         await _on_chat_start(sid)
@@ -633,6 +655,13 @@ async def _on_chat_start(sid: str) -> None:
 
     init_session_services(asset)
     await restore_coin_context(asset_symbol)
+    if requested_chat_id:
+        try:
+            cs = get_coin_session(asset_symbol)
+            cs.chat_id = requested_chat_id
+            await save_coin_context(asset_symbol)
+        except Exception:
+            logger.exception("Failed to bind requested chat_id to coin context")
 
     profile = await get_global_profile()
     first_time = not profile
@@ -648,12 +677,19 @@ async def _on_chat_start(sid: str) -> None:
     await send_setup_state()
     await send_llm_state()
 
+    # Rehydrate current chat on reconnect/page refresh so assistant messages
+    # and widgets are restored immediately without requiring coin switches.
+    try:
+        await send_full_hydration(asset_symbol)
+    except Exception:
+        logger.exception("Failed to run full hydration on chat start")
+
     init_agent(profile)
 
 
 @sio.on("disconnect")
 async def on_disconnect(sid):
-    """Client disconnected — cleanup."""
+    """Client disconnected — persist state, keep user contexts."""
     bind_sid(sid)
     try:
         trace_id = session.get("trace_id") or "-"
@@ -662,7 +698,9 @@ async def on_disconnect(sid):
             asset: Asset | None = session.get("asset")
             if asset:
                 await save_coin_context(asset.symbol)
-            await cleanup_session()
+            # Do not purge per-user runtime contexts on transient websocket
+            # disconnects (page refresh/reconnect). Purging here causes
+            # chat_id churn and history loss across refreshes.
             logger.info("Session ended", extra={"event": "session_end"})
         except Exception:
             logger.exception("Error during session cleanup")

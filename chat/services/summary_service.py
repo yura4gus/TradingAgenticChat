@@ -73,13 +73,21 @@ async def handle_status(params: dict | None = None):
                 await send_widget(html, "POSITION_STATUS", position.asset)
                 await flow.complete(step_id, widget_type="POSITION_STATUS")
 
-            await generate_and_send_summary(mcp, "POSITION_STATUS", symbol, {
-                "count": len(items),
-                "assets": [getattr(p, "asset", "") for _, p in items],
-            })
+            await generate_and_send_summary(
+                mcp,
+                "POSITION_STATUS",
+                symbol,
+                {
+                    "count": len(items),
+                    "assets": [getattr(p, "asset", "") for _, p in items],
+                },
+            )
 
             from chat.outcome_builder import build_status_outcome
-            await flow.finish(f"{len(items)} positions shown", outcome=build_status_outcome(positions))
+
+            await flow.finish(
+                f"{len(items)} positions shown", outcome=build_status_outcome(positions)
+            )
 
 
 async def handle_global_feed(params: dict | None = None):
@@ -129,12 +137,18 @@ async def handle_global_feed(params: dict | None = None):
             if actions:
                 await bus.ask_action("Apply setup to order panel?", actions)
 
-            await generate_and_send_summary(mcp, "GLOBAL_FEED", "", {
-                "total_items": total,
-                "types": [item["type"] for item in feed_items],
-            })
+            await generate_and_send_summary(
+                mcp,
+                "GLOBAL_FEED",
+                "",
+                {
+                    "total_items": total,
+                    "types": [item["type"] for item in feed_items],
+                },
+            )
 
             from chat.outcome_builder import build_feed_outcome
+
             await flow.finish(f"{total} feed items shown", outcome=build_feed_outcome(feed_items))
 
 
@@ -182,7 +196,9 @@ async def handle_natural_language(
 
         lowered = text.lower()
         token_match = re.search(r"\b(btc|eth|sol|bnb|arb)\b", lowered)
-        target_asset = KNOWN_ASSETS.get(token_match.group(1).upper(), asset) if token_match else asset
+        target_asset = (
+            KNOWN_ASSETS.get(token_match.group(1).upper(), asset) if token_match else asset
+        )
         pending_plan = session.get("pending_plan")
         setups: dict = session.get("trade_setups", {}) or {}
         positions: dict = session.get("positions", {}) or {}
@@ -295,10 +311,18 @@ async def handle_natural_language(
                     widget_context_parts = []
                     last_snapshot = session.get("last_snapshot")
                     if last_snapshot:
+                        if isinstance(last_snapshot, dict):
+                            snap_asset = str(last_snapshot.get("asset") or target_asset.symbol)
+                            snap_technical = last_snapshot.get("technical")
+                            snap_risk_flags = last_snapshot.get("risk_flags")
+                        else:
+                            snap_asset = str(getattr(last_snapshot, "asset", target_asset.symbol))
+                            snap_technical = getattr(last_snapshot, "technical", None)
+                            snap_risk_flags = getattr(last_snapshot, "risk_flags", None)
                         widget_context_parts.append(
-                            f"Last snapshot for {last_snapshot.asset}: "
-                            f"technical={json.dumps(last_snapshot.technical, default=str)[:500]}, "
-                            f"risk_flags={last_snapshot.risk_flags}"
+                            f"Last snapshot for {snap_asset}: "
+                            f"technical={json.dumps(snap_technical, default=str)[:500]}, "
+                            f"risk_flags={snap_risk_flags}"
                         )
                     pipeline_summary = session.get("pipeline_summary")
                     if pipeline_summary:
@@ -324,7 +348,9 @@ async def handle_natural_language(
                     if answer:
                         await bus.send_message(answer)
                         await flow.complete("reviewing")
-                        await flow.finish("Follow-up ready", outcome=f"{target_asset.symbol} follow-up answered.")
+                        await flow.finish(
+                            "Follow-up ready", outcome=f"{target_asset.symbol} follow-up answered."
+                        )
                         return
 
                 await bus.send_message(
