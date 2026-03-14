@@ -13,6 +13,7 @@ from chat.avro_publisher import (
 )
 from chat.database import get_database
 from chat.feature_flags import flags
+from chat.streaming_metrics import inc_counter
 from logging_config import get_logger
 from runtime.session.adapter import session
 
@@ -93,15 +94,20 @@ async def persist_user_message(
     if not conversation_id:
         return
 
-    message_id = await db.append_v2_message(
-        conversation_id=conversation_id,
-        role="user",
-        content=content,
-        sender_user_id=str(session.get("user_id") or ""),
-        request_id=request_id,
-        stream_status="created",
-        metadata={"source": "client_message"},
-    )
+    try:
+        message_id = await db.append_v2_message(
+            conversation_id=conversation_id,
+            role="user",
+            content=content,
+            sender_user_id=str(session.get("user_id") or ""),
+            request_id=request_id,
+            stream_status="created",
+            metadata={"source": "client_message"},
+        )
+        inc_counter("db_write_message_ok")
+    except Exception:
+        inc_counter("db_write_message_fail")
+        raise
     if message_id:
         try:
             await publish_message_created(
@@ -156,14 +162,19 @@ async def start_assistant_message_stream(*, request_id: str) -> str:
     if not conversation_id:
         return ""
 
-    message_id = await db.append_v2_message(
-        conversation_id=conversation_id,
-        role="assistant",
-        content="",
-        request_id=request_id,
-        stream_status="streaming",
-        metadata={"source": "message_bus", "streaming": True},
-    )
+    try:
+        message_id = await db.append_v2_message(
+            conversation_id=conversation_id,
+            role="assistant",
+            content="",
+            request_id=request_id,
+            stream_status="streaming",
+            metadata={"source": "message_bus", "streaming": True},
+        )
+        inc_counter("db_write_message_ok")
+    except Exception:
+        inc_counter("db_write_message_fail")
+        raise
     if message_id:
         _set_assistant_message_id(request_id, message_id)
         try:
@@ -241,14 +252,19 @@ async def persist_assistant_message(*, content: str, request_id: str | None = No
     if not conversation_id:
         return
 
-    message_id = await db.append_v2_message(
-        conversation_id=conversation_id,
-        role="assistant",
-        content=content,
-        request_id=request_id,
-        stream_status="complete",
-        metadata={"source": "message_bus"},
-    )
+    try:
+        message_id = await db.append_v2_message(
+            conversation_id=conversation_id,
+            role="assistant",
+            content=content,
+            request_id=request_id,
+            stream_status="complete",
+            metadata={"source": "message_bus"},
+        )
+        inc_counter("db_write_message_ok")
+    except Exception:
+        inc_counter("db_write_message_fail")
+        raise
     if message_id:
         try:
             await publish_message_created(
@@ -365,17 +381,22 @@ async def persist_request_state(
     if not conversation_id:
         return
 
-    await db.upsert_v2_request_state(
-        request_id=request_id,
-        conversation_id=conversation_id,
-        workspace_id=str(session.get("workspace_id") or ""),
-        user_id=str(session.get("user_id") or ""),
-        request_kind=request_kind,
-        status=status,
-        stage=stage,
-        progress=progress,
-        asset_symbol=symbol,
-    )
+    try:
+        await db.upsert_v2_request_state(
+            request_id=request_id,
+            conversation_id=conversation_id,
+            workspace_id=str(session.get("workspace_id") or ""),
+            user_id=str(session.get("user_id") or ""),
+            request_kind=request_kind,
+            status=status,
+            stage=stage,
+            progress=progress,
+            asset_symbol=symbol,
+        )
+        inc_counter("db_write_request_ok")
+    except Exception:
+        inc_counter("db_write_request_fail")
+        raise
     try:
         await publish_request_state_changed(
             workspace_id=str(session.get("workspace_id") or ""),
@@ -415,12 +436,17 @@ async def persist_request_record(payload: dict[str, Any], *, asset_symbol: str) 
     if not conversation_id:
         return
 
-    await db.append_v2_request_record(
-        request_id=request_id,
-        conversation_id=conversation_id,
-        workspace_id=str(session.get("workspace_id") or ""),
-        payload=payload,
-    )
+    try:
+        await db.append_v2_request_record(
+            request_id=request_id,
+            conversation_id=conversation_id,
+            workspace_id=str(session.get("workspace_id") or ""),
+            payload=payload,
+        )
+        inc_counter("db_write_request_ok")
+    except Exception:
+        inc_counter("db_write_request_fail")
+        raise
     try:
         duration = payload.get("durationMs")
         await publish_request_recorded(

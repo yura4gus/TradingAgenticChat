@@ -13,6 +13,7 @@ import os
 import re
 import secrets
 import signal as _signal
+import time
 import uuid
 
 from dotenv import load_dotenv
@@ -43,6 +44,7 @@ from chat.handlers import (
 )
 from chat.message_bus import bus, get_sio_bus
 from chat.runtime_guard import validate_runtime_config
+from chat.streaming_metrics import set_gauge
 from logging_config import bind_trace_id, get_logger, setup_logging
 from models.asset import Asset
 from models.user_profile import UserProfile
@@ -392,6 +394,7 @@ async def get_chat_messages(chat_id: str, request: Request):
         cursor_created_at, cursor_message_id = cursor.split("|", 1)
 
     limit = int(request.query_params.get("limit", "50") or 50)
+    started_at = time.perf_counter()
     rows = await db.list_v2_messages_paginated(
         conversation_id=conversation_id,
         workspace_id=workspace_id,
@@ -399,6 +402,7 @@ async def get_chat_messages(chat_id: str, request: Request):
         cursor_message_id=cursor_message_id,
         limit=max(1, min(200, limit)),
     )
+    set_gauge("db_read_history_ms", (time.perf_counter() - started_at) * 1000.0, endpoint="chat")
     next_cursor = ""
     if rows:
         last = rows[-1]
@@ -438,10 +442,16 @@ async def get_messages(conversation_id: str, request: Request):
     if not workspace_id:
         return JSONResponse({"error": "Workspace not found"}, status_code=403)
 
+    started_at = time.perf_counter()
     messages = await db.list_v2_messages(
         conversation_id=conversation_id,
         workspace_id=workspace_id,
         limit=200,
+    )
+    set_gauge(
+        "db_read_history_ms",
+        (time.perf_counter() - started_at) * 1000.0,
+        endpoint="conversation",
     )
     return {"data": messages, "conversationId": conversation_id}
 

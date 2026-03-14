@@ -164,14 +164,14 @@ Acceptance criteria:
 
 ## Epic S1-E5: Reliability and quality gates
 
-- [ ] S1-E5-T01: Add integration test: create conversation -> send message -> receive response -> reconnect -> fetch history.
-- [ ] S1-E5-T02: Add integration test: two users in different workspaces cannot read each other's conversations.
-- [ ] S1-E5-T03: Add load smoke test for write path (N concurrent messages, no duplicate request records).
-- [ ] S1-E5-T04: Add metrics counters:
+- [x] S1-E5-T01: Add integration test: create conversation -> send message -> receive response -> reconnect -> fetch history.
+- [x] S1-E5-T02: Add integration test: two users in different workspaces cannot read each other's conversations.
+- [x] S1-E5-T03: Add load smoke test for write path (N concurrent messages, no duplicate request records).
+- [x] S1-E5-T04: Add metrics counters:
   - `db_write_message_ok/fail`
   - `db_write_request_ok/fail`
   - `db_read_history_ms`
-- [ ] S1-E5-T05: Add runbook entry for DB outage behavior (graceful degradation policy).
+- [x] S1-E5-T05: Add runbook entry for DB outage behavior (graceful degradation policy).
 - [x] S1-E5-T06: Bootstrap Avro v1 event contracts for Kafka/Spark/Iceberg handoff (`schemas/avro/*.avsc`).
 - [x] S1-E5-T07: Add Avro publisher abstraction with runtime backends (`noop`/`stdout`/`kafka`) and env config.
 - [x] S1-E5-T08: Emit Avro events from persistence hooks (`message`, `request_state`, `request_record`, `llm_transaction`).

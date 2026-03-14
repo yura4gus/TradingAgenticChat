@@ -94,6 +94,22 @@ asyncio.run(check())
 "
 ```
 
+### DB Outage Degradation Policy
+
+When PostgreSQL is unavailable or `DATABASE_URL` is unset, chat must stay available in degraded mode.
+
+- Connect/auth still succeeds (identity bootstrap falls back to non-persistent session context).
+- Message processing continues, but v2 persistence and history hydration return empty results.
+- Do not block user message flow on DB errors; log and emit degraded alerts from `/health/ready`.
+- Recovery action: restore DB connectivity, then verify new writes appear in `/api/messages/{conversation_id}`.
+
+Quick verification:
+
+```bash
+curl http://localhost:8000/health/ready
+curl http://localhost:8000/metrics | grep -E "db_write_|db_read_history_ms"
+```
+
 ### Reset User Profile
 
 ```bash
@@ -242,6 +258,14 @@ Key counters:
 - `avro_publish_retry_total`
 - `avro_dlq_published_total`
 - `avro_publish_delivery_failed_total`
+- `db_write_message_ok`
+- `db_write_message_fail`
+- `db_write_request_ok`
+- `db_write_request_fail`
+
+History read latency gauge:
+
+- `db_read_history_ms{endpoint="chat|conversation"}`
 
 Prometheus alert rule examples:
 

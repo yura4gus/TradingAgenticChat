@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import sys
 from unittest.mock import AsyncMock
 
@@ -170,3 +171,56 @@ async def test_legacy_dual_write_enabled(monkeypatch: pytest.MonkeyPatch):
         flags.clear_overrides()
 
     assert fake_db.append_message.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_request_record_write_path_load_smoke_idempotent(monkeypatch: pytest.MonkeyPatch):
+    from chat import persistence_v2
+
+    class _IdempotentFakeDB(_FakeDB):
+        def __init__(self) -> None:
+            super().__init__()
+            self._lock = asyncio.Lock()
+            self.inserted_keys: set[str] = set()
+            self.total_attempts = 0
+            self.total_inserts = 0
+            self.append_v2_request_record = self._append_v2_request_record
+
+        async def _append_v2_request_record(
+            self,
+            *,
+            request_id: str,
+            conversation_id: str,
+            workspace_id: str,
+            payload: dict,
+        ) -> bool:
+            key = str(payload.get("idempotencyKey") or "")
+            async with self._lock:
+                self.total_attempts += 1
+                if key in self.inserted_keys:
+                    return True
+                self.inserted_keys.add(key)
+                self.total_inserts += 1
+            return True
+
+    fake_db = _IdempotentFakeDB()
+    monkeypatch.setattr(persistence_v2, "get_database", AsyncMock(return_value=fake_db))
+    monkeypatch.setattr(
+        persistence_v2,
+        "get_or_create_conversation_id",
+        AsyncMock(return_value="conv-uuid-1"),
+    )
+
+    session.set("workspace_id", "ws")
+    payload = {
+        "requestId": "req-load-1",
+        "idempotencyKey": "idem-load-1",
+        "completionSummary": "done",
+    }
+
+    await asyncio.gather(
+        *[persistence_v2.persist_request_record(dict(payload), asset_symbol="") for _ in range(100)]
+    )
+
+    assert fake_db.total_attempts == 100
+    assert fake_db.total_inserts == 1
