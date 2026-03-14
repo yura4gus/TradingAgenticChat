@@ -60,6 +60,7 @@ References:
   - Spark decode failures now emitted as Prometheus-style counter logs.
   - PromQL alert pack documented for backend streaming SLO/incident detection.
   - Freshness/lag dashboard query pack added for topic-level SLO monitoring.
+  - End-to-end streaming release-readiness checklist added.
 - In progress:
   - Cursor and page-size tuning for high-volume message history endpoints.
   - Integration test coverage for linked-account ownership constraints and DB-backed reconnect.

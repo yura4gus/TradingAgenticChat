@@ -248,6 +248,10 @@ Prometheus alert rule examples:
 - `docs/STREAMING_ALERTS_PROMQL.md`
 - `docs/STREAMING_DASHBOARD_QUERIES.md`
 
+Pre-release gate checklist:
+
+- `docs/STREAMING_RELEASE_READINESS_CHECKLIST.md`
+
 ### Check Schema Registry Compatibility
 
 ```bash

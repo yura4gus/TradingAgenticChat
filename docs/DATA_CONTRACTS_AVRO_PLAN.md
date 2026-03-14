@@ -109,6 +109,7 @@ Security and reliability settings:
 - Freshness/lag gauges added:
   - `avro_publish_last_success_unixtime`
   - `avro_publish_event_lag_ms`
+- Release gate checklist added: `docs/STREAMING_RELEASE_READINESS_CHECKLIST.md`.
 
 ## Not done yet
 

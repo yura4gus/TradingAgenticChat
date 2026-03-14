@@ -184,6 +184,7 @@ Acceptance criteria:
 - [x] S1-E5-T15: Add Prometheus-style streaming counters (`/metrics`) and decode-failure metric output.
 - [x] S1-E5-T16: Add copy-paste PromQL alert rules pack for streaming reliability incidents.
 - [x] S1-E5-T17: Add dashboard query pack for freshness/lag/replay SLO monitoring.
+- [x] S1-E5-T18: Add final release-readiness checklist for streaming stack rollout.
 
 Acceptance criteria:
 - CI has green unit + integration + migration smoke suites.
