@@ -147,9 +147,15 @@ async def health_ready():
 
     # Check LLM provider availability
     try:
-        from llm.provider import create_provider
+        from llm.factory import create_llm_provider
 
-        provider = create_provider()
+        provider = create_llm_provider(
+            provider_name=os.environ.get("LLM_PROVIDER", "auto"),
+            anthropic_api_key=os.environ.get("ANTHROPIC_API_KEY", ""),
+            qwen_api_key=os.environ.get("QWEN_API_KEY", "not-needed"),
+            qwen_base_url=os.environ.get("QWEN_BASE_URL", ""),
+            qwen_model=os.environ.get("QWEN_MODEL", "qwen3:8b"),
+        )
         checks["llm"] = f"ok ({provider.name})"
     except Exception as e:
         checks["llm"] = f"error: {str(e)[:100]}"
