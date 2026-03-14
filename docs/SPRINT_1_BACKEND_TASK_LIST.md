@@ -116,7 +116,7 @@ Acceptance criteria:
 - [x] S1-E2-T08: Add tests for username generation and collision handling.
 - [x] S1-E2-T09: Implement `LinkedAccountRepository.upsert_link(user_id, provider, provider_account_id, claims)`.
 - [x] S1-E2-T10: On connect/auth refresh, upsert `telegram`/`x` linked accounts when claims include them.
-- [ ] S1-E2-T11: Add tests for linked-account upsert idempotency and provider uniqueness.
+- [x] S1-E2-T11: Add tests for linked-account upsert idempotency and provider uniqueness.
 
 Acceptance criteria:
 - First authenticated connect creates exactly one user, one workspace, one membership.
@@ -138,7 +138,7 @@ Acceptance criteria:
 - [x] S1-E3-T06: On emitted `request_record`, persist as `request_records` with idempotency.
 - [x] S1-E3-T07: Persist assistant/system/tool output messages and parts.
 - [x] S1-E3-T08: Update conversation denormalized fields (`last_message_at`, `message_count`) transactionally.
-- [ ] S1-E3-T09: Keep old `chat_history` write optional behind feature flag, default OFF.
+- [x] S1-E3-T09: Keep old `chat_history` write optional behind feature flag, default OFF.
 
 - [x] S1-E3-T10: Persist streaming lifecycle for assistant messages (`created` -> `streaming` -> `complete|error`).
 - [x] S1-E3-T11: Expose reconnect endpoint `GET /api/messages/{conversation_id}` from v2 tables.

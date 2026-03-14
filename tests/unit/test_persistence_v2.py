@@ -20,6 +20,7 @@ class _FakeDB:
         self.upsert_v2_request_state = AsyncMock(return_value="req-uuid-1")
         self.append_v2_request_record = AsyncMock(return_value=True)
         self.append_v2_llm_transaction = AsyncMock(return_value=True)
+        self.append_message = AsyncMock(return_value=True)
 
 
 @pytest.fixture(autouse=True)
@@ -121,3 +122,51 @@ async def test_stream_lifecycle_roundtrip(monkeypatch: pytest.MonkeyPatch):
     assert fake_db.append_v2_message.await_count == 1
     assert fake_db.append_v2_message_chunk.await_count == 1
     assert fake_db.finalize_v2_message.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_legacy_dual_write_default_off(monkeypatch: pytest.MonkeyPatch):
+    from chat import persistence_v2
+    from chat.feature_flags import flags
+
+    fake_db = _FakeDB()
+    monkeypatch.setattr(persistence_v2, "get_database", AsyncMock(return_value=fake_db))
+
+    session.set("workspace_id", "ws")
+    session.set("user_id", "user")
+    session.set("server_session_id", "sid-1")
+
+    flags.clear_overrides()
+    await persistence_v2.persist_user_message(
+        content="hello",
+        asset_symbol="ETH",
+        chat_id="chat-eth",
+        request_id="req-legacy-off",
+    )
+    assert fake_db.append_message.await_count == 0
+
+
+@pytest.mark.asyncio
+async def test_legacy_dual_write_enabled(monkeypatch: pytest.MonkeyPatch):
+    from chat import persistence_v2
+    from chat.feature_flags import flags
+
+    fake_db = _FakeDB()
+    monkeypatch.setattr(persistence_v2, "get_database", AsyncMock(return_value=fake_db))
+
+    session.set("workspace_id", "ws")
+    session.set("user_id", "user")
+    session.set("server_session_id", "sid-2")
+
+    flags.override("legacy_chat_history_dual_write", True)
+    try:
+        await persistence_v2.persist_user_message(
+            content="hello",
+            asset_symbol="ETH",
+            chat_id="chat-eth",
+            request_id="req-legacy-on",
+        )
+    finally:
+        flags.clear_overrides()
+
+    assert fake_db.append_message.await_count == 1

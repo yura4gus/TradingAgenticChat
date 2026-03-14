@@ -12,6 +12,7 @@ from chat.avro_publisher import (
     publish_request_state_changed,
 )
 from chat.database import get_database
+from chat.feature_flags import flags
 from logging_config import get_logger
 from runtime.session.adapter import session
 
@@ -128,6 +129,14 @@ async def persist_user_message(
             )
         except Exception:
             logger.debug("Failed to publish Avro message.created (user)", exc_info=True)
+
+    await _maybe_dual_write_legacy_history(
+        role="user",
+        content=content,
+        asset_symbol=asset_symbol,
+        request_id=request_id,
+        metadata={"source": "client_message", "v2_conversation_id": conversation_id},
+    )
 
 
 async def start_assistant_message_stream(*, request_id: str) -> str:
@@ -269,6 +278,14 @@ async def persist_assistant_message(*, content: str, request_id: str | None = No
             logger.debug(
                 "Failed to publish Avro message.created (assistant complete)", exc_info=True
             )
+
+    await _maybe_dual_write_legacy_history(
+        role="assistant",
+        content=content,
+        asset_symbol=symbol,
+        request_id=request_id,
+        metadata={"source": "message_bus", "v2_conversation_id": conversation_id},
+    )
 
 
 async def persist_llm_transaction(
@@ -423,3 +440,38 @@ async def persist_request_record(payload: dict[str, Any], *, asset_symbol: str) 
         )
     except Exception:
         logger.debug("Failed to publish Avro request.recorded", exc_info=True)
+
+
+async def _maybe_dual_write_legacy_history(
+    *,
+    role: str,
+    content: str,
+    asset_symbol: str,
+    request_id: str | None,
+    metadata: dict[str, Any],
+) -> None:
+    if not flags.is_enabled("legacy_chat_history_dual_write"):
+        return
+    db = await get_database()
+    if not db:
+        return
+
+    session_id = str(session.get("server_session_id") or "")
+    user_id = str(session.get("user_id") or "")
+    if not session_id or not user_id:
+        return
+
+    payload = dict(metadata or {})
+    if request_id:
+        payload["request_id"] = request_id
+    try:
+        await db.append_message(
+            session_id=session_id,
+            user_id=user_id,
+            asset=(asset_symbol or "").upper(),
+            role=role,
+            content=content,
+            metadata=payload,
+        )
+    except Exception:
+        logger.debug("Legacy chat_history dual-write failed", exc_info=True)

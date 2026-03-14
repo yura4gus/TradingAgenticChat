@@ -38,6 +38,7 @@ _DEFAULTS: dict[str, bool] = {
     "process_flow_v2": True,
     "whale_alerts": False,
     "debug_state_events": False,
+    "legacy_chat_history_dual_write": False,
 }
 
 

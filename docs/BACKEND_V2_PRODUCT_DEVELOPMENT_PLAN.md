@@ -46,6 +46,7 @@ References:
   - Alembic foundation and revisions `001..005`.
   - Greenfield identity bootstrap (`users/workspaces/workspace_members/user_linked_accounts`).
   - Write path persistence for user/assistant messages, request state, and request records.
+  - Legacy `chat_history` dual-write made optional behind feature flag (default OFF).
   - Assistant message lifecycle persistence (`created` -> `streaming` -> `complete|error`).
   - Reconnect API endpoint `GET /api/messages/{conversation_id}`.
   - Initial Avro v1 contracts bootstrapped under `schemas/avro/`.
@@ -61,6 +62,7 @@ References:
   - PromQL alert pack documented for backend streaming SLO/incident detection.
   - Freshness/lag dashboard query pack added for topic-level SLO monitoring.
   - End-to-end streaming release-readiness checklist added.
+  - Linked-account idempotency/ownership test coverage added.
 - In progress:
   - Cursor and page-size tuning for high-volume message history endpoints.
   - Integration test coverage for linked-account ownership constraints and DB-backed reconnect.
