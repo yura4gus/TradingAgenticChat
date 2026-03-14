@@ -84,7 +84,8 @@ async def fetch_onchain(
             from integrations.mcp_servers import MCPServerType
 
             result = await mcp._server(MCPServerType.ONCHAIN).call(
-                "get_onchain", {"asset": asset},
+                "get_onchain",
+                {"asset": asset},
             )
             if result and isinstance(result, dict) and "net_flow_exchanges_24h" in result:
                 logger.debug("Onchain data from MCP for %s", asset)

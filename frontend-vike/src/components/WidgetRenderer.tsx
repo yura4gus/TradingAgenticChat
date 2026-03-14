@@ -2,7 +2,7 @@ import React, { useRef, useEffect, useMemo } from "react";
 import DOMPurify from "dompurify";
 import { uuid } from "@/lib/uuid";
 import { useWidgetAction, type ActionHandler } from "@/hooks/useWidgetAction";
-import { useChatInteract } from "@chainlit/react-client";
+import { useChatInteract } from "@/lib/chat-client";
 
 interface WidgetRendererProps {
   /** Raw HTML string from Python widget renderer */
@@ -32,7 +32,7 @@ export function WidgetRenderer({ html, onAction, className = "" }: WidgetRendere
     containerRef: containerRef as React.RefObject<HTMLElement>,
     onAction,
     onCallback: (event) => {
-      // "callback" actions send a message back to the Chainlit agent
+      // "callback" actions send a message back to the backend agent
       const text = event.payload.message;
       if (!text) return;
       sendMessage(

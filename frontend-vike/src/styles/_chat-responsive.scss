@@ -1,0 +1,128 @@
+// Responsive overrides for chat
+// Phase 5: Extracted from chat.scss
+
+@use 'sass:color';
+@use 'colors' as *;
+@use 'vars' as *;
+@use 'text-size' as *;
+@use 'media-queries' as *;
+@use 'mixins' as *;
+
+@include media($tablet-s) {
+  .rx-chat {
+    --rx-chat-gutter: 10px;
+  }
+
+  .rx-chat__header {
+    padding: 8px var(--rx-chat-gutter);
+  }
+
+  .rx-chat__messages {
+    padding: 8px var(--rx-chat-gutter);
+    gap: 6px;
+  }
+
+  .rx-chat__messages--started {
+    padding-bottom: 14px;
+    scroll-padding-bottom: 14px;
+  }
+
+  .rx-request-trace {
+    padding: 5px 7px 7px;
+    border-radius: 9px;
+  }
+
+  .rx-request-trace__head {
+    margin-bottom: 2px;
+  }
+
+  .rx-request-trace__stages {
+    padding-left: 14px;
+    gap: 1px;
+  }
+
+  .rx-quick-actions {
+    padding: 4px var(--rx-chat-gutter);
+  }
+
+  .rx-execution-rail {
+    padding: 2px var(--rx-chat-gutter) 5px;
+    gap: 5px;
+  }
+
+  .rx-execution-rail__side {
+    gap: 4px;
+  }
+
+  .rx-execution-rail__btn,
+  .rx-execution-rail__axis {
+    padding: 3px 6px;
+  }
+
+  .rx-setup-tracker {
+    padding: 2px 0 5px;
+  }
+
+  .rx-pipeline-summary {
+    padding: 0 var(--rx-chat-gutter) 5px;
+  }
+
+  .rx-quick-actions__items {
+    gap: 5px;
+  }
+
+  .rx-quick-actions__btn {
+    padding: 4px 9px;
+  }
+
+  .rx-bubble--user .rx-bubble__content {
+    max-width: 90%;
+  }
+
+  .rx-markdown table {
+    @include text-s-regular;
+  }
+
+  .rx-markdown thead th,
+  .rx-markdown tbody td {
+    padding: $space-xs $space-sm;
+  }
+
+  .rx-input {
+    padding: 8px var(--rx-chat-gutter);
+  }
+
+  .rx-input__controls {
+    margin-bottom: 5px;
+  }
+
+  .rx-input__row {
+    padding: 6px 8px;
+    border-radius: 12px;
+  }
+
+  .rx-input__btn {
+    width: 32px;
+    height: 32px;
+  }
+
+  .rx-chat__settings-panel,
+  .rx-chat__billing-panel {
+    right: 0;
+    width: min(92vw, 380px);
+    max-height: min(68vh, 480px);
+  }
+
+  .rx-chat__billing-panel {
+    top: calc(100% + 12px);
+  }
+
+  .rx-chat__settings-row {
+    grid-template-columns: 100px 1fr;
+    gap: 8px;
+  }
+
+  .rx-chat__settings-value {
+    font-size: 12px;
+  }
+}

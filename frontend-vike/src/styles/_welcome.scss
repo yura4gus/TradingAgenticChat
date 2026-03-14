@@ -1,0 +1,72 @@
+// Welcome screen
+// Phase 5: Extracted from chat.scss
+
+@use 'sass:color';
+@use 'colors' as *;
+@use 'vars' as *;
+@use 'text-size' as *;
+@use 'mixins' as *;
+
+.rx-welcome {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: $space-lg;
+  padding: $space-xl;
+  position: relative;
+
+
+  &__logo {
+    font-size: 36px;
+    font-weight: 700;
+    color: $base-weak;
+    letter-spacing: -0.5px;
+
+    span {
+      color: $accent-primary;
+    }
+  }
+
+  &__title {
+    @include text-xl-medium;
+    color: $faint-weak-down;
+  }
+
+  &__subtitle {
+    font-size: 14px;
+    color: var(--rx-gray-text-secondary);
+    max-width: 360px;
+    line-height: 1.6;
+  }
+
+  &__suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $space-sm;
+    justify-content: center;
+    margin-top: $space-lg;
+  }
+
+  &__chip {
+    border: none;
+    border-radius: $radius-pill;
+    background: rgba($base-weak, 0.1);
+    padding: 10px $space-lg;
+    color: $base-weak;
+    @include text-m-regular;
+    font-family: $font-family;
+    transition: background $duration-fast, opacity $duration-fast, color $duration-fast;
+
+    &:hover {
+      background: var(--rx-hover-bg);
+      color: var(--rx-gray-text);
+    }
+
+    &:active {
+      transform: scale(0.97);
+    }
+  }
+}

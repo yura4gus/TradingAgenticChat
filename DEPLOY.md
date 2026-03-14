@@ -7,8 +7,8 @@ Vercel не поддерживает WebSocket-серверы и long-running Py
 
 ```
 ┌────────────────────┐          WebSocket/REST          ┌──────────────────────┐
-│   Vercel (Frontend) │  ──── VITE_CHAINLIT_URL ────▶   │  Railway (Backend)   │
-│   React + Vike      │                                  │  Chainlit + Python   │
+│   Vercel (Frontend) │  ──── VITE_SERVER_URL ────▶     │  Railway (Backend)   │
+│   React + Vite      │                                  │  FastAPI + Socket.IO │
 │   Static hosting    │                                  │  Docker container    │
 └────────────────────┘                                  └──────────────────────┘
 ```
@@ -37,7 +37,7 @@ railway link                    # привяжет к текущей дирек�
 ```
 LLM_PROVIDER=demo                         # для тестов без API ключей
 ANTHROPIC_API_KEY=sk-ant-...              # если хочешь Claude
-CHAINLIT_AUTH_SECRET=any-random-string-32
+CORS_ALLOWED_ORIGINS=https://your-app.vercel.app
 FINANCIAL_LAYER_URL=http://localhost:8001  # заглушки, не используются
 MARKET_DATA_URL=http://localhost:8002
 ONCHAIN_DATA_URL=http://localhost:8003
@@ -82,7 +82,7 @@ https://ratexai-backend-production-xxxx.up.railway.app
 В Vercel Dashboard → Project → **Settings → Environment Variables**:
 
 ```
-VITE_CHAINLIT_URL = https://ratexai-backend-production-xxxx.up.railway.app
+VITE_SERVER_URL = https://ratexai-backend-production-xxxx.up.railway.app
 ```
 
 > Замени на реальный URL бэкенда из шага 1.5
@@ -92,11 +92,6 @@ VITE_CHAINLIT_URL = https://ratexai-backend-production-xxxx.up.railway.app
 1. Установит npm-зависимости
 2. Запустит `npm run build`
 3. Задеплоит `dist/` как статику с SPA-routing
-
-Vercel даст URL вида:
-```
-https://trading-agentic-chat.vercel.app
-```
 
 ---
 
@@ -110,17 +105,17 @@ https://trading-agentic-chat.vercel.app
 ### Troubleshooting
 
 **WebSocket не подключается:**
-- Проверь `VITE_CHAINLIT_URL` в Vercel (должен быть с `https://`)
+- Проверь `VITE_SERVER_URL` в Vercel (должен быть с `https://`)
 - Проверь что Railway сервис запущен (Railway Dashboard → Deployments)
-- Проверь CORS: `.chainlit/config.toml` → `allow_origins = ["*"]`
+- Проверь `CORS_ALLOWED_ORIGINS` в Railway — должен содержать домен Vercel
 
 **Бэкенд падает при старте:**
 - Railway → Deployments → View Logs
-- Частая проблема: отсутствует `CHAINLIT_AUTH_SECRET`
+- Убедись, что Dockerfile запускает `uvicorn app:sio_app`
 
 **"Waiting for agent..." бесконечно:**
-- Бэкенд ещё стартует (Chainlit ~10-15 сек cold start)
-- Или `VITE_CHAINLIT_URL` указывает не туда
+- Бэкенд ещё стартует (~5-10 сек cold start)
+- Или `VITE_SERVER_URL` указывает не туда
 
 ---
 
@@ -128,10 +123,13 @@ https://trading-agentic-chat.vercel.app
 
 ```bash
 # Terminal 1: Backend
-chainlit run app.py -w
+uvicorn app:sio_app --host 0.0.0.0 --port 8000 --reload
 
 # Terminal 2: Frontend (с proxy на localhost:8000)
 cd frontend-vike && npm run dev
+
+# Или одной командой:
+make dev-all
 ```
 
 Открой http://localhost:5175 — Vite proxy автоматически проксирует `/ws` и `/api`.

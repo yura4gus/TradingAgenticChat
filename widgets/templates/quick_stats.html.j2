@@ -1,0 +1,38 @@
+{#- Quick Stats widget — token overview at a glance.
+
+Context variables:
+  card    — QuickStatsCard model instance
+  styles  — bool, whether to include CSS
+-#}
+{% set change_variant = "buy" if card.change_24h_pct >= 0 else "sell" %}
+{% set header = {
+  "icon": "\u26a1",
+  "title": "QUICK STATS",
+  "asset": card.asset,
+  "badge": card.change_24h_pct|format_pct,
+  "badge_variant": change_variant,
+  "subtitle": ""
+} %}
+{% set kv_items = [
+  ("Volume 24h", card.volume_24h|format_usd),
+  ("Market Cap", card.market_cap|format_usd),
+  ("ATH", card.ath|format_usd ~ " (" ~ card.ath_change_pct|format_pct ~ ")"),
+  ("Rank", "#" ~ card.rank),
+  ("Supply", "{:,.0f}".format(card.circulating_supply)),
+  ("FDV", card.fdv|format_usd)
+] %}
+{% set body %}
+<div style="text-align:center;margin-bottom:var(--rx-spacing-md)">
+  <div style="font-size:var(--rx-font-size-2xl);font-weight:var(--rx-font-weight-bold);font-family:var(--rx-font-mono)">{{ card.price|format_usd_full }}</div>
+  <div style="color:var(--rx-color-{{ change_variant }})">{{ card.change_24h_pct|format_pct }} (24h)</div>
+</div>
+<div class="rx-kv-grid rx-kv-grid--cols-3">
+  {% for label, value in kv_items %}
+  <div class="rx-kv-grid__item">
+    <span class="rx-kv-grid__label">{{ label }}</span>
+    <span class="rx-kv-grid__value">{{ value }}</span>
+  </div>
+  {% endfor %}
+</div>
+{% endset %}
+{% include "widget_card.html.j2" with context %}

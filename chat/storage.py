@@ -69,6 +69,22 @@ class StorageBackend(ABC):
     async def cleanup_user(self, user_id: str) -> None:
         """Remove all ephemeral data for a disconnected user."""
 
+    # -- distributed locks -------------------------------------------------
+
+    async def acquire_lock(
+        self, key: str, ttl_seconds: int = 30
+    ) -> str | None:
+        """Attempt to acquire a distributed lock. Returns lock_id on success, None on failure.
+
+        Override in backends that support distributed locking (e.g. Redis SETNX).
+        In-memory backend always succeeds (single-instance only).
+        """
+        return "memory-lock"
+
+    async def release_lock(self, key: str, lock_id: str) -> bool:
+        """Release a distributed lock. Returns True if released successfully."""
+        return True
+
     # -- lifecycle ---------------------------------------------------------
 
     async def close(self) -> None:
@@ -249,6 +265,41 @@ class RedisBackend(StorageBackend):
 
         logger.info("Redis backend: cleaned up ephemeral data for user %s", user_id)
 
+    # -- distributed locks (SETNX pattern) --------------------------------
+
+    def _lock_key(self, key: str) -> str:
+        return f"chat:lock:{key}"
+
+    async def acquire_lock(
+        self, key: str, ttl_seconds: int = 30
+    ) -> str | None:
+        """Acquire a distributed lock using Redis SETNX.
+
+        Returns a unique lock_id on success, None if the lock is already held.
+        The lock auto-expires after ``ttl_seconds`` to prevent deadlocks.
+        """
+        import uuid as _uuid
+
+        lock_id = _uuid.uuid4().hex
+        acquired = await self._redis.set(
+            self._lock_key(key), lock_id, nx=True, ex=ttl_seconds
+        )
+        if acquired:
+            return lock_id
+        return None
+
+    async def release_lock(self, key: str, lock_id: str) -> bool:
+        """Release a lock only if we still own it (compare-and-delete)."""
+        lua_script = """
+        if redis.call("get", KEYS[1]) == ARGV[1] then
+            return redis.call("del", KEYS[1])
+        else
+            return 0
+        end
+        """
+        result = await self._redis.eval(lua_script, 1, self._lock_key(key), lock_id)
+        return bool(result)
+
     # -- lifecycle ---------------------------------------------------------
 
     async def close(self) -> None:
@@ -270,7 +321,7 @@ def create_backend() -> StorageBackend:
     """Create the appropriate storage backend based on environment.
 
     If ``REDIS_URL`` is set → ``RedisBackend``
-    Otherwise → ``MemoryBackend``
+    Otherwise → ``MemoryBackend`` (with production warning)
     """
     redis_url = os.environ.get("REDIS_URL", "").strip()
 
@@ -278,5 +329,13 @@ def create_backend() -> StorageBackend:
         logger.info("Using Redis storage backend")
         return RedisBackend(redis_url)
 
-    logger.info("Using in-memory storage backend (set REDIS_URL for Redis)")
+    env = os.environ.get("ENV", os.environ.get("NODE_ENV", "development")).strip().lower()
+    if env in ("production", "prod", "staging"):
+        logger.warning(
+            "In-memory storage backend in %s mode — data will be lost on restart. "
+            "Set REDIS_URL for persistent, multi-instance storage.",
+            env,
+        )
+    else:
+        logger.info("Using in-memory storage backend (set REDIS_URL for Redis)")
     return MemoryBackend()

@@ -1,3 +1,5 @@
+import { DEFAULT_ASSET } from "@/lib/constants";
+
 interface WelcomeScreenProps {
   onSuggestion: (text: string) => void;
   onAction: (command: string, label?: string) => void;
@@ -8,14 +10,15 @@ interface WelcomeScreenProps {
  * WelcomeScreen — shown when the chat is empty.
  * Displays quick-start suggestion chips.
  */
-export function WelcomeScreen({ onSuggestion, onAction, activeToken = "ETH" }: WelcomeScreenProps) {
+export function WelcomeScreen({ onSuggestion, onAction, activeToken = DEFAULT_ASSET }: WelcomeScreenProps) {
   const token = activeToken.toUpperCase();
   const suggestions = [
-    { label: `Build ${token} Dashboard`, command: "dashboard" },
-    { label: `Analyze ${token} on 4H`, command: "analyze" },
-    { label: `Market Mood for ${token}`, command: "market mood" },
-    { label: `Trend Setup for ${token}`, command: "plan" },
-    { label: `Check Whales for ${token}`, command: "show whales" },
+    { label: `${token} Dashboard`, command: "dashboard" },
+    { label: `Analyze ${token}`, command: "analyze" },
+    { label: `Market Mood`, command: "market mood" },
+    { label: `Trade Plan for ${token}`, command: "plan" },
+    { label: `Whale Activity`, command: "show whales" },
+    { label: `Trade Ideas`, command: "ideas" },
   ];
 
   return (

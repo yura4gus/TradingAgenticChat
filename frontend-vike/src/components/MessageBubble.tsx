@@ -3,7 +3,8 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import { WidgetRenderer } from "./WidgetRenderer";
-import type { IAction } from "@chainlit/react-client";
+import { ErrorBoundary } from "./ErrorBoundary";
+import type { IAction } from "@/lib/chat-client";
 
 interface MessageBubbleProps {
   message: {
@@ -110,11 +111,11 @@ export function MessageBubble({
       {/* Message content */}
       <div className="rx-bubble__content">
         {/* 1. Widget from CustomElement */}
-        {widgetHtml && <WidgetRenderer html={widgetHtml} />}
+        {widgetHtml && <ErrorBoundary><WidgetRenderer html={widgetHtml} /></ErrorBoundary>}
 
         {/* 2. Widget HTML in output */}
         {!widgetHtml && isOutputHtml && (
-          <WidgetRenderer html={message.output} />
+          <ErrorBoundary><WidgetRenderer html={message.output} /></ErrorBoundary>
         )}
 
         {/* 3. Markdown/text output (show alongside widget if message has both) */}

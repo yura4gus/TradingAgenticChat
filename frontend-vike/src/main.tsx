@@ -1,6 +1,10 @@
+import { initSentry } from "@/lib/sentry";
+
+initSentry();
+
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { ChainlitProvider } from "@/lib/ChainlitProvider";
+import { ChatProvider } from "@/lib/ChatProvider";
 import { ChatView } from "@/components/ChatView";
 import "@/styles/global.scss";
 import "@/styles/chat.scss";
@@ -12,15 +16,15 @@ import "@/styles/onboarding.scss";
  * Application entry point.
  *
  * Renders the chat UI inside #root.
- * ChainlitProvider sets up RecoilRoot + ChainlitContext so the whole
+ * ChatProvider sets up RecoilRoot + ChatContext so the whole
  * tree can use useChatSession / useChatMessages / useChatInteract.
  */
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <ChainlitProvider>
+    <ChatProvider>
       <div className="rx-app">
         <ChatView />
       </div>
-    </ChainlitProvider>
+    </ChatProvider>
   </React.StrictMode>,
 );

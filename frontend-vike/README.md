@@ -1,6 +1,6 @@
-# RateXAI Trading Chat — Custom Vike React Frontend
+# RateXAI Trading Chat — Custom React Frontend
 
-Полностью кастомный React-фронтенд чата на базе **Vike** (file-system routing) + **@chainlit/react-client** (WebSocket к Chainlit). Шаблон для встраивания в легаси-фронтенд RateXAI.
+Полностью кастомный React-фронтенд чата на базе **Vite** + собственного **Socket.IO клиента** (`chat-client.ts`). Шаблон для встраивания в легаси-фронтенд RateXAI.
 
 ## Архитектура
 
@@ -9,7 +9,7 @@ frontend-vike/
 ├── src/
 │   ├── pages/                  # Vike file-system routing
 │   │   ├── +config.ts          # SPA mode (ssr: false)
-│   │   ├── +Layout.tsx         # Root layout (ChainlitProvider)
+│   │   ├── +Layout.tsx         # Root layout (ChatProvider)
 │   │   ├── +Head.tsx           # <head> meta + fonts
 │   │   ├── index/+Page.tsx     # / → redirect to /chat
 │   │   └── chat/+Page.tsx      # /chat → ChatView
@@ -23,68 +23,58 @@ frontend-vike/
 │   ├── hooks/
 │   │   └── useWidgetAction.ts  # data-action click handler
 │   ├── lib/
-│   │   ├── ChainlitProvider.tsx# RecoilRoot + ChainlitContext setup
+│   │   ├── chat-client.ts      # Socket.IO client, Recoil atoms, hooks, ChatAPI
+│   │   ├── ChatProvider.tsx    # RecoilRoot + ChatContext setup
 │   │   └── embed.tsx           # Embeddable mount() for legacy apps
 │   └── styles/
-│       ├── global.css          # CSS tokens + reset
-│       ├── chat.css            # Chat layout styles
-│       └── widgets.css         # Widget-specific styles
-├── vite.config.ts              # Vite + Vike config (dev proxy, embed build)
+│       ├── global.scss         # CSS tokens + reset
+│       ├── chat.scss           # Chat layout styles
+│       └── widgets.scss        # Widget-specific styles
+├── vite.config.ts              # Vite config (dev proxy, chunk splitting, embed build)
 ├── tsconfig.json
 ├── package.json
 └── index.html
 ```
 
+### Chat Client (`chat-client.ts`)
+
+Собственная реализация, заменяющая `@chainlit/react-client`:
+
+- **Socket.IO подключение** — `socket.io-client` с WebSocket транспортом
+- **Recoil атомы** — `messagesState`, `elementState`, `actionState`, `loadingState`, etc.
+- **React хуки** — `useChatSession`, `useChatMessages`, `useChatInteract`, `useChatData`
+- **ChatAPI** — HTTP клиент для REST-эндпоинтов (`/project/action`, `/project/settings`)
+- **Типы** — `IAction`, `IStep`, `IAsk`, `IMessageElement`, `ISession`
+
 ## Быстрый старт (dev)
 
 ```bash
-# 1. Запустить Chainlit backend
+# 1. Запустить FastAPI backend
 cd /path/to/TradingAgenticChat
-chainlit run app.py -w
+uvicorn app:sio_app --host 0.0.0.0 --port 8000 --reload
 
-# 2. Запустить Vike frontend
+# 2. Запустить Vite frontend
 cd frontend-vike
 npm install
 npm run dev
 # → http://localhost:5175/chat
 ```
 
-> Если вы уже находитесь в `frontend-vike`, **не выполняйте** `cd frontend-vike` повторно.
 > Быстрая альтернатива из корня репозитория:
 >
 > ```bash
-> npm --prefix frontend-vike install
-> npm --prefix frontend-vike run dev
+> make dev-all    # запускает backend + frontend одной командой
 > ```
 
-Vite dev-сервер проксирует `/ws` и `/api` на `localhost:8000` (Chainlit).
-
-## Troubleshooting локального запуска
-
-### `npm ERR! ETARGET ... @chainlit/react-client@^0.5.0`
-
-Это означает, что у вас локально старая версия `package.json`.
-
-1. Убедитесь, что в `frontend-vike/package.json` указан `"@chainlit/react-client": "latest"`.
-2. Подтяните свежие изменения из репозитория (`git pull`).
-3. Переустановите зависимости:
-
-```bash
-rm -rf frontend-vike/node_modules frontend-vike/package-lock.json
-npm --prefix frontend-vike install
-```
-
-### `sh: vite: command not found`
-
-Обычно это следствие неуспешного `npm install`. После успешной установки зависимостей команда `npm run dev` будет находить `vite` из локального `node_modules/.bin`.
+Vite dev-сервер проксирует `/ws` и `/api` на `localhost:8000` (FastAPI).
 
 ## Сборка
 
-### SPA (для деплоя рядом с Chainlit или standalone)
+### SPA (для деплоя рядом с бэкендом или standalone)
 
 ```bash
 npm run build
-# → dist/client/  (статика)
+# → dist/  (статика)
 ```
 
 ### Embed-бандл (для встраивания в легаси RateXAI)
@@ -108,7 +98,7 @@ npm run build:embed
 <script src="/static/ratexai-chat.umd.js"></script>
 <script>
   const unmount = RateXAIChat.mount('#ratexai-chat', {
-    chainlitUrl: 'https://api.ratexai.com',
+    serverUrl: 'https://api.ratexai.com',
     height: '100%',
     theme: {
       '--rx-color-primary': '#ff6600',
@@ -116,11 +106,9 @@ npm run build:embed
     },
     onExecute: (payload) => {
       console.log('Trade execute:', payload);
-      // Перенаправить в финансовый слой легаси-приложения
     },
     onNavigate: (payload) => {
       console.log('Navigate:', payload);
-      // Открыть страницу актива в легаси-роутере
     },
   });
 
@@ -136,7 +124,7 @@ import { RateXAIChatWidget } from '@ratexai/trading-chat-ui/embed';
 function TradingPage() {
   return (
     <RateXAIChatWidget
-      chainlitUrl="https://api.ratexai.com"
+      serverUrl="https://api.ratexai.com"
       height="calc(100vh - 64px)"
       onExecute={(payload) => executeTrade(payload)}
       onNavigate={(payload) => router.push(`/asset/${payload.asset}`)}
@@ -149,7 +137,7 @@ function TradingPage() {
 
 ### Тема (CSS-переменные)
 
-Все цвета, шрифты и отступы определены как CSS custom properties в `global.css`.
+Все цвета, шрифты и отступы определены как CSS custom properties в `global.scss`.
 Полный список переменных соответствует `widgets/html/tokens.py` в бэкенде.
 
 ```css
@@ -158,7 +146,7 @@ function TradingPage() {
   --rx-color-primary: #58a6ff;
   --rx-color-buy: #3fb950;
   --rx-color-sell: #f85149;
-  /* ... см. src/styles/global.css */
+  /* ... см. src/styles/global.scss */
 }
 ```
 
@@ -174,115 +162,59 @@ function TradingPage() {
 | `toggle`   | Развернуть/свернуть секцию      | `{ target }`           |
 | `external` | Открыть внешнюю ссылку          | `{ url }`              |
 
-В embed-режиме `execute` и `navigate` пробрасываются через `CustomEvent`:
+## Деплой
 
-```js
-window.addEventListener('ratexai:execute', (e) => {
-  console.log(e.detail); // { planId: "..." }
-});
-```
-
-### Добавление новых страниц
-
-Vike использует file-system routing. Чтобы добавить страницу:
-
-```
-src/pages/
-  portfolio/
-    +Page.tsx    ← /portfolio
-  settings/
-    +Page.tsx    ← /settings
-```
-
-## Деплой на Vercel
-
-### Быстрый старт (CLI)
+### Vercel (frontend)
 
 ```bash
-# 1. Установить Vercel CLI
-npm i -g vercel
-
-# 2. Из директории frontend-vike:
 cd frontend-vike
 vercel
-
-# Vercel автоматически определит:
-#   Framework:        Vite
-#   Build Command:    npm run build
-#   Output Directory: dist/client
 ```
 
-### Через GitHub (автодеплой)
+**Environment Variables:**
 
-1. Подключить репозиторий в [Vercel Dashboard](https://vercel.com/new)
-2. **Root Directory** → `frontend-vike`
-3. **Framework Preset** → Vite
-4. **Environment Variables** → добавить:
-
-| Variable               | Value                                      | Описание                                |
-|------------------------|--------------------------------------------|-----------------------------------------|
-| `VITE_CHAINLIT_URL`    | `https://your-chainlit-backend.example.com`| URL бэкенда (WebSocket + REST)          |
-| `CHAINLIT_BACKEND_URL` | `your-chainlit-backend.example.com`        | Хост без протокола (для rewrites)       |
-
-5. Deploy!
-
-### Что происходит при деплое
-
-```
-vercel.json конфигурирует:
-├── Build: npm run build → dist/client/ (SPA статика)
-├── Rewrites:
-│   ├── /api/*       → proxy к CHAINLIT_BACKEND_URL  (REST)
-│   ├── /project/*   → proxy к CHAINLIT_BACKEND_URL  (config)
-│   └── /*           → /index.html                   (SPA fallback)
-├── Headers:
-│   ├── X-Frame-Options: SAMEORIGIN
-│   └── Cache-Control: immutable (для /assets/)
-└── Env: VITE_CHAINLIT_URL → baked в JS bundle при сборке
-```
+| Variable | Value | Описание |
+|---|---|---|
+| `VITE_SERVER_URL` | `https://your-backend.example.com` | URL бэкенда (WebSocket + REST) |
 
 ### WebSocket подключение
 
-Vercel rewrites **не поддерживают WebSocket**. `@chainlit/react-client` подключается напрямую к `VITE_CHAINLIT_URL` для WebSocket — это правильное поведение.
+Vercel rewrites не поддерживают WebSocket. Фронтенд подключается напрямую к `VITE_SERVER_URL` для WebSocket.
 
-Для этого на Chainlit-бэкенде должен быть разрешён CORS:
-
-```toml
-# .chainlit/config.toml
-[project]
-allow_origins = ["https://your-app.vercel.app"]
-```
-
-Для тестов можно использовать `allow_origins = ["*"]`.
-
-### Где деплоить Chainlit-бэкенд
-
-Chainlit — это WebSocket-сервер на Python. Варианты:
-
-| Платформа       | Подходит?  | Примечание                         |
-|-----------------|------------|------------------------------------|
-| Railway         | Отлично    | WebSocket из коробки               |
-| Render          | Отлично    | Бесплатный tier, WS поддержка      |
-| Fly.io          | Отлично    | Глобальный edge, WS нативно        |
-| AWS EC2 / ECS   | Отлично    | Полный контроль                    |
-| Vercel          | Нет        | Serverless, нет persistent WS      |
-
-### Пример: Railway деплой бэкенда
+На FastAPI-бэкенде должен быть разрешён CORS:
 
 ```bash
-# В корне TradingAgenticChat:
-railway init
-railway up
-# → получить URL: https://tradingchat-xxx.up.railway.app
-# → вставить в Vercel env: VITE_CHAINLIT_URL и CHAINLIT_BACKEND_URL
+export CORS_ALLOWED_ORIGINS="https://your-app.vercel.app"
 ```
 
 ## Зависимости
 
 | Пакет                      | Назначение                              |
 |----------------------------|-----------------------------------------|
-| `@chainlit/react-client`   | WS-клиент к Chainlit (hooks + state)    |
+| `socket.io-client`         | WebSocket-подключение к бэкенду         |
 | `react` / `react-dom`      | UI-фреймворк                            |
-| `recoil`                   | State management (peer dep react-client) |
-| `vike` / `vike-react`      | File-system routing + SPA/SSR           |
+| `recoil`                   | State management (Recoil atoms)         |
+| `react-markdown`           | Markdown-рендеринг в чате               |
+| `dompurify`                | HTML-санитизация виджетов               |
 | `vite`                     | Bundler                                 |
+
+## Socket.IO протокол
+
+### Backend → Frontend events
+
+| Event | Payload | Описание |
+|---|---|---|
+| `new_message` | `{ id, content, author, type, createdAt, elements }` | Новое сообщение |
+| `element` | `{ id, type, name, display, props }` | Элемент (виджет) |
+| `action` | `{ id, name, label, forId, payload }` | Кнопка действия |
+| `task_start` | — | Начало обработки (показать loader) |
+| `task_end` | — | Конец обработки (скрыть loader) |
+
+### Frontend → Backend events
+
+| Event | Payload | Описание |
+|---|---|---|
+| `connection_successful` | — | Подтверждение подключения (триггерит `on_chat_start`) |
+| `client_message` | `{ message: { content, id, name, type } }` | Сообщение пользователя |
+| `stop` | — | Остановить текущую задачу |
+| `clear_session` | — | Сбросить сессию |

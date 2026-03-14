@@ -39,7 +39,7 @@ def render_idea_card_html(data: IdeaData, include_styles: bool = True) -> str:
         asset=data.asset,
         badge=f"{data.side.upper()} | {data.timeframe}",
         badge_variant=side_variant,
-        subtitle=f"Conf: {data.confidence}%",
+        subtitle=f"{data.timeframe}",
     )
 
     # Entry / SL / TP

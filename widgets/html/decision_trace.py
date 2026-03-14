@@ -42,7 +42,7 @@ def render_decision_trace_html(data: DecisionTraceData, include_styles: bool = T
         icon="🔍",
         title="DECISION TRACE",
         asset=data.asset,
-        badge=f"Conf: {data.confidence}%",
+        badge=data.decision.upper(),
         badge_variant="info",
     )
 

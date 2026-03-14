@@ -1,234 +1,644 @@
 # RateXAI Trading Chat
 
-AI-powered trading control plane built on Chainlit. Provides agentic crypto trading analysis, trade plan generation, and execution through a conversational chat interface with rich HTML widget cards.
+AI-powered trading control plane built on FastAPI + Socket.IO. Provides agentic crypto trading analysis, trade plan generation, and execution through a conversational chat interface with rich HTML widget cards.
 
-**Version:** 0.3.0
+**Version:** 0.6.0
 
-## Architecture
+---
 
-```
-┌──────────────────────────────────────────────────────────┐
-│                      Chat Layer                           │
-│   (analysis, plans, confirms, monitoring, HTML widgets)   │
-│                                                           │
-│   Chainlit UI  ←→  Agent Personas  ←→  Templates          │
-│                ←→  LLM Providers (Claude / Qwen / Demo)   │
-└──────────────┬───────────────────────┬───────────────────┘
-               │                       │
-               ▼                       ▼
-┌──────────────────────┐   ┌───────────────────────────┐
-│   Financial Layer    │   │      MCP Context Bus      │
-│  (execution +        │   │  (unified data from all   │
-│   accounting)        │   │   providers)              │
-│                      │   │                           │
-│  Orders, Balances,   │   │  Technical, On-chain,     │
-│  PnL, Positions      │   │  News, Portfolio,         │
-│                      │   │  Execution State          │
-└──────────────────────┘   └───────────────────────────┘
-```
-
-### Chat Layer Modules
-
-The chat orchestration layer (`app.py` + `chat/` package) is split into focused modules:
-
-| Module | Responsibility |
-|---|---|
-| `app.py` | Thin bootstrap: Chainlit lifecycle hooks, chat profiles, message routing |
-| `chat/session_state.py` | Global state: known assets, singletons, save/restore per-coin context, profile management |
-| `chat/handlers.py` | All business-logic handlers: dashboard, analyze, trade plan, feed, NLP, widget dispatch |
-| `chat/actions.py` | All `@cl.action_callback` handlers: confirm/cancel, position management, template executor |
-
-### V7.0 Core Flow
+## System Architecture
 
 ```
-Select Token → Auto-Widgets Dashboard → Setup Card → Confirm → Execute
+┌──────────────────────────────────────────────────────────────────────────┐
+│                          FRONTEND (React + TypeScript)                    │
+│  frontend-vike/src/                                                      │
+│  ┌──────────────┐  ┌──────────────┐  ┌───────────┐  ┌────────────────┐ │
+│  │  Components   │  │    Hooks     │  │    Lib    │  │     Types      │ │
+│  │  ChatView     │  │ useProcessFlow│ │chat-client│  │ runtime.ts     │ │
+│  │  ProcessFlow  │  │ useRuntime   │  │chat-atoms │  │ process.ts     │ │
+│  │  RecordCard   │  │ useWidget    │  │chat-api   │  │ record.ts      │ │
+│  │  WidgetRender │  │ useBilling   │  │chat-helpers│ │ chat.ts        │ │
+│  │  17+ more     │  │ 10+ hooks   │  │           │  │                │ │
+│  └──────┬────────┘  └─────────────┘  └─────┬─────┘  └────────────────┘ │
+│         │              Socket.IO           │                             │
+└─────────┼──────────────────────────────────┼─────────────────────────────┘
+          │           WebSocket              │
+┌─────────┼──────────────────────────────────┼─────────────────────────────┐
+│         ▼       BACKEND (Python)           ▼                             │
+│  ┌──────────────────────────────────────────────┐                        │
+│  │             app.py (entry point)              │                        │
+│  │       FastAPI + Socket.IO bootstrap           │                        │
+│  └────────────────────┬─────────────────────────┘                        │
+│                       │                                                   │
+│  ┌────────────────────▼─────────────────────────────────────────────┐    │
+│  │                     APPLICATION LAYER (chat/)                     │    │
+│  │  command_router → intent_router → services/* → handlers           │    │
+│  │  message_bus │ billing │ actions/* │ setup_manager │ help         │    │
+│  │  process_step │ source_tracker │ outcome_builder │ request_record │    │
+│  └────────┬─────────────────┬───────────────────┬───────────────────┘    │
+│           │                 │                   │                         │
+│  ┌────────▼──────┐  ┌──────▼────────┐  ┌───────▼──────────┐            │
+│  │  WORKFLOWS    │  │  ACTIVITIES   │  │    RUNTIME        │            │
+│  │  dashboard    │  │  market_data  │  │  session/state    │            │
+│  │  analysis     │  │  whale_data   │  │  session/adapter  │            │
+│  │  trade_plan   │  │  risk_data    │  │  session/models   │            │
+│  │  rebalance    │  │  llm_summary  │  │  requests/context │            │
+│  │  compare      │  │  process_flow │  │  events/store     │            │
+│  └────────┬──────┘  │  trade_setup  │  │  contracts/guards │            │
+│           │         └───────┬───────┘  └───────┬───────────┘            │
+│           │                 │                   │                         │
+│  ┌────────▼─────────────────▼───────────────────▼───────────────────┐   │
+│  │                        DOMAIN LAYER                               │   │
+│  │  agents/       │  models/      │  widgets/    │  mcp_bus/         │   │
+│  │  5 personas    │  Pydantic     │  contracts   │  orchestrator     │   │
+│  │  planner       │  user_profile │  builders    │  8 providers      │   │
+│  │  orchestrator  │  trade_plan   │  30 HTML     │                   │   │
+│  │                │  position     │  renderers   │                   │   │
+│  └────────────────┴──────────────┴──────────────┴────────────────────┘   │
+│                                                                          │
+│  ┌──────────────────────────────────────────────────────────────────┐    │
+│  │                    INFRASTRUCTURE LAYER                           │    │
+│  │  llm/          │ credits/     │ execution/     │ integrations/   │    │
+│  │  Claude/Qwen   │ CreditMgr   │ FinancialLayer │ Graphiti/MCP    │    │
+│  │  Demo fallback │ Tiers        │ Orders API     │ KB/RLM          │    │
+│  └──────────────────────────────────────────────────────────────────┘    │
+│                                                                          │
+│  ┌──────────────────────────────────────────────────────────────────┐    │
+│  │                    SDK / LIBRARY                                  │    │
+│  │  trading_chat/                                                    │    │
+│  │  TradingChatClient │ TradingChatConfig │ Public types             │    │
+│  └──────────────────────────────────────────────────────────────────┘    │
+└──────────────────────────────────────────────────────────────────────────┘
 ```
 
-## Features
+---
 
-- **5 Agent Personas** — Scalper, Day Trader, Swing, Researcher, Institutional — each with specialized horizons, timeframes, and trading rules
-- **5-Screen Smart Onboarding** — Risk profile, trading style, goals, risk management defaults — auto-generates full working config
-- **20+ HTML Widget Types** — Market Mood, Whale Tracker, Token On-chain, Narrative Pulse, Portfolio Analysis, BTC Analysis, Setup Card, Position Status, Trade Receipt, Risk Warning, Compare, Decision Trace, Idea Card, Orders Status, and more
-- **Multi-LLM Provider System** — Claude (production), Qwen/Ollama (free/testing), Demo (no API) with automatic fallback
-- **Credit Economy** — Tiered monetization with free daily credits, deposit bonuses, and Pro/Elite subscriptions
-- **Use Case Templates** — Natural language triggers mapped to structured widget+action flows
-- **Library Package** — Embeddable `trading_chat` client for platform integration
-- **Phase 4 Integrations** — Graphiti episodic memory, Knowledge Base, 5 MCP server types, RLM
-- **Mock Scenarios** — Full demo data for all widget types, no external services required
-- **RateXAI Design System v1.0** — Unified visual tokens (colors, typography, breakpoints) synced across SCSS, Python backend, and TypeScript
-- **Structured Logging** — JSON/text log format with configurable level via `LOG_LEVEL` and `LOG_FORMAT` env vars
-- **CI/CD Pipeline** — GitHub Actions for lint + tests on Python 3.11/3.12
-- **Production Docker** — Multi-stage build, non-root user, health check
+## Key Process Flows
+
+### Request Lifecycle (left → right)
+
+Every user request follows the same pipeline — from input to widgets to process history:
+
+```
+ User Input        Intent           Route            Handler           Workflow
+ ──────────►    ──────────►     ──────────►      ──────────►       ──────────►
+│            │  │            │  │            │   │             │   │             │
+│  "plan ETH"│  │ intent_    │  │ command_   │   │ handler_    │   │ workflow_   │
+│  (text or  │──│ router     │──│ router     │───│ span()      │───│ span()      │
+│  hot action│  │ resolve()  │  │ Route table│   │ request_id  │   │ trace_id    │
+│  or widget │  │            │  │ billing    │   │ kind, asset │   │ steps       │
+│  callback) │  │ "trade_    │  │ run_billed │   │             │   │             │
+│            │  │  plan"     │  │ 5 credits  │   │             │   │             │
+ ────────────    ────────────    ────────────     ─────────────     ─────────────
+                                                                         │
+ ◄──────────────────────────────────────────────────────────────────────-┘
+                                                                         │
+     Process Flow              Activities              Widgets           │
+    ──────────►             ──────────►            ──────────►           │
+   │             │         │             │        │             │        │
+   │ process_    │         │ MCP fetch   │        │ HTML render │        │
+   │ flow()      │◄────────│ LLM summary │◄───────│ send_widget │◄───────
+   │ step()      │         │ store setup │        │ WidgetCard  │
+   │ complete()  │         │ build confirm│       │ to frontend │
+   │ finish()    │         │             │        │             │
+   │             │         │             │        │             │
+    ─────────────           ─────────────          ─────────────
+         │
+         ▼
+    Completion
+   ──────────►
+  │             │
+  │ emit done   │    Frontend renders:
+  │ request_    │    1. Widget cards
+  │   record    │    2. AI summary message
+  │ outcome     │    3. Process history block (steps / sources / duration / cost)
+  │ lifecycle   │    4. Done state (green checkmark, no live indicator)
+  │   complete  │
+  │             │
+   ─────────────
+```
+
+### Process Flow State Machine (top → bottom)
+
+```
+                    ┌──────────────────────┐
+                    │   process_flow()     │
+                    │   context manager    │
+                    └──────────┬───────────┘
+                               │ creates FlowEmitter + SourceTracker
+                               ▼
+                    ┌──────────────────────┐
+                    │   flow.step("id")    │──► emit process_step(active)
+                    │   begin active step  │    → frontend shows "→ Fetching data"
+                    └──────────┬───────────┘
+                               │ work happens (MCP fetch, LLM call, etc.)
+                               ▼
+                    ┌──────────────────────┐
+                    │  flow.complete("id") │──► emit process_step(completed)
+                    │  + widget_type       │    → frontend shows "✓ Data fetched"
+                    └──────────┬───────────┘    → SourceTracker records call
+                               │
+                    ┌──────────▼───────────┐
+                    │  flow.step("next")   │──► next active step
+                    │  ... repeat ...      │
+                    └──────────┬───────────┘
+                               │
+                    ┌──────────▼───────────┐
+                    │    flow.finish()     │
+                    │                      │──► 1. emit process_step(done, isTerminal=true)
+                    │  summary + outcome   │    2. emit request_record (persist history)
+                    │                      │    3. complete_request_lifecycle (cleanup)
+                    └──────────────────────┘
+                               │
+              ┌────────────────┼──────────────────┐
+              ▼                ▼                   ▼
+     ProcessFlowCard    RequestRecordCard    Lifecycle cleanup
+     (done state)       (steps, sources,    (active_request=None,
+                        duration, cost,      compact state events)
+                        outcome)
+```
+
+### Frontend Rendering Pipeline (bottom → top)
+
+```
+                    ┌──────────────────────────────────────────┐
+                    │              USER SEES                     │
+                    │                                            │
+                    │  ┌─────────────────────────────────────┐  │
+                    │  │         Widget Cards                 │  │
+                    │  │  SETUP_CARD  CONFIRM  MARKET_MOOD   │  │
+                    │  └─────────────────────────────────────┘  │
+                    │  ┌─────────────────────────────────────┐  │
+                    │  │         AI Summary                   │  │
+                    │  │  "ETH bullish setup: long at $3,200" │  │
+                    │  └─────────────────────────────────────┘  │
+                    │  ┌─────────────────────────────────────┐  │
+                    │  │      Process History Block           │  │
+                    │  │  ✓ Snapshot loaded                   │  │
+                    │  │  ✓ Trade plan generated              │  │
+                    │  │  ✓ Setup card built                  │  │
+                    │  │  3 steps · 2 sources · 1.2s · 5 cr  │  │
+                    │  └─────────────────────────────────────┘  │
+                    └────────────────────┬─────────────────────┘
+                                         │ renders
+                    ┌────────────────────▼─────────────────────┐
+                    │           COMPONENT TREE                  │
+                    │                                            │
+                    │  ChatView                                  │
+                    │   ├─ MessageBubble (widget or text)       │
+                    │   │   └─ WidgetRenderer (HTML injection)  │
+                    │   ├─ ProcessFlowCard (active or done)     │
+                    │   │   └─ OR RequestRecordCard (completed) │
+                    │   └─ Action buttons (if pending)          │
+                    └────────────────────┬─────────────────────┘
+                                         │ derives from
+                    ┌────────────────────▼─────────────────────┐
+                    │           STATE HOOKS                      │
+                    │                                            │
+                    │  useProcessFlow   → ProcessFlowState       │
+                    │  useRequestRecords → RequestRecordPayload  │
+                    │  useRuntimeState  → RuntimeState            │
+                    │  useBillingState  → CreditsState            │
+                    └────────────────────┬─────────────────────┘
+                                         │ folds from
+                    ┌────────────────────▼─────────────────────┐
+                    │        STATE EVENT EXTRACTION              │
+                    │                                            │
+                    │  collectStateEvents()                      │
+                    │    parse __RX_STATE__ prefixed messages    │
+                    │    → process_step, request_record,         │
+                    │      credits_state, setup_state, etc.      │
+                    │                                            │
+                    │  flattenMessages()                         │
+                    │    → FlatMessage[] (text + widgetHtml)     │
+                    └────────────────────┬─────────────────────┘
+                                         │ receives from
+                    ┌────────────────────▼─────────────────────┐
+                    │         RECOIL ATOMS                       │
+                    │                                            │
+                    │  messagesState ← new_message events        │
+                    │  elementState  ← element events             │
+                    │  actionState   ← action events              │
+                    │  loadingState  ← task_start/task_end        │
+                    └────────────────────┬─────────────────────┘
+                                         │ populated by
+                    ┌────────────────────▼─────────────────────┐
+                    │       SOCKET.IO (WebSocket)                │
+                    │                                            │
+                    │  Backend emits:                             │
+                    │  • new_message  (text, widgets, state)     │
+                    │  • element      (HTML widget cards)         │
+                    │  • action       (ask_action buttons)        │
+                    │  • task_start / task_end                    │
+                    └──────────────────────────────────────────┘
+```
+
+### Message Bus: Backend → Frontend Transport
+
+```
+ Handler / Workflow code                   MessageBus                    Frontend
+ ─────────────────────                     ──────────                    ────────
+                                                │
+ bus.send_message("text")          ──►     emit("new_message")    ──►  MessageBubble (text)
+                                                │
+ bus.send_widget(html, type, asset)──►     emit("element")        ──►  WidgetRenderer (HTML)
+                                                │
+ bus.send_state(payload)           ──►     emit("new_message")    ──►  __RX_STATE__:JSON
+                                           (prefixed output)            → collectStateEvents()
+                                                │                       → useProcessFlow
+                                                │                       → useRuntimeState
+                                                │
+ bus.ask_action("prompt", actions) ──►     emit("action")         ──►  Action buttons
+                                                │
+ emit_process_step_event(flow)     ──►     send_state({           ──►  ProcessFlowCard
+                                           event:"process_step",        (live step indicator)
+                                           requestId, steps,
+                                           overallStatus, ...})
+                                                │
+ emit_request_record(flow, tracker)──►     send_state({           ──►  RequestRecordCard
+                                           event:"request_record",      (completion summary)
+                                           steps, sources,
+                                           cost, outcome, ...})
+```
+
+### Billing Flow (left → right → back)
+
+```
+ User command        Can afford?          Run handler         Charge credits
+ ──────────►       ──────────►          ──────────►         ──────────►
+│            │    │             │       │             │     │             │
+│ "plan ETH" │    │ensure_can_  │       │ operation() │     │charge_task()│
+│            │───►│run(profile, │──yes──│             │────►│             │
+│ route:     │    │ "trade_plan"│       │ handler runs│     │ deduct 5 cr │
+│ is_free=   │    │)            │       │ widgets sent│     │ update_     │
+│ False      │    │             │       │             │     │   profile   │
+│            │    │ check       │       │             │     │ emit credits│
+│            │    │ deposit +   │       │             │     │ write ledger│
+│            │    │ credits     │       │             │     │             │
+ ────────────      ─────────────         ─────────────       ─────────────
+                        │ no
+                        ▼
+                 bus.send_message(
+                   "Insufficient credits")
+```
+
+---
 
 ## Project Structure
 
 ```
 TradingAgenticChat/
-├── app.py                      # Chainlit bootstrap (lifecycle, profiles, routing)
-├── logging_config.py           # Structured logging setup (JSON/text, LOG_LEVEL)
-├── Dockerfile                  # Multi-stage production build (non-root, health check)
-├── Makefile                    # Dev commands: lint, test, check, fix, run, dev-all
-├── pyproject.toml              # Project config & dependencies
-├── .env.example                # Environment variable template
-├── chainlit.md                 # Chainlit welcome markdown
-├── .chainlit/config.toml       # Chainlit UI configuration
-├── .github/workflows/ci.yml   # GitHub Actions CI (lint + test, Python 3.11/3.12)
 │
-├── chat/                       # Chat orchestration package
-│   ├── __init__.py
-│   ├── session_state.py        # Global state, save/restore context, profile
-│   ├── handlers.py             # Widget/template handlers (dashboard, analyze, etc.)
-│   └── actions.py              # @cl.action_callback handlers + template executor
+├── app.py                          # Entry point — FastAPI + Socket.IO bootstrap
+├── logging_config.py               # Structured JSON/text logging
+├── pyproject.toml                  # Project config, deps, coverage
+├── Makefile                        # Dev commands: lint, test, run, dev-all
+├── Dockerfile                      # Multi-stage production build
 │
-├── agents/                     # Trading agent personas
-│   ├── base.py                 # BaseAgent ABC with LLM integration
-│   ├── factory.py              # Agent factory (style → persona mapping)
-│   ├── scalper_agent.py        # Scalper (2h–24h horizon)
-│   ├── day_trader_agent.py     # Day Trader (1–7d horizon)
-│   ├── swing_agent.py          # Swing Trader (1–4w horizon)
-│   ├── researcher_agent.py     # Researcher (analysis-only)
-│   ├── institutional_agent.py  # Institutional (3–12mo horizon)
-│   ├── trade_plan_agent.py     # Trade plan generation helpers
-│   └── position_agent.py       # Live position evaluation
+│   ╔══════════════════════════════════════════════════════════════╗
+│   ║                     RUNTIME LAYER                           ║
+│   ╚══════════════════════════════════════════════════════════════╝
 │
-├── models/                     # Pydantic data models
-│   ├── user_profile.py         # UserProfile, RiskConfig, AnalysisConfig
-│   ├── trade_plan.py           # TradePlan, EntryOrder, TakeProfitLevel
-│   ├── position.py             # Position, OrderState, ExecutionStatus
-│   ├── asset.py                # Asset (symbol, chain, pair)
-│   └── widgets.py              # All widget card models (20+ types)
+├── runtime/                        # Core runtime — single source of truth
+│   ├── contracts.py                #   EventEnvelope, CommandEnvelope, RequestMeta
+│   ├── guards.py                   #   Binding/terminal/idempotency invariants
+│   ├── types.py                    #   Public type re-exports
+│   ├── session/
+│   │   ├── adapter.py              #   SessionAdapter ABC, InMemorySessionAdapter
+│   │   ├── state.py                #   State management, profile CRUD, coin context
+│   │   ├── models.py               #   CoinSession, ContextSession dataclasses
+│   │   └── bindings.py             #   TypedSession — 40+ typed properties
+│   ├── requests/
+│   │   └── context.py              #   handler_span, workflow_span, HandlerContext
+│   └── events/
+│       ├── event_store.py          #   EventStore ABC, MemoryEventStore
+│       ├── read_models.py          #   ContextReadModel, ReadModelStore
+│       └── gateway.py              #   FastAPI V2 REST API gateway
 │
-├── onboarding/                 # Smart onboarding system
-│   ├── flow.py                 # 5-screen interactive onboarding
-│   └── auto_config.py          # Auto-config generator from inputs
+│   ╔══════════════════════════════════════════════════════════════╗
+│   ║                   APPLICATION LAYER                         ║
+│   ╚══════════════════════════════════════════════════════════════╝
 │
-├── llm/                        # LLM provider system
-│   ├── provider.py             # BaseLLMProvider ABC
-│   └── factory.py              # Provider factory (auto/claude/qwen/demo)
+├── chat/                           # Chat orchestration (thin application layer)
+│   ├── command_router.py           #   Declarative Route table → handler dispatch
+│   ├── command_dispatchers.py      #   Inline dispatchers (help, settings, credits)
+│   ├── intent_router.py            #   NLP intent resolution (explicit + context)
+│   ├── message_bus.py              #   Socket.IO emit layer
+│   ├── billing.py                  #   Billing events, credit deduction, idempotency
+│   ├── setup_manager.py            #   Trade setup lifecycle state machine
+│   ├── action_registry.py          #   Action dispatch registry
+│   ├── help.py                     #   COMMAND_CATALOG — single source of truth for commands
+│   ├── process_step.py             #   ProcessStep/ProcessFlow — runtime step tracking
+│   ├── source_tracker.py           #   SourceTracker — per-request data provenance
+│   ├── outcome_builder.py          #   Deterministic outcome summaries (no LLM)
+│   ├── request_record.py           #   RequestRecord — completion metadata
+│   ├── request_lifecycle.py        #   Request state machine (accepted → done/failed)
+│   ├── feature_flags.py            #   Feature flags (env vars + Redis layering)
+│   ├── task_queue.py               #   Async task queue (bounded concurrency for LLM/exec)
+│   ├── process_vocabulary.py       #   Human-readable step labels
+│   ├── actions/                    #   Action handlers (navigation, setup, position, trace)
+│   ├── handlers/
+│   │   ├── state_emitters.py       #   emit_process_step, emit_request_record, send_widget
+│   │   ├── hydration.py            #   Pipeline hydration + restore
+│   │   ├── domain.py               #   Re-export shim + TEMPLATE_HANDLERS registry
+│   │   └── constants.py            #   Stage labels, progress maps
+│   └── services/                   #   Business-logic handlers (7 service files)
+│       ├── dashboard_service.py    #     handle_dashboard
+│       ├── analysis_service.py     #     handle_analyze, handle_compare, handle_snapshot
+│       ├── trade_service.py        #     handle_trade_plan, handle_trade_ideas, handle_daily_alpha
+│       ├── market_service.py       #     handle_sentiment, handle_whale_tracker, handle_btc_analysis
+│       ├── portfolio_service.py    #     handle_portfolio_analysis, handle_rebalance, handle_risk
+│       ├── orders_service.py       #     handle_orders_status, handle_decision_trace
+│       └── summary_service.py      #     handle_natural_language, handle_status, handle_global_feed
 │
-├── credits/                    # Credit economy
-│   └── manager.py              # CreditManager, costs, tiers, access
+├── workflows/                      # Multi-step orchestration
+│   ├── dashboard_workflow.py       #   Progressive dashboard widget streaming (8 steps)
+│   ├── analysis_workflow.py        #   Snapshot building + quick research
+│   ├── trade_plan_workflow.py      #   Trade plan with agent + setup storage
+│   ├── rebalance_workflow.py       #   Portfolio rebalance suggestions
+│   └── compare_workflow.py         #   Side-by-side asset comparison
 │
-├── context/                    # Context snapshot system
-│   ├── snapshot.py             # ContextSnapshot builder
-│   └── providers/              # Data source providers
-│       ├── technical.py        # TA indicators, levels, trend
-│       ├── onchain.py          # Whale data, supply distribution
-│       ├── news.py             # Headlines, sentiment
-│       ├── portfolio.py        # Balances, exposure, risk budget
-│       └── execution.py        # Active orders, positions
+├── activities/                     # Atomic operations (fetch, transform, store)
+│   ├── process_flow.py             #   FlowEmitter context manager (process UX V2)
+│   ├── market_data.py              #   7 fetch functions (mood, indicators, levels…)
+│   ├── whale_data.py               #   fetch_whale_tracker, fetch_token_onchain
+│   ├── risk_data.py                #   fetch_risk_warning
+│   ├── llm_summary.py              #   LLM fallback + summary generation
+│   ├── trade_setup.py              #   build_confirm_data, store_trade_setup
+│   ├── session_updates.py          #   store_snapshot, ensure_snapshot
+│   └── widget_assembly.py          #   Pipeline widget assembly + finalize
 │
-├── mcp_bus/                    # MCP Context Bus (renamed to avoid collision with `mcp` pip package)
-│   └── orchestrator.py         # Widget data aggregation
+│   ╔══════════════════════════════════════════════════════════════╗
+│   ║                     DOMAIN LAYER                            ║
+│   ╚══════════════════════════════════════════════════════════════╝
 │
-├── mock/                       # Mock scenario data
-│   └── scenarios.py            # Demo data for all widget types
+├── agents/                         # AI agent personas
+│   ├── base.py                     #   BaseAgent ABC with LLM integration
+│   ├── factory.py                  #   Agent factory (style → persona)
+│   ├── contracts.py                #   AgentResult, PipelineRun, WidgetJob
+│   ├── planner.py                  #   Pipeline planner
+│   ├── orchestrator.py             #   Multi-agent pipeline orchestrator
+│   ├── scalper_agent.py            #   Scalper (2h–24h)
+│   ├── day_trader_agent.py         #   Day Trader (1–7d)
+│   ├── swing_agent.py              #   Swing (1–4w)
+│   ├── researcher_agent.py         #   Researcher (analysis-only)
+│   ├── institutional_agent.py      #   Institutional (3–12mo)
+│   ├── trade_plan_agent.py         #   Trade plan generation helpers
+│   └── position_agent.py           #   Live position evaluation
 │
-├── widgets/                    # Widget renderers
-│   ├── onboarding_widget.py    # Onboarding summary (markdown)
-│   ├── snapshot_widget.py      # Context snapshot (markdown)
-│   ├── *_widget.py             # Legacy markdown renderers
-│   └── html/                   # HTML widget renderers (V7.0)
-│       ├── __init__.py         # All HTML renderer exports
-│       ├── base.py             # Base card structure + RX CSS
-│       ├── actions.py          # WidgetAction system (HTML buttons)
-│       ├── setup_card.py       # Trade setup card
-│       ├── confirm.py          # Confirm execution dialog
-│       ├── position_status.py  # Live position status
-│       ├── trade_receipt.py    # Execution receipt
-│       ├── market_mood.py      # Sentiment gauge
-│       ├── whale_tracker.py    # Whale flows + transactions
-│       ├── token_onchain.py    # Token safety analysis
-│       ├── quick_stats.py      # Price/volume/cap stats
-│       ├── flow_pressure.py    # Buy/sell pressure bars
-│       ├── levels.py           # Support/resistance ladder
-│       ├── indicators.py       # Technical indicator signals
-│       ├── narrative_pulse.py  # Sector catalysts + movers
-│       ├── portfolio_analysis.py  # Holdings + risk
-│       ├── btc_analysis.py     # Comprehensive BTC report
-│       ├── profile_update.py   # User profile display
-│       ├── risk_warning.py     # Position risk alerts
-│       ├── compare.py          # Side-by-side asset comparison
-│       ├── decision_trace.py   # Agent decision audit trail
-│       ├── idea_card.py        # AI trade idea card
-│       ├── orders_status.py    # Active orders table
-│       ├── news_event.py       # News/on-chain events
-│       └── tokens.py           # RX design token variables
+├── models/                         # Pydantic data models
+│   ├── user_profile.py             #   UserProfile, RiskConfig, AnalysisConfig
+│   ├── trade_plan.py               #   TradePlan, EntryOrder, TakeProfitLevel
+│   ├── position.py                 #   Position, OrderState, ExecutionStatus
+│   ├── asset.py                    #   Asset (symbol, chain, pair)
+│   ├── widgets.py                  #   All widget card models (20+ types)
+│   └── context.py                  #   ContextSnapshot
 │
-├── templates/                  # Use case template system
-│   └── registry.py             # Template matching & registry
+├── widgets/                        # Widget system
+│   ├── contracts/registry.py       #   WidgetSpec registry (30 types)
+│   ├── builders/widget_builder.py  #   build_widget, build_widget_batch
+│   ├── renderers/                  #   Renderer exports
+│   ├── html/                       #   30 HTML renderers (RX design system)
+│   │   ├── base.py                 #     Base card structure (CardHeader, WidgetCard)
+│   │   ├── actions.py              #     WidgetAction button system (5 action types)
+│   │   ├── tokens.py               #     Design tokens (colors, fonts)
+│   │   ├── styles.py               #     Shared CSS generation
+│   │   └── *.py                    #     market_mood, setup_card, snapshot, …
+│   └── templates/                  #   Jinja2 template engine (replacing f-string HTML)
+│       ├── __init__.py             #     Template env, filters (format_usd, format_pct)
+│       ├── widget_card.html.j2     #     Base widget card layout
+│       └── quick_stats.html.j2     #     Quick stats widget (migration example)
 │
-├── execution/                  # Financial layer interface
-│   └── financial_layer.py      # Order execution client
+├── mcp_bus/                        # MCP Context Bus — market data aggregation
+│   ├── orchestrator.py             #   MCPOrchestrator (unified data API)
+│   ├── http_pool.py                #   Shared httpx connection pool singleton
+│   ├── market_data.py              #   Market data provider
+│   ├── technical_provider.py       #   TA indicators
+│   ├── onchain_provider.py         #   On-chain data
+│   ├── sentiment_provider.py       #   Sentiment data
+│   ├── composite_provider.py       #   Multi-source aggregator
+│   └── price_fetcher.py            #   Price API client
 │
-├── integrations/               # Phase 4 integrations
-│   ├── base.py                 # BaseIntegration ABC
-│   ├── graphiti.py             # Graphiti episodic memory
-│   ├── knowledge_base.py       # Knowledge base service
-│   ├── mcp_servers.py          # 5 MCP server types
-│   └── rlm.py                  # RLM integration
+│   ╔══════════════════════════════════════════════════════════════╗
+│   ║                 INFRASTRUCTURE LAYER                        ║
+│   ╚══════════════════════════════════════════════════════════════╝
 │
-├── trading_chat/               # Library package (embeddable client)
-│   ├── __init__.py             # Public API exports
-│   ├── client.py               # TradingChatClient
-│   ├── config.py               # TradingChatConfig
-│   └── types.py                # Re-exported types
+├── llm/                            # LLM provider system
+│   ├── provider.py                 #   BaseLLMProvider ABC
+│   ├── factory.py                  #   Provider factory (auto/claude/qwen/demo)
+│   └── research.py                 #   LLM research helpers + widget schemas
 │
-├── frontend-vike/              # Frontend (ACTIVE) — Vike SSR + React + Chainlit client
-│   ├── src/components/         # ChatView, Sidebar, TokenTabs, MessageBubble, etc.
-│   ├── src/design-system.ts    # RateXAI Design System v1.0 (TypeScript single source of truth)
-│   ├── src/styles/             # SCSS: _colors, _vars, _text-size, _media-queries, _mixins
-│   ├── src/styles/onboarding.scss  # Legacy onboarding styles (5 partials)
-│   └── vercel.json             # Vercel deployment config
+├── credits/                        # Credit economy
+│   └── manager.py                  #   CreditManager, costs, tiers, access
 │
-├── frontend/                   # Frontend (LEGACY) — original Chainlit React client
+├── execution/                      # Financial layer interface
+│   └── financial_layer.py          #   Order execution client
 │
-└── tests/                      # Test suite (311 passed, 5 skipped)
-    ├── test_smoke.py           # Module import + singleton smoke tests
-    ├── test_agents.py
-    ├── test_auto_config.py
-    ├── test_credits.py
-    ├── test_html_widgets.py
-    ├── test_integrations.py
-    ├── test_library.py
-    ├── test_llm_provider.py
-    ├── test_mock_scenarios.py
-    ├── test_position.py
-    ├── test_session_lifecycle.py  # Per-coin session save/restore
-    ├── test_snapshot.py
-    ├── test_templates.py
-    ├── test_trade_plan.py
-    ├── test_v7_widgets.py
-    ├── test_widget_rendering.py   # Widget HTML structure validation
-    └── test_widgets.py
+├── integrations/                   # External service integrations
+│   ├── graphiti.py                 #   Graphiti episodic memory
+│   ├── knowledge_base.py           #   Knowledge base service
+│   ├── mcp_servers.py              #   5 MCP server types
+│   ├── rlm.py                      #   RLM integration
+│   └── resilience.py               #   Retry/circuit breaker helpers
+│
+├── context/                        # Context snapshot system
+│   └── snapshot.py                 #   ContextSnapshot builder + providers
+│
+├── onboarding/                     # Smart onboarding
+│   ├── flow.py                     #   5-screen interactive onboarding
+│   └── auto_config.py              #   Auto-config from user inputs
+│
+├── templates/                      # Use case template system
+│   └── registry.py                 #   25 templates, NL trigger matching
+│
+├── mock/                           # Demo data
+│   └── scenarios.py                #   Mock data for all widget types
+│
+│   ╔══════════════════════════════════════════════════════════════╗
+│   ║                   SDK / LIBRARY                             ║
+│   ╚══════════════════════════════════════════════════════════════╝
+│
+├── trading_chat/                   # Embeddable library package
+│   ├── __init__.py                 #   Public API (TradingChatClient + all types)
+│   ├── client.py                   #   TradingChatClient
+│   ├── config.py                   #   TradingChatConfig
+│   └── types.py                    #   Public type re-exports
+│
+│   ╔══════════════════════════════════════════════════════════════╗
+│   ║                     FRONTEND                                ║
+│   ╚══════════════════════════════════════════════════════════════╝
+│
+├── frontend-vike/                  # React + TypeScript + Socket.IO
+│   ├── src/
+│   │   ├── components/             #   17+ React components
+│   │   │   ├── ChatView.tsx        #     Main chat UI orchestrator
+│   │   │   ├── MessageBubble.tsx   #     Message rendering (text/widget)
+│   │   │   ├── WidgetRenderer.tsx  #     HTML widget injection + action dispatch
+│   │   │   ├── ProcessFlowCard.tsx #     V2 process flow (active/done/failed)
+│   │   │   ├── RequestRecordCard.tsx#    Completed request history card
+│   │   │   ├── WelcomeScreen.tsx   #     Quick-start suggestions
+│   │   │   ├── HotCommands.tsx     #     Command bar above input
+│   │   │   ├── TokenTabs.tsx       #     Multi-coin tab switcher
+│   │   │   └── ...                 #     Sidebar, Settings, Billing, etc.
+│   │   ├── hooks/                  #   10+ custom hooks
+│   │   │   ├── useProcessFlow.ts   #     V2 process step reducer
+│   │   │   ├── useRequestRecords.ts#     Completed request metadata
+│   │   │   ├── useRuntimeState.ts  #     Unified backend state derivation
+│   │   │   ├── useWidgetAction.ts  #     Widget button click handler
+│   │   │   ├── useBillingState.ts  #     Credits & billing events
+│   │   │   └── ...
+│   │   ├── lib/                    #   Chat client infrastructure
+│   │   │   ├── chat-client.ts      #     Socket.IO connection + event handling
+│   │   │   ├── chat-api.ts         #     ChatAPI class
+│   │   │   ├── chat-atoms.ts       #     Recoil atoms
+│   │   │   ├── chat-helpers.ts     #     Message flattening + state extraction
+│   │   │   └── hooks/              #     useChatSession, useChatMessages, …
+│   │   ├── types/
+│   │   │   ├── process.ts          #     ProcessFlowState, ProcessStepPayload
+│   │   │   ├── record.ts           #     RequestRecordPayload, SourceRecord
+│   │   │   ├── runtime.ts          #     RuntimeState, all state event types
+│   │   │   └── chat.ts             #     IAction, IStep, IAsk, FlatMessage
+│   │   ├── styles/                 #     SCSS: RateXAI design system tokens
+│   │   └── pages/                  #     Vike page routes
+│   └── vite.config.ts              #   Vite config (proxy, chunks, embed)
+│
+│   ╔══════════════════════════════════════════════════════════════╗
+│   ║                     TESTS & CI                              ║
+│   ╚══════════════════════════════════════════════════════════════╝
+│
+├── tests/
+│   ├── unit/                       #   40+ unit test files
+│   ├── integration/                #   16+ integration test files
+│   └── load/                       #   Load testing (Locust + k6 config)
+│
+├── .github/workflows/ci.yml       # GitHub Actions (Python 3.11/3.12)
+├── .gitlab-ci.yml                 # GitLab CI: lint, test, mypy, codecov, deploy, widget
+└── docs/                           # Architecture, runbooks, development guides
 ```
+
+## Layer Responsibilities
+
+| Layer | Package | Role |
+|---|---|---|
+| **Runtime** | `runtime/` | Session, state, contracts, guards, events, observability — single source of truth |
+| **Application** | `chat/` | Command routing, intent resolution, billing, message bus, process tracking — thin dispatch layer |
+| **Workflows** | `workflows/` | Multi-step orchestration (dashboard, analysis, trade plan, rebalance, compare) |
+| **Activities** | `activities/` | Atomic operations (fetch data, generate summary, process flow, store setup) |
+| **Domain** | `agents/`, `models/`, `widgets/`, `mcp_bus/` | Business logic, data models, UI rendering, data aggregation |
+| **Infra** | `llm/`, `credits/`, `execution/`, `integrations/` | External services, LLM providers, financial layer |
+| **SDK** | `trading_chat/` | Embeddable library with public client + types |
+| **Frontend** | `frontend-vike/` | React 18 + TypeScript + Socket.IO + Recoil |
+
+---
+
+## Chat Commands
+
+| Command | Cost | Description |
+|---|---|---|
+| `dashboard` | Free | Auto-widget overview for selected token |
+| `analyze` | 5 cr | Technical analysis with key levels and scenarios |
+| `market mood` | 1 cr | Sentiment and momentum pulse |
+| `plan` | 5 cr | AI trade plan with entry/SL/TP |
+| `show whales` | 2 cr | Whale flows and notable transactions |
+| `ideas` | 1 cr | AI-generated trade ideas |
+| `orders` | Free | Active orders with fill status |
+| `risk` | Free | Risk warnings and exposure checks |
+| `today's alpha` | 2 cr | Curated trade setups for today |
+| `compare` | 2 cr | Side-by-side asset comparison |
+| `feed` | Free | Global market and on-chain events |
+| `audit` | Free | Decision trace and reasoning factors |
+| `status` | Free | Open positions and position state |
+| `snapshot` | 5 cr | Raw full context snapshot |
+| `is TOKEN safe` | 3 cr | On-chain safety deep dive |
+| `help` | Free | Command catalog |
+
+## Agent Personas
+
+| Persona | Horizon | Timeframes | Style |
+|---|---|---|---|
+| **Scalper** | 2h–24h | 1m, 5m, 15m | Tight stops (1 ATR) |
+| **Day Trader** | 1–7 days | 15m, 1h, 4h | Intraday structure |
+| **Swing** | 1–4 weeks | 4h, 1d, 1w | Trend following |
+| **Researcher** | Analysis-only | 1d, 1w, 1M | Deep research |
+| **Institutional** | 3–12 months | 1d, 1w, 1M | Macro thesis |
+
+## Widget System
+
+30 HTML widget types rendered via RX design system. Key categories:
+
+- **Dashboard**: QUICK_STATS, FLOW_PRESSURE, MARKET_MOOD, LEVELS, INDICATORS, WHALE_TRACKER
+- **Analysis**: TOKEN_ONCHAIN, NARRATIVE_PULSE, PORTFOLIO_ANALYSIS, BTC_ANALYSIS, COMPARE, NEWS_EVENT
+- **Trade**: SETUP_CARD, CONFIRM, TRADE_RECEIPT, POSITION_STATUS, ORDERS_STATUS, RISK_WARNING, DECISION_TRACE, IDEA_CARD
+
+## Observability
+
+All handlers and workflows emit structured traces via `handler_span` / `workflow_span`:
+
+```
+request_id → handler_span("trade_plan", asset, params)
+  ├── trace_id, sid, asset_symbol, request_kind
+  ├── entry log + exit log with elapsed_ms
+  └── HandlerContext available inside span
+```
+
+Coverage: **44 handler_span** usages across 7 services, **16 workflow_span** across 5 workflows.
+
+## Process UX V2
+
+Every request generates a **ProcessFlow** with typed steps:
+
+```
+process_flow(request_id, kind, asset) → FlowEmitter
+  ├── step("snapshot") → complete("snapshot", widget_type="QUICK_STATS")
+  ├── step("analyzing") → complete("analyzing", widget_type="MARKET_MOOD")
+  ├── finish(summary, outcome) → emit request_record + cleanup
+  └── SourceTracker records all data calls (provider, latency, tokens)
+```
+
+Frontend renders:
+- **Active**: live step indicator with `→` arrow and `✓` completed steps
+- **Done**: collapsed history with steps / sources / duration / cost
+- **RequestRecordCard**: expandable completion card with full audit trail
+
+## Environment Variables
+
+| Variable | Description | Default |
+|---|---|---|
+| `LLM_PROVIDER` | Provider: `auto`/`claude`/`qwen`/`demo` | `auto` |
+| `ANTHROPIC_API_KEY` | Claude API key | — |
+| `QWEN_BASE_URL` | Qwen endpoint | `http://localhost:11434/v1` |
+| `LOG_LEVEL` | Logging level | `INFO` |
+| `LOG_FORMAT` | `text` or `json` | `text` |
+| `CORS_ALLOWED_ORIGINS` | Comma-separated origins | `localhost:5175,3000,8000` |
+| `REDIS_URL` | Redis for session persistence | — (in-memory) |
+| `DATABASE_URL` | PostgreSQL for profiles | — (in-memory) |
+| `FF_*` | Feature flags (e.g. `FF_LIVE_EXECUTION=true`) | See `chat/feature_flags.py` |
+| `TASK_QUEUE_LLM_CONCURRENCY` | Max concurrent LLM calls | `3` |
+| `TASK_QUEUE_EXEC_CONCURRENCY` | Max concurrent trade executions | `2` |
+
+All services have stub/demo implementations — the app runs fully without external services.
 
 ## Tech Stack
 
 | Component | Technology |
 |---|---|
 | Runtime | Python 3.11+ |
-| Chat UI | Chainlit 2.9+ (payload-based Actions API) |
-| Frontend | Vike SSR + React 18 + TypeScript 5 + SCSS |
+| Backend | FastAPI + python-socketio (ASGI) |
+| Frontend | React 18 + TypeScript 5 + Recoil + Socket.IO + SCSS |
 | Design System | RateXAI v1.0 (Work Sans, `#901dea` accent, dark terminal) |
-| LLM (production) | Anthropic Claude (via `anthropic` SDK) |
-| LLM (free/testing) | Qwen via Ollama/vLLM/Together (OpenAI-compatible) |
-| LLM (offline) | Demo mode — rule-based plans, no API required |
+| LLM | Claude (production) / Qwen (free) / Demo (offline) |
 | Data Models | Pydantic 2.0+ |
-| HTTP Client | httpx |
-| Linting | Ruff |
-| Testing | pytest + pytest-asyncio (311 tests) |
-| CI/CD | GitHub Actions (Python 3.11 + 3.12 matrix) |
+| Templates | Jinja2 (widget HTML rendering, replacing f-strings) |
+| Linting | Ruff + mypy (gradual type checking) |
+| Testing | pytest + pytest-asyncio (57 test files, 66% coverage min) |
+| Load Testing | Locust (HTTP + action endpoints) |
+| CI/CD | GitLab CI (lint, test, mypy, codecov, deploy staging/prod, widget) |
 | Container | Docker multi-stage (python:3.11-slim, non-root) |
 | Deploy | Railway (backend) + Vercel (frontend) |
 
 ## Quick Start
 
 ```bash
-# Clone the repository
-git clone <repo-url>
-cd TradingAgenticChat
-
 # Install with dev dependencies
 make dev           # or: pip install -e ".[dev]"
 
@@ -240,364 +650,35 @@ cp .env.example .env
 make check         # lint + tests
 
 # Run the application
-make run           # or: chainlit run app.py -w
+make run           # backend at http://localhost:8000
+
+# Run frontend (separate terminal)
+make frontend-dev  # frontend at http://localhost:5175
+
+# Or both together
+make dev-all
 ```
-
-The application starts at `http://localhost:8000` with a dark-themed trading terminal UI.
-
-### Makefile Commands
-
-| Command | Description |
-|---|---|
-| `make help` | Show all available commands |
-| `make dev` | Install with dev dependencies |
-| `make lint` | Run ruff linter |
-| `make fix` | Auto-fix lint violations |
-| `make format` | Format code with ruff |
-| `make test` | Run pytest |
-| `make check` | Run lint + tests (CI gate) |
-| `make run` | Start Chainlit app with hot reload |
-| `make dev-all` | Run backend (port 8000) + frontend (port 5175) together |
-| `make frontend` | Build frontend-vike |
-| `make frontend-dev` | Start frontend dev server |
-| `make widget` | Build @ratexai/chat-widget npm package |
-
-## Environment Variables
-
-| Variable | Description | Default | Required |
-|---|---|---|---|
-| `LLM_PROVIDER` | LLM provider selection | `auto` | No |
-| `ANTHROPIC_API_KEY` | Claude API key for LLM agent reasoning | — | No |
-| `QWEN_BASE_URL` | Qwen-compatible API endpoint (Ollama/vLLM/Together) | `http://localhost:11434/v1` | No |
-| `QWEN_MODEL` | Qwen model identifier | `qwen3:8b` | No |
-| `QWEN_API_KEY` | API key for Qwen endpoint | `not-needed` | No |
-| `FINANCIAL_LAYER_URL` | Financial execution layer API URL | — | No |
-| `FINANCIAL_LAYER_API_KEY` | API key for the financial layer | — | No |
-| `MARKET_DATA_URL` | Market data provider URL | — | No |
-| `ONCHAIN_DATA_URL` | On-chain data provider URL | — | No |
-| `NEWS_DATA_URL` | News data provider URL | — | No |
-| `CHAINLIT_AUTH_SECRET` | Chainlit authentication secret | — | No |
-| `LOG_LEVEL` | Logging level | `INFO` | No |
-| `LOG_FORMAT` | Log output format (`text` or `json`) | `text` | No |
-
-**LLM Provider Modes:**
-- `auto` — tries Claude first, falls back to Qwen, then Demo
-- `claude` — Anthropic Claude (requires `ANTHROPIC_API_KEY`)
-- `qwen` — Qwen via OpenAI-compatible API (Ollama, vLLM, Together)
-- `demo` — rule-based fallback, no API key needed
-
-All services have stub/demo implementations, so the application runs fully without external services configured.
-
-## Agent Personas
-
-The system selects an agent persona based on the user's trading style from onboarding:
-
-| Persona | Horizon | Default Timeframes | Style Mapping | Focus |
-|---|---|---|---|---|
-| **Scalper** | 2h–24h | 1m, 5m, 15m | `scalp` | Tight stops (1 ATR), quick entries/exits |
-| **Day Trader** | 1–7 days | 15m, 1h, 4h | `day`, `intraday` | Intraday structure, 1.5–2 ATR stops |
-| **Swing** | 1–4 weeks | 4h, 1d, 1w | `swing` | Trend following, 2.5 ATR structure stops |
-| **Researcher** | Analysis-only | 1d, 1w, 1M | Goals: `learn`/`narratives` | Deep research, no execution |
-| **Institutional** | 3–12 months | 1d, 1w, 1M | `long`, `position` | Macro thesis, wide 4 ATR stops |
-
-Each agent uses Claude to generate structured JSON trade plans. Without an API key, a rule-based fallback produces demo plans.
-
-## Widget System
-
-All V7.0 widgets render as styled HTML cards using the RX design system (`widgets/html/`). Each widget uses CSS custom properties for consistent dark terminal theming.
-
-### Dashboard Widgets (V7.0 Auto-Widgets)
-
-| Widget | Description |
-|---|---|
-| **QUICK_STATS** | Price, 24h change, volume, market cap, ATH, rank, supply, FDV |
-| **FLOW_PRESSURE** | Real-time buy/sell pressure across 5m/1h/4h/24h, overall bias, large orders |
-| **MARKET_MOOD** | Sentiment score (0–100), fear/greed gauge, components (funding, liquidations, RSI) |
-| **LEVELS** | Key support/resistance with strength, touch count, and source (structure/fibo/pivot) |
-| **INDICATORS** | 12 technical indicators with buy/sell/neutral signals per timeframe |
-| **WHALE_TRACKER** | Supply distribution, 24h net flow, notable whale transactions with signals |
-
-### Analysis & Reporting Widgets
-
-| Widget | Description |
-|---|---|
-| **TOKEN_ONCHAIN** | Creator info, buy/sell pressure, risk flags, safety score (0–100) |
-| **NARRATIVE_PULSE** | Sector catalysts, movers (leader/follow/lagging), patterns, suggested plays |
-| **PORTFOLIO_ANALYSIS** | Holdings breakdown, MTD change, risk notes, rebalance suggestions |
-| **BTC_ANALYSIS** | Comprehensive report: sentiment, dominance, RSI, key levels, scenario probabilities |
-| **COMPARE** | Side-by-side asset comparison (price, volume, sentiment, technicals) |
-| **NEWS_EVENT** | News headlines and on-chain events with impact signals |
-
-### Trade & Position Widgets
-
-| Widget | Description |
-|---|---|
-| **SETUP_CARD** | V7.0 trade setup: entries, stop-loss, take-profits, R:R, thesis, invalidation |
-| **CONFIRM** | Pre-execution confirmation dialog with order details and risk check |
-| **TRADE_RECEIPT** | Post-execution receipt: fill price, fees, position ID, order status |
-| **POSITION_STATUS** | Live position: entry avg, PnL, order states, risk warnings, suggestions |
-| **ORDERS_STATUS** | Active orders table with status, fill %, and time-in-force |
-| **RISK_WARNING** | Position risk alerts with severity levels and suggested actions |
-| **DECISION_TRACE** | Agent decision audit trail: data sources, reasoning steps, confidence |
-| **IDEA_CARD** | AI-generated trade idea with thesis, entry zone, and targets |
-| **PROFILE_UPDATE** | User profile display: risk config, analysis settings, trading defaults |
-
-### Legacy Widgets (Markdown)
-
-| Widget | Description |
-|---|---|
-| **SNAPSHOT** | Full context summary: technical, on-chain, news, risk flags, portfolio |
-| **ONBOARDING_SUMMARY** | User profile summary after onboarding completion |
-
-## Credit Economy
-
-### Subscription Tiers
-
-| Tier | Price | Daily Credits | Access Level |
-|---|---|---|---|
-| **Free** (no deposit) | — | 1000/day | Basic tasks only |
-| **Free** ($100+ deposit) | — | 50/day | Basic tasks + trade execution |
-| **Pro** | $29/mo | Unlimited | Basic + Standard + Advanced |
-| **Elite** | $99/mo | Unlimited | All tasks including Premium |
-
-### Credit Costs
-
-| Cost | Credits | Task Types |
-|---|---|---|
-| Free | 0 | News alerts, on-chain events, DEX alerts |
-| Basic | 1 | Market mood, price check, flow pressure |
-| Standard | 2–3 | Whale tracker, setup, narrative pulse, token on-chain |
-| Advanced | 5 | Full analysis, portfolio review, trade plan |
-| Premium | 10 | Deep research report, rebalance execution |
-
-Trade execution requires a minimum $50 deposit (non-custodial, via OKX DEX).
-
-## Use Case Templates
-
-Natural language triggers automatically route to structured flows:
-
-| Template | Triggers | Cost | Description |
-|---|---|---|---|
-| **sentiment** | "market mood", "sentiment on $X" | 1 cr | Social sentiment, funding rates, fear/greed |
-| **whale_tracker** | "show whales", "smart money" | 2 cr | Supply distribution, whale flows, notable txs |
-| **daily_alpha** | "today's alpha", "daily brief" | 2 cr | Top movers + narratives + setup cards |
-| **token_safety** | "is $TOKEN safe?", "rug check" | 3 cr | On-chain deep dive, safety score, risk flags |
-| **portfolio_analysis** | "analyze my portfolio" | 5 cr | Holdings, allocation, risk, rebalance |
-| **btc_analysis** | "analyze btc", "bitcoin analysis" | 5 cr | Comprehensive BTC report with scenarios |
-| **narrative** | "what's trending", "narratives" | 3 cr | Weekly catalysts, sector movement |
-| **rebalance** | "rebalance", "adjust portfolio" | 10 cr | Calculate and execute rebalance trades |
-
-## Chat Commands
-
-| Command | Aliases | Cost | Description |
-|---|---|---|---|
-| `dashboard` | `dash`, `widgets`, `overview` | Free | Auto-widget dashboard for selected token |
-| `analyze` | `analysis`, `snapshot`, `context` | 5 cr | Full context snapshot with all data sources |
-| `plan` | `trade`, `trade plan`, `setup` | 5 cr | AI-generated trade plan with setup card |
-| `status` | `position`, `positions` | Free | Show all active position statuses |
-| `orders` | `order status` | Free | Show active orders with fill status |
-| `settings` | `profile`, `config` | Free | Display onboarding profile summary |
-| `feed` | `global`, `global feed` | Free | Live events: on-chain, news, setups |
-| `credits` | `balance` | Free | Show current credit balance |
-| `ideas` | `trade ideas`, `idea` | 1 cr | AI-generated trade ideas |
-| `compare` | `vs` | 2 cr | Side-by-side asset comparison |
-| `risk` | `risk warning`, `warnings` | Free | Position risk warnings |
-| `audit` | `trace`, `decision` | Free | Agent decision audit trace |
-| `model` | `llm`, `provider` | Free | Current LLM provider info |
-| `reset profile` | `re-onboard`, `new profile`, `reset settings` | Free | Re-run onboarding to change settings |
-
-Unrecognized messages are handled through keyword-based intent detection (buy/sell/analyze keywords) or a help menu listing all available commands.
-
-### Session Persistence
-
-- **Onboarding runs once** — the user profile persists across all asset tabs. Switching between ETH, BTC, SOL etc. does not re-trigger onboarding.
-- **Per-coin context** — positions, snapshots, and pending trade plans are stored per asset. Switching tabs preserves and restores each coin's state.
-- **Reset profile** — users can re-run onboarding at any time via `reset profile` command.
-- **Note:** In the current version, state is stored in-memory (module-level). A server restart clears all data. Production deployment should use a database backend.
-
-## Library API
-
-The `trading_chat` package provides an embeddable client for platform integration:
-
-```python
-from trading_chat import TradingChatClient, TradingChatConfig
-
-# Initialize
-config = TradingChatConfig(anthropic_api_key="sk-ant-...")
-client = TradingChatClient(config)
-
-# Create user profile from onboarding inputs
-profile = client.create_profile(
-    user_id="user-123",
-    style="day",           # scalp, day, intraday, swing, long, position
-    risk="balanced",       # conservative, balanced, aggressive
-    goals=["opportunities", "protect"],
-)
-
-# Get the appropriate agent persona
-agent = client.get_agent(profile)  # → DayTraderAgent
-
-# Build a context snapshot
-snapshot = await client.build_snapshot("ETH", profile)
-
-# Generate a trade plan
-plan = await agent.generate_plan(snapshot, profile)
-
-# Get auto-widget dashboard
-dashboard = await client.get_dashboard("ETH")
-# Returns: {"QUICK_STATS": ..., "FLOW_PRESSURE": ..., "MARKET_MOOD": ..., ...}
-
-# Fetch individual widgets
-mood = await client.get_widget("MARKET_MOOD", "BTC")
-whales = await client.get_widget("WHALE_TRACKER", "ETH")
-
-# Execute a confirmed trade plan
-position = await client.execute_plan(plan)
-
-# Position management
-await client.modify_stop(position.position_id, new_price=3200.0)
-await client.partial_close(position.position_id, close_pct=50.0)
-await client.cancel_position(position.position_id)
-
-# Credit management
-can_trade = client.credit_manager.can_afford(profile, "trade_plan")
-```
-
-### Configuration
-
-```python
-TradingChatConfig(
-    anthropic_api_key="",           # Claude API key (optional — enables LLM agents)
-    financial_layer_url="",         # Execution API endpoint
-    financial_layer_api_key="",     # Execution API key
-    mcp_endpoints={},               # MCP server URLs (onchain, market, trading, social, indicators)
-    knowledge_base_url="",          # Phase 4 knowledge base
-    graphiti_url="",                # Graphiti memory service
-    default_assets=["BTC", "ETH", "SOL", "BNB", "ARB"],
-    debug=False,
-)
-```
-
-## Integrations (Phase 4)
-
-| Integration | Module | Description |
-|---|---|---|
-| **Graphiti** | `integrations/graphiti.py` | Episodic memory — persists trade outcomes, user preferences, agent feedback across sessions |
-| **Knowledge Base** | `integrations/knowledge_base.py` | Structured knowledge retrieval for agent reasoning |
-| **MCP Servers** | `integrations/mcp_servers.py` | 5 server types: On-chain, Market, Trading, Social, Indicators |
-| **RLM** | `integrations/rlm.py` | Reinforcement learning from market feedback |
-
-### MCP Server Types
-
-| Server | Data Provided |
-|---|---|
-| **On-chain** | Whale transactions, smart money, DEX volume, liquidity, token safety |
-| **Market** | Price, orderbook, funding rate, liquidations, open interest |
-| **Trading** | Order execution, positions, orders, fills, balances |
-| **Social** | Sentiment score, CT mentions, news feed, trending topics |
-| **Indicators** | RSI, MACD, EMA, Bollinger, volume profile, pattern detection |
-
-All integrations implement `BaseIntegration` with health checks, connection lifecycle, and graceful degradation via `safe_call()`.
-
-## Testing
-
-```bash
-# Run all tests (311 passed, 5 skipped)
-make test          # or: python -m pytest -q
-
-# Run specific test modules
-python -m pytest tests/test_agents.py -v
-python -m pytest tests/test_credits.py -v
-python -m pytest tests/test_smoke.py -v
-
-# Lint + tests together (CI gate)
-make check
-```
-
-Test coverage includes:
-- **Smoke tests** — Module imports, singletons, template handler registration, model construction
-- Agent persona creation and trade plan generation (5 personas)
-- Auto-config generation from onboarding inputs
-- Credit economy (spending, access control, tiers)
-- HTML widget rendering (22+ V7.0 card types)
-- LLM provider factory and selection
-- Mock scenario data generation (per-coin dynamic)
-- Integration module interfaces (Graphiti, KB, RLM, MCP)
-- Library package exports
-- Position tracking and evaluation
-- Context snapshot building
-- Template matching (keyword + regex patterns)
-- V7.0 dashboard widget rendering
-- Session lifecycle (per-coin save/restore)
-- Widget HTML structure validation
-
-> **Note:** 5 tests that require Chainlit runtime (chat/ module imports) are gracefully skipped in environments without the package.
-
-## Development
-
-### Code Style
-
-- **Linter:** Ruff with `line-length = 100`, targeting Python 3.11
-- **Rules:** `E` (errors), `F` (pyflakes), `I` (imports), `W` (warnings)
-- **Tests:** pytest with `asyncio_mode = "auto"`
-
-```bash
-make lint      # check for lint violations
-make fix       # auto-fix lint violations
-make format    # format code
-make check     # lint + tests (full CI gate)
-```
-
-### Frontend Status
-
-| Path | Status | Stack | Notes |
-|---|---|---|---|
-| `frontend-vike/` | **Active** | Vike SSR + React + Chainlit React Client | Deployed via Vercel, uses `@chainlit/react-client` |
-| `frontend/` | **Legacy** | React + Vite + Chainlit React Client | Original implementation, not actively maintained |
-
-### Key Design Principles
-
-- **Chat = Control Plane** — The chat layer handles analysis, planning, confirmation, and monitoring. It never executes trades directly.
-- **Financial Layer = Execution** — All order placement, modification, and cancellation goes through the financial layer API.
-- **MCP = Context Bus** — A single orchestrator aggregates data from all providers, feeding agents a unified snapshot.
-- **Persona-Based Agents** — Each agent persona has specialized rules, horizons, and risk parameters tuned to a trading style.
-- **Chainlit 2.x Actions API** — All interactive buttons use `payload` dict (not `value` string) and `tooltip` (not `description`). Action callbacks access data via `action.payload["value"]`.
-- **HTML Widget System** — All widgets render as styled HTML cards using the RX design system with CSS custom properties, replacing legacy markdown renderers.
-- **Multi-LLM Fallback** — Automatic provider selection: Claude → Qwen → Demo, ensuring the app always works regardless of API availability.
-- **Stub-First Development** — All external services have demo/stub implementations, enabling full functionality without infrastructure.
-
-## Design System
-
-The RateXAI Unified Design System v1.0 is the single source of truth for all visual properties, synced across three layers:
-
-| Layer | File | Tokens |
-|---|---|---|
-| TypeScript | `frontend-vike/src/design-system.ts` | Colors, typography, breakpoints, z-index, transitions |
-| SCSS | `frontend-vike/src/styles/_colors.scss`, `_vars.scss`, `_text-size.scss`, `_media-queries.scss`, `_mixins.scss` | Compiled CSS tokens |
-| Python (widgets) | `widgets/html/tokens.py` | CSS custom properties for server-rendered HTML widgets |
-
-Key design tokens:
-- **Font:** Work Sans
-- **Accent:** `#901dea` (complement purple)
-- **Base:** `#11161b` (background), `#1d2732` (cards), `#ffffff` (text)
-- **Status:** `#30fd82` (success), `#ff495f` (danger), `#ff9f44` (warning)
-- **Typography:** xs=12px, s=14px, m=16px, l=18px, xl=22px, xxl=24px
 
 ## Docker
 
 ```bash
-# Build production image
 docker build -t ratexai-chat .
-
-# Run container
 docker run -p 8000:8000 --env-file .env ratexai-chat
 ```
 
-The Dockerfile uses a multi-stage build with `python:3.11-slim`, runs as non-root user `ratexai`, and includes a health check on port 8000.
+## Development
 
-## CI/CD
+```bash
+make lint      # Ruff linter
+make fix       # Auto-fix lint violations
+make test      # pytest (unit + integration)
+make check     # lint + tests (CI gate)
 
-GitHub Actions workflow (`.github/workflows/ci.yml`) runs on push to `main`/`develop` and on PRs:
+# Type checking
+pip install mypy types-redis
+mypy --config-file pyproject.toml chat/ agents/ models/
 
-- **Matrix:** Python 3.11 + 3.12
-- **Steps:** Install deps → Ruff lint → Ruff format check → pytest
+# Load testing
+pip install locust
+locust -f tests/load/locustfile.py --host http://localhost:8000
+```

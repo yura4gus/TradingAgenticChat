@@ -123,7 +123,8 @@ async def fetch_technical(
             from integrations.mcp_servers import MCPServerType
 
             result = await mcp._server(MCPServerType.MARKET).call(
-                "get_technical", {"asset": asset, "timeframes": timeframes},
+                "get_technical",
+                {"asset": asset, "timeframes": timeframes},
             )
             if result and isinstance(result, dict) and "price" in result:
                 logger.debug("Technical data from MCP for %s", asset)

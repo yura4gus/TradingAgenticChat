@@ -13,7 +13,7 @@ __all__ = [
 
 
 def __getattr__(name: str):
-    """Lazy imports to avoid pulling anthropic/chainlit at module level."""
+    """Lazy imports to avoid pulling heavy deps at module level."""
     if name == "BaseAgent":
         from agents.base import BaseAgent
 

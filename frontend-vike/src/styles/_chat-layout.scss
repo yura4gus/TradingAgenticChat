@@ -1,0 +1,19 @@
+// Chat container layout
+// Phase 5: Extracted from chat.scss
+
+@use 'sass:color';
+@use 'colors' as *;
+@use 'vars' as *;
+@use 'text-size' as *;
+@use 'mixins' as *;
+
+.rx-chat {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  --rx-chat-gutter: 14px;
+}

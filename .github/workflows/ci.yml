@@ -9,6 +9,20 @@ on:
 jobs:
   lint-and-test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ratexai_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ratexai_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     strategy:
       matrix:
         python-version: ["3.11", "3.12"]
@@ -24,15 +38,46 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+          pip install -e ".[dev,migrations]"
+
+      - name: Migration smoke test
+        if: matrix.python-version == '3.11'
+        env:
+          DB_MIGRATION_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ratexai_ci
+        run: |
+          alembic upgrade head
+          alembic downgrade base
+          alembic upgrade head
 
       - name: Lint with ruff
         run: |
           ruff check .
           ruff format --check .
 
+      - name: Validate Avro schemas
+        run: python scripts/validate_avro_schemas.py
+
+      - name: Check Avro compatibility (optional)
+        env:
+          SCHEMA_REGISTRY_URL: ${{ secrets.SCHEMA_REGISTRY_URL }}
+          SCHEMA_REGISTRY_SUBJECT_SUFFIX: ${{ vars.SCHEMA_REGISTRY_SUBJECT_SUFFIX }}
+        run: python scripts/check_schema_registry_compat.py
+
       - name: Run tests
         run: python -m pytest -q --tb=short
+
+      - name: Security scan with bandit
+        if: matrix.python-version == '3.11'
+        run: |
+          pip install bandit
+          bandit -r activities agents chat context credits execution integrations llm mcp_bus models onboarding runtime templates trading_chat widgets workflows -f json -o bandit-report.json --severity-level medium || true
+          bandit -r activities agents chat context credits execution integrations llm mcp_bus models onboarding runtime templates trading_chat widgets workflows --severity-level high
+
+      - name: Dependency audit
+        if: matrix.python-version == '3.11'
+        run: |
+          pip install pip-audit
+          pip-audit --severity high || true
 
       - name: Upload coverage
         if: matrix.python-version == '3.11'
@@ -69,3 +114,6 @@ jobs:
 
       - name: Build widget (ESM + CJS + UMD)
         run: npm run build:widget
+
+      - name: npm audit
+        run: npm audit --audit-level=high || true

@@ -1,0 +1,67 @@
+{
+  "type": "record",
+  "name": "ChatMessageCreatedV1",
+  "namespace": "com.ratexai.chat",
+  "doc": "User/assistant/system message creation event for streaming analytics and replay indexes.",
+  "fields": [
+    { "name": "event_id", "type": "string" },
+    { "name": "event_type", "type": "string", "default": "chat.message.created.v1" },
+    { "name": "occurred_at", "type": { "type": "long", "logicalType": "timestamp-millis" } },
+
+    { "name": "workspace_id", "type": "string" },
+    { "name": "conversation_id", "type": "string" },
+    { "name": "chat_id", "type": ["null", "string"], "default": null },
+    { "name": "request_id", "type": ["null", "string"], "default": null },
+    { "name": "message_id", "type": "string" },
+
+    {
+      "name": "role",
+      "type": {
+        "type": "enum",
+        "name": "MessageRole",
+        "symbols": ["user", "assistant", "system", "tool", "agent", "human_participant"]
+      }
+    },
+    {
+      "name": "status",
+      "type": {
+        "type": "enum",
+        "name": "MessageStatus",
+        "symbols": ["visible", "deleted", "redacted"]
+      }
+    },
+    {
+      "name": "stream_status",
+      "type": {
+        "type": "enum",
+        "name": "MessageStreamStatus",
+        "symbols": ["created", "streaming", "complete", "error", "cancelled", "partial"]
+      }
+    },
+
+    { "name": "sender_user_id", "type": ["null", "string"], "default": null },
+    { "name": "sender_agent_id", "type": ["null", "string"], "default": null },
+    { "name": "text_preview", "type": ["null", "string"], "default": null },
+    { "name": "error_text", "type": ["null", "string"], "default": null },
+
+    {
+      "name": "parts",
+      "type": {
+        "type": "array",
+        "items": {
+          "type": "record",
+          "name": "MessagePart",
+          "fields": [
+            { "name": "ordinal", "type": "int" },
+            { "name": "type", "type": "string" },
+            { "name": "body", "type": ["null", "string"], "default": null },
+            { "name": "payload_json", "type": ["null", "string"], "default": null }
+          ]
+        }
+      },
+      "default": []
+    },
+
+    { "name": "metadata_json", "type": ["null", "string"], "default": null }
+  ]
+}

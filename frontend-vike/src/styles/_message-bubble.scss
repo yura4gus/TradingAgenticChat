@@ -1,0 +1,197 @@
+// Message bubble styles
+// Phase 5: Extracted from chat.scss
+
+@use 'sass:color';
+@use 'colors' as *;
+@use 'vars' as *;
+@use 'text-size' as *;
+@use 'mixins' as *;
+
+.rx-bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 100%;
+  @include step-enter;
+
+  &--user {
+    align-items: flex-end;
+  }
+
+  &--assistant {
+    align-items: flex-start;
+  }
+
+  // Meta line (avatar + name + time)
+  &__meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    @include text-s-regular;
+    color: $faint-weak-down;
+  }
+
+  &__avatar {
+    font-size: 16px;
+    line-height: 1;
+  }
+
+  &__name {
+    font-weight: 600;
+  }
+
+  &--user &__name {
+    color: $accent-primary;
+  }
+
+  &--assistant &__name {
+    color: $accent-text;
+  }
+
+  &__time {
+    color: $faint-strong-up;
+  }
+
+  // Streaming badge
+  &__streaming-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: $accent-primary;
+    @include text-xs-medium;
+  }
+
+  &__streaming-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: $accent-primary;
+    animation: rx-stream-pulse 1s ease-in-out infinite;
+  }
+
+  // Content
+  &__content {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  // User message bubble — purple tint with gradient border
+  &--user &__content {
+    position: relative;
+    background: $accent-card-bg;
+    border-radius: $radius-lg $radius-lg 2px $radius-lg;
+    padding: 5px 9px;
+    max-width: 75%;
+  }
+
+  // Assistant message — clean, subtle left accent
+  &--assistant &__content {
+    max-width: 100%;
+    padding-left: 0;
+  }
+
+  &__text {
+    word-break: break-word;
+    line-height: 1.6;
+  }
+
+  &__image {
+    max-width: 100%;
+    border-radius: $radius;
+    margin-top: $space-sm;
+  }
+
+  &__code {
+    font-family: $font-mono;
+    @include text-s-regular;
+    background: $base-strong-up;
+    border-radius: $radius;
+    padding: $space-sm $space-md;
+    overflow-x: auto;
+    margin-top: $space-sm;
+  }
+
+  &__file {
+    display: inline-block;
+    background: $base-strong-up;
+    border-radius: $radius;
+    padding: $space-xs $space-sm;
+    @include text-s-regular;
+    margin-top: $space-sm;
+  }
+
+  &__element {
+    margin-top: $space-sm;
+  }
+
+  &__service-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-sm;
+    @include text-xs-regular;
+    color: $faint-strong-up;
+    margin-top: 2px;
+    opacity: 0;
+    transform: translateY(2px);
+    pointer-events: none;
+    transition: opacity $duration-fast, transform $duration-fast;
+  }
+
+  &:hover &__service-row,
+  &:focus-within &__service-row {
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+
+  &__service-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  &__service-name,
+  &__service-model,
+  &__service-time,
+  &__service-date {
+    color: $faint-strong-up;
+  }
+
+  &__service-sep {
+    opacity: 0.6;
+  }
+
+  &__copy {
+    border: none;
+    background: rgba($base-weak, 0.08);
+    border-radius: $radius;
+    color: $faint-strong-up;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    cursor: pointer;
+    transition: background $duration-fast, color $duration-fast, opacity $duration-fast;
+
+    &:hover {
+      background: var(--rx-hover-bg);
+      color: $base-weak;
+    }
+  }
+}
+
+// ─── Streaming cursor ───────────────────────────────────────────────
+
+.rx-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1.1em;
+  background: $accent-primary;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  animation: rx-blink 0.8s step-end infinite;
+}

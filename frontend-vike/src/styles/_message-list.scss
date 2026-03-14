@@ -1,0 +1,98 @@
+// Messages area + connection status + thinking indicator
+// Phase 5: Extracted from chat.scss
+
+@use 'sass:color';
+@use 'colors' as *;
+@use 'vars' as *;
+@use 'text-size' as *;
+@use 'mixins' as *;
+
+// ─── Connection status ──────────────────────────────────────────────
+
+.rx-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  @include text-s-regular;
+  color: $faint-strong-up;
+
+  &__dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: $critic-strong;
+    transition: all $duration-normal;
+  }
+
+  &--connected &__dot {
+    background: $success-strong;
+  }
+}
+
+// ─── Messages area ──────────────────────────────────────────────────
+
+.rx-chat__messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px var(--rx-chat-gutter);
+  padding-bottom: 16px;
+  scroll-padding-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  position: relative;
+  z-index: 1;
+}
+
+.rx-chat__messages--started {
+  padding-bottom: 20px;
+  scroll-padding-bottom: 20px;
+}
+
+// ─── Thinking indicator ─────────────────────────────────────────────
+
+.rx-chat__thinking {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  padding: $space-sm 0;
+  color: $faint-weak-down;
+  @include text-m-regular;
+}
+
+.rx-chat__thinking-icon {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: $accent-primary;
+  position: relative;
+  animation: rx-dot-pulse 1s ease-in-out infinite;
+
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: $accent-primary;
+    top: 0;
+  }
+
+  &::before {
+    left: -10px;
+    animation: rx-dot-pulse 1s ease-in-out infinite;
+    animation-delay: -0.2s;
+  }
+
+  &::after {
+    left: 10px;
+    animation: rx-dot-pulse 1s ease-in-out infinite;
+    animation-delay: 0.2s;
+  }
+}
+
+.rx-chat__thinking-text {
+  animation: rx-pulse-text 2s ease-in-out infinite;
+  color: $accent-text;
+}

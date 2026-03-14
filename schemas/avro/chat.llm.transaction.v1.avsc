@@ -1,0 +1,35 @@
+{
+  "type": "record",
+  "name": "ChatLlmTransactionV1",
+  "namespace": "com.ratexai.chat",
+  "doc": "LLM cost/usage event normalized for financial attribution and model performance analytics.",
+  "fields": [
+    { "name": "event_id", "type": "string" },
+    { "name": "event_type", "type": "string", "default": "chat.llm.transaction.v1" },
+    { "name": "occurred_at", "type": { "type": "long", "logicalType": "timestamp-millis" } },
+
+    { "name": "workspace_id", "type": "string" },
+    { "name": "conversation_id", "type": "string" },
+    { "name": "request_id", "type": "string" },
+    { "name": "user_id", "type": ["null", "string"], "default": null },
+
+    { "name": "provider", "type": "string" },
+    { "name": "model", "type": "string" },
+    {
+      "name": "status",
+      "type": {
+        "type": "enum",
+        "name": "LlmTransactionStatus",
+        "symbols": ["completed", "failed", "timeout", "rate_limited"]
+      }
+    },
+
+    { "name": "tokens_in", "type": "int", "default": 0 },
+    { "name": "tokens_out", "type": "int", "default": 0 },
+    { "name": "latency_ms", "type": "int", "default": 0 },
+    { "name": "cost_usd", "type": "double", "default": 0.0 },
+
+    { "name": "purpose", "type": ["null", "string"], "default": null },
+    { "name": "metadata_json", "type": ["null", "string"], "default": null }
+  ]
+}

@@ -59,9 +59,7 @@ def render_dex_alert_html(card: DexAlertCard, include_styles: bool = True) -> st
     # Asset tag
     if card.asset:
         body += (
-            f'<div style="margin-top:var(--rx-spacing-sm)">'
-            f'{tag(f"${card.asset}", "info")}'
-            f"</div>"
+            f'<div style="margin-top:var(--rx-spacing-sm)">{tag(f"${card.asset}", "info")}</div>'
         )
 
     meta = CardMeta(

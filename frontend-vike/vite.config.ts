@@ -12,13 +12,7 @@ export default defineConfig(({ mode }) => {
         "@": path.resolve(__dirname, "./src"),
       },
     },
-    css: {
-      preprocessorOptions: {
-        scss: {
-          silenceDeprecations: ["legacy-js-api"],
-        },
-      },
-    },
+    css: {},
     build: {
       outDir: isEmbed ? "dist/embed" : "dist",
       sourcemap: true,
@@ -30,8 +24,8 @@ export default defineConfig(({ mode }) => {
               if (id.includes("react-markdown") || id.includes("remark-") || id.includes("rehype-")) {
                 return "markdown";
               }
-              if (id.includes("@chainlit/react-client") || id.includes("recoil")) {
-                return "chainlit";
+              if (id.includes("socket.io-client") || id.includes("socket.io-parser") || id.includes("engine.io-client") || id.includes("recoil")) {
+                return "chat-client";
               }
               if (id.includes("highlight.js") || id.includes("lowlight") || id.includes("hast-util")) {
                 return "syntax";
@@ -67,7 +61,7 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5175,
       proxy: {
-        // Forward Chainlit WS & REST to the Python backend (dev only)
+        // Forward WS & REST to the Python backend (dev only)
         "/ws": { target: "http://localhost:8000", ws: true },
         "/api": { target: "http://localhost:8000" },
         "/project": { target: "http://localhost:8000" },

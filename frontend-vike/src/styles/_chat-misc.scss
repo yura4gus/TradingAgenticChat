@@ -1,0 +1,33 @@
+// Error boundary + misc chat styles
+// Phase 5: Extracted from chat.scss
+
+@use 'sass:color';
+@use 'colors' as *;
+@use 'vars' as *;
+@use 'text-size' as *;
+@use 'mixins' as *;
+
+.rx-error-boundary {
+  display: flex;
+  align-items: center;
+  gap: $space-sm;
+  padding: $space-sm $space-md;
+  background: $critic-strong-back;
+  border-radius: $radius;
+  color: $critic-strong;
+  @include text-m-regular;
+
+  &__icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: $critic-strong;
+    color: #fff;
+    @include text-xs-regular;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+}

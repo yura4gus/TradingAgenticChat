@@ -20,6 +20,11 @@ from enum import Enum
 
 from models.user_profile import SubscriptionTier, UserProfile
 
+# Tokens consumed per 1 LLM credit charge.
+# Canonical value lives in trading_chat.config.LLM_TOKENS_PER_CREDIT
+# but cannot be imported here due to circular dependency.
+LLM_TOKENS_PER_CREDIT = 1000
+
 
 class CreditCost(int, Enum):
     """Credit costs for different task types."""
@@ -169,6 +174,50 @@ class CreditManager:
             "| | |\n|---|---|\n"
             "| **Security** | Non-custodial, you control keys |\n"
             "| **Execution** | via OKX DEX aggregator |\n"
+        )
+
+    def calculate_dynamic_cost(
+        self,
+        task_type: str,
+        sources: list | None = None,
+        steps_count: int = 0,
+        agents_count: int = 0,
+    ) -> object:
+        """Calculate cost breakdown based on actual pipeline work.
+
+        Returns a CostBreakdown instance with dynamic totals.
+        """
+        from chat.request_record import CostBreakdown
+
+        base = self.get_task_cost(task_type).value
+        total_tokens = 0
+        llm_cost = 0
+        data_cost = 0
+
+        if sources:
+            for s in sources:
+                tokens = getattr(s, "tokens_used", 0) or 0
+                total_tokens += tokens
+                stype = getattr(s, "source_type", "")
+                provider = getattr(s, "provider", "")
+                if stype == "llm" or "llm" in provider:
+                    llm_cost += max(1, tokens // LLM_TOKENS_PER_CREDIT)
+                elif stype == "live":
+                    data_cost += 1
+
+        agent_cost = agents_count
+        total = base + llm_cost + data_cost + agent_cost
+
+        return CostBreakdown(
+            total_credits=total,
+            base_cost=base,
+            llm_cost=llm_cost,
+            data_cost=data_cost,
+            agent_cost=agent_cost,
+            steps_count=steps_count,
+            agents_count=agents_count,
+            providers_count=len(sources) if sources else 0,
+            total_tokens=total_tokens,
         )
 
     def render_first_value_prompt(self, profile: UserProfile) -> str:

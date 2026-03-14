@@ -180,7 +180,9 @@ class MCPServerClient(BaseIntegration):
             return None
 
     async def _do_rpc_call(
-        self, method: str, params: dict[str, Any] | None = None,
+        self,
+        method: str,
+        params: dict[str, Any] | None = None,
     ) -> Any:
         """Execute a single JSON-RPC call (no retry/circuit logic).
 

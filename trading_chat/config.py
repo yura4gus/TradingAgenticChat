@@ -4,6 +4,34 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+# Default asset when no explicit selection exists.
+# Must match frontend constant in frontend-vike/src/lib/constants.ts.
+DEFAULT_ASSET_SYMBOL = "BTC"
+
+# ---------------------------------------------------------------------------
+# Rate limiting defaults (overridable via env vars)
+# ---------------------------------------------------------------------------
+
+RATE_LIMIT_MAX_REQUESTS = 10
+"""Maximum requests per sliding window (env: RATE_LIMIT_MAX_REQUESTS)."""
+
+RATE_LIMIT_WINDOW_SECONDS = 60.0
+"""Sliding window duration in seconds (env: RATE_LIMIT_WINDOW_SECONDS)."""
+
+# ---------------------------------------------------------------------------
+# Coin lock pool cap
+# ---------------------------------------------------------------------------
+
+COIN_LOCKS_MAX = 1000
+"""Maximum per-coin async locks before LRU eviction (CTX-2)."""
+
+# ---------------------------------------------------------------------------
+# LLM cost accounting
+# ---------------------------------------------------------------------------
+
+LLM_TOKENS_PER_CREDIT = 1000
+"""Tokens consumed per 1 LLM credit charge (tokens // LLM_TOKENS_PER_CREDIT)."""
+
 
 @dataclass
 class TradingChatConfig:

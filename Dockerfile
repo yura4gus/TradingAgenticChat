@@ -1,4 +1,4 @@
-# RateXAI Trading Chat — Chainlit Backend
+# RateXAI Trading Chat — FastAPI + Socket.IO Backend
 # Deployed as a K8s pod via Argo CD in the RateXAI cluster.
 #
 # Build:  docker build -t registry.ratexai.io/ratexai-chat:latest .
@@ -20,7 +20,7 @@ RUN pip install --no-cache-dir .
 FROM python:3.11-slim AS runtime
 
 LABEL org.opencontainers.image.title="ratexai-chat" \
-      org.opencontainers.image.description="RateXAI AI Trading Chat — Chainlit backend service" \
+      org.opencontainers.image.description="RateXAI AI Trading Chat — FastAPI + Socket.IO backend" \
       org.opencontainers.image.vendor="RateXAI" \
       org.opencontainers.image.source="https://github.com/yura4gus/TradingAgenticChat"
 
@@ -35,8 +35,7 @@ COPY --from=deps /usr/local/bin /usr/local/bin
 
 # Copy application code
 COPY pyproject.toml ./
-COPY app.py chainlit.md logging_config.py ./
-COPY .chainlit/ .chainlit/
+COPY app.py logging_config.py ./
 COPY agents/ agents/
 COPY chat/ chat/
 COPY context/ context/
@@ -63,9 +62,9 @@ USER ratexai
 
 EXPOSE 8000
 
-# Health check — Chainlit serves at /
+# Health check
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/')" || exit 1
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" || exit 1
 
-# Chainlit serves on 0.0.0.0:8000
-CMD ["chainlit", "run", "app.py", "--host", "0.0.0.0", "--port", "8000"]
+# Uvicorn serves the ASGI app (FastAPI + Socket.IO)
+CMD ["uvicorn", "app:sio_app", "--host", "0.0.0.0", "--port", "8000"]

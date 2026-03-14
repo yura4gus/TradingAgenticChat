@@ -7,14 +7,13 @@ This module provides a deterministic credit lifecycle:
 from __future__ import annotations
 
 import asyncio
-import json
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
-import chainlit as cl
-
 from chat.database import get_database
-from chat.session_state import credit_manager, update_profile
+from chat.message_bus import bus
+from runtime.session.adapter import session
+from runtime.session.state import credit_manager, update_profile
 from logging_config import get_logger
 from models.user_profile import SubscriptionTier, UserProfile
 
@@ -23,10 +22,10 @@ logger = get_logger(__name__)
 
 def _user_id() -> str:
     try:
-        uid = cl.user_session.get("user_id")
+        uid = session.get("user_id")
         if uid:
             return str(uid)
-        user = cl.user_session.get("user")
+        user = session.get("user")
         if user and hasattr(user, "identifier"):
             return str(user.identifier)
     except Exception:
@@ -35,34 +34,34 @@ def _user_id() -> str:
 
 
 def _append_session_ledger(entry: dict[str, Any]) -> None:
-    ledger = list(cl.user_session.get("credit_ledger", []) or [])
+    ledger = list(session.get("credit_ledger", []) or [])
     ledger.append(entry)
-    cl.user_session.set("credit_ledger", ledger[-200:])
+    session.set("credit_ledger", ledger[-200:])
 
 
 def _seen_charge(idempotency_key: str) -> bool:
     if not idempotency_key:
         return False
-    seen = set(cl.user_session.get("billing_charge_keys", []) or [])
+    seen = set(session.get("billing_charge_keys", []) or [])
     return idempotency_key in seen
 
 
 def _mark_charge_seen(idempotency_key: str) -> None:
     if not idempotency_key:
         return
-    seen = list(cl.user_session.get("billing_charge_keys", []) or [])
+    seen = list(session.get("billing_charge_keys", []) or [])
     if idempotency_key in seen:
         return
     seen.append(idempotency_key)
-    cl.user_session.set("billing_charge_keys", seen[-500:])
+    session.set("billing_charge_keys", seen[-500:])
 
 
 def _billing_lock() -> asyncio.Lock:
-    lock = cl.user_session.get("billing_lock")
+    lock = session.get("billing_lock")
     if isinstance(lock, asyncio.Lock):
         return lock
     lock = asyncio.Lock()
-    cl.user_session.set("billing_lock", lock)
+    session.set("billing_lock", lock)
     return lock
 
 
@@ -128,10 +127,10 @@ async def ensure_can_run(
     """Gate execution by deposit + credit affordability rules."""
     deposit_key = deposit_task_type or task_type
     if requires_deposit and credit_manager.requires_deposit(profile, deposit_key):
-        await cl.Message(content=credit_manager.render_deposit_prompt()).send()
+        await bus.send_message(credit_manager.render_deposit_prompt())
         return False
     if not credit_manager.can_afford(profile, task_type):
-        await cl.Message(content=credit_manager.render_exhausted_prompt(profile)).send()
+        await bus.send_message(credit_manager.render_exhausted_prompt(profile))
         return False
     return True
 
@@ -217,9 +216,9 @@ async def charge_task(
         and updated.credits_balance > 0
         and updated.deposit_amount_usd < 100
     ):
-        await cl.Message(content=credit_manager.render_first_value_prompt(updated)).send()
+        await bus.send_message(credit_manager.render_first_value_prompt(updated))
     elif updated.subscription_tier == SubscriptionTier.FREE and updated.credits_balance <= 0:
-        await cl.Message(content=credit_manager.render_exhausted_prompt(updated)).send()
+        await bus.send_message(credit_manager.render_exhausted_prompt(updated))
 
     return updated
 
@@ -317,6 +316,24 @@ async def run_billed(
             metadata={"reason": "operation_error"},
         )
         raise
+    # Enrich metadata with dynamic cost breakdown from source tracker
+    enriched_metadata = dict(metadata or {})
+    try:
+        from chat.source_tracker import get_tracker
+
+        tracker = get_tracker()
+        if tracker:
+            sources = tracker.get_sources()
+            agents = tracker.get_agents()
+            enriched_metadata["dynamic_cost"] = {
+                "sources_count": len(sources),
+                "agents_count": len(agents),
+                "total_tokens": tracker.total_tokens,
+                "data_mode": tracker.get_data_mode(),
+            }
+    except Exception:
+        pass
+
     return await charge_task(
         profile,
         task_type,
@@ -324,16 +341,15 @@ async def run_billed(
         command=command,
         request_id=request_id,
         idempotency_key=idempotency_key,
-        metadata=metadata,
+        metadata=enriched_metadata,
     )
 
 
 async def send_billing_ledger_state() -> None:
     """Emit compact ledger tail to frontend debug state stream."""
-    rows = list(cl.user_session.get("credit_ledger", []) or [])
+    rows = list(session.get("credit_ledger", []) or [])
     payload = {
         "event": "billing_ledger_state",
         "items": rows[-20:],
     }
-    async with cl.Step(name="State", type="tool") as step:
-        step.output = f"__RX_STATE__:{json.dumps(payload, separators=(',', ':'))}"
+    await bus.send_state(payload)

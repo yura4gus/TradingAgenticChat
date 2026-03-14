@@ -119,7 +119,8 @@ async def fetch_news(
             from integrations.mcp_servers import MCPServerType
 
             result = await mcp._server(MCPServerType.SOCIAL).call(
-                "get_news", {"asset": asset},
+                "get_news",
+                {"asset": asset},
             )
             if result and isinstance(result, list):
                 logger.debug("News data from MCP for %s", asset)
